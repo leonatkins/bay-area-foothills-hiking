@@ -1,0 +1,3 @@
+# 0005: 4K CC0 Photogrammetry Scans + HLSL Stochastic Hex-Tiling & POM
+
+Prominent ground materials (weathered asphalt, California foothill dirt/gravel, dry meadow soil, stratified Franciscan sandstone bedrock, and damp creek silt) are sourced from real-world 4K CC0 photogrammetry scans (Poly Haven / AmbientCG) rather than synthetic procedural noise, and rendered through a custom UE 5.3 HLSL Landscape Material combining stochastic hex-tiling (eliminating visible macro tiling), world-space triplanar cliff projection (zero vertical UV stretching), Parallax Occlusion Mapping (millimeter-scale surface relief), height-based geological layer blending, and rain-driven moisture darkening.
