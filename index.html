@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bay Area Foothills — First-Person Hiking</title>
+  </head>
+  <body>
+    <div id="app">
+      <div id="viewport"></div>
+
+      <!-- Click-to-start / Pause Overlay -->
+      <div id="start-overlay" class="overlay-backdrop">
+        <div class="start-card">
+          <div class="badge">BAY AREA FOOTHILLS</div>
+          <h1 id="start-trail-title">Stanford Dish Loop</h1>
+          <p id="start-trail-subtitle">Palo Alto • Stanford Foothills</p>
+          <p class="start-desc" id="start-trail-desc">
+            Explore 12 iconic Bay Area foothill trails in first person with procedurally generated California oaks, redwoods, chaparral, and golden hills.
+          </p>
+          <div class="start-actions">
+            <button id="btn-resume" class="btn-primary">Start Hiking</button>
+            <button id="btn-start-trailheads" class="btn-secondary">Choose Trailhead (12)</button>
+          </div>
+          <div class="controls-grid">
+            <div><kbd>W A S D</kbd> Move</div>
+            <div><kbd>Mouse</kbd> Look around</div>
+            <div><kbd>Shift</kbd> Trail jog</div>
+            <div><kbd>Space</kbd> Jump</div>
+            <div><kbd>T</kbd> Trailhead Teleport Menu</div>
+            <div><kbd>M</kbd> Interactive Trail Map</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Top HUD -->
+      <header id="hud" class="hud hidden">
+        <div class="hud-left">
+          <div class="trail-pill">
+            <span class="trail-dot" id="hud-biome-dot"></span>
+            <div>
+              <div class="trail-name" id="hud-trail-name">Stanford Dish Loop</div>
+              <div class="trail-meta">
+                <span id="hud-region">Palo Alto</span>
+                <span>•</span>
+                <span id="hud-elevation">245 ft</span>
+                <span>•</span>
+                <span id="hud-distance">0.00 mi walked</span>
+              </div>
+            </div>
+          </div>
+          <div class="landmark-pill" id="hud-landmark-pill">
+            <span class="landmark-label">NEAREST</span>
+            <span id="hud-nearest-landmark">Stanford Gate Trailhead (0 ft)</span>
+          </div>
+        </div>
+
+        <div class="hud-center">
+          <div class="compass-bar" aria-label="Compass">
+            <div class="compass-track" id="compass-track"></div>
+            <div class="compass-needle"></div>
+            <div class="compass-deg" id="compass-deg">N 0°</div>
+          </div>
+        </div>
+
+        <div class="hud-right">
+          <button id="btn-open-map" class="hud-btn" title="Open Trail Map (M)">
+            <span class="btn-icon">🗺️</span>
+            <span>Trail Map</span>
+            <kbd>M</kbd>
+          </button>
+          <button id="btn-open-trailheads" class="hud-btn" title="Teleport to Trailheads (T)">
+            <span class="btn-icon">🥾</span>
+            <span>Trailheads</span>
+            <kbd>T</kbd>
+          </button>
+        </div>
+      </header>
+
+      <!-- Subtle Crosshair -->
+      <div id="crosshair" class="crosshair hidden"></div>
+
+      <!-- Bottom Quick Hint -->
+      <div id="hud-bottom" class="hud-bottom hidden">
+        <span id="look-mode-hint">Click view to lock mouse • Drag to look • <kbd>WASD</kbd> Move • <kbd>Shift</kbd> Jog • <kbd>T</kbd> Trailheads • <kbd>M</kbd> Trail Map</span>
+      </div>
+
+      <!-- Teleport Toast -->
+      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+      <!-- Trailhead Teleport Menu Modal -->
+      <div id="trailhead-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="trailhead-modal-title">
+        <div class="modal-panel trailhead-panel">
+          <div class="modal-header">
+            <div>
+              <div class="modal-eyebrow">TELEPORT TO TRAILHEAD</div>
+              <h2 id="trailhead-modal-title">Bay Area Foothill Trails</h2>
+            </div>
+            <div class="modal-header-right">
+              <input id="trailhead-search" type="search" placeholder="Filter trails or cities..." autocomplete="off" />
+              <button id="btn-close-trailheads" class="icon-close" aria-label="Close">✕</button>
+            </div>
+          </div>
+          <div id="trailhead-grid" class="trailhead-grid"></div>
+        </div>
+      </div>
+
+      <!-- Interactive Trail Map Modal -->
+      <div id="map-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="map-modal-title">
+        <div class="modal-panel map-panel">
+          <div class="modal-header">
+            <div>
+              <div class="modal-eyebrow" id="map-trail-region">PALO ALTO • STANFORD FOOTHILLS</div>
+              <h2 id="map-modal-title">Stanford Dish Loop — Trail Map</h2>
+            </div>
+            <div class="modal-header-right">
+              <span class="map-hint">Click any landmark pin to teleport along the trail</span>
+              <button id="btn-close-map" class="icon-close" aria-label="Close">✕</button>
+            </div>
+          </div>
+          <div class="map-body">
+            <div class="map-canvas-wrap">
+              <canvas id="trail-map-canvas" width="720" height="540"></canvas>
+              <div id="map-tooltip" class="map-tooltip hidden"></div>
+              <div class="map-legend">
+                <span><i class="legend-dot player"></i> You</span>
+                <span><i class="legend-dot trailhead"></i> Trailhead</span>
+                <span><i class="legend-dot landmark"></i> Landmark (Click to Teleport)</span>
+                <span><i class="legend-line"></i> Trail Route</span>
+              </div>
+            </div>
+            <aside class="map-sidebar">
+              <div class="sidebar-section">
+                <h3>Trail Landmarks</h3>
+                <p class="sidebar-sub">Select a landmark to teleport directly there.</p>
+                <div id="map-landmark-list" class="landmark-list"></div>
+              </div>
+              <div class="sidebar-section elevation-section">
+                <div class="elev-header">
+                  <h3>Elevation Profile</h3>
+                  <span id="map-elev-range">210 – 610 ft</span>
+                </div>
+                <canvas id="elevation-profile-canvas" width="300" height="110"></canvas>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
