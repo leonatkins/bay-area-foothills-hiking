@@ -1,97 +1,196 @@
 import './styles/main.css';
 import * as THREE from 'three';
 import { BAY_AREA_TRAILS } from './trails/trailData';
-import { ResolvedLandmark, TrailDefinition } from './types';
+import {
+  ActionPromptItem,
+  DiegeticMode,
+  LiveWeatherSnapshot,
+  ResolvedLandmark,
+  TrailDefinition,
+} from './types';
 import { ActiveTrailWorld, buildTrailWorld } from './world/worldBuilder';
 import { FirstPersonController } from './player/firstPersonController';
-import { HudUI } from './ui/hud';
-import { TrailheadMenuUI } from './ui/trailheadMenu';
-import { TrailMapUI } from './ui/trailMap';
+import { ProgressionManager } from './game/progression';
+import { WeatherAndClockSystem } from './weather/liveWeather';
+import { SoundscapeAudio } from './audio/soundscape';
+import { HandRig } from './diegetic/handRig';
+import { Backpack3D, BackpackHoverInfo } from './diegetic/backpack';
+import { MapPointedDestination, PaperMaps3D } from './diegetic/paperMaps';
+import { TravelCutscene } from './diegetic/travelCutscene';
+import { Journal3D, JournalPrefAction } from './diegetic/journal3d';
+import { Watch3D } from './diegetic/watch3d';
+import { ForecastSheet3D } from './diegetic/forecastSheet3d';
+import { BrassCompass3D, FieldCamera3D } from './diegetic/gear3d';
+import { ActionPromptUI } from './ui/actionPrompt';
+import { InteractableBench, InteractableBulletin } from './world/landmarks';
+import { SpottedWildlifeTarget } from './world/wildlife';
 
-class HikingGameApp {
+class BayAreaHikingApp {
   private readonly viewport = document.getElementById('viewport')!;
-  private readonly startOverlay = document.getElementById('start-overlay')!;
-  private readonly startTitle = document.getElementById('start-trail-title')!;
-  private readonly startSubtitle = document.getElementById('start-trail-subtitle')!;
-  private readonly startDesc = document.getElementById('start-trail-desc')!;
-  private readonly btnResume = document.getElementById('btn-resume')!;
-  private readonly btnStartTrailheads = document.getElementById('btn-start-trailheads')!;
-  private readonly btnOpenMap = document.getElementById('btn-open-map')!;
-  private readonly btnOpenTrailheads = document.getElementById('btn-open-trailheads')!;
+  private readonly binoVignetteEl = document.getElementById('binoculars-vignette')!;
 
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly controller: FirstPersonController;
-  private readonly hud: HudUI;
-  private readonly trailheadMenu: TrailheadMenuUI;
-  private readonly trailMap: TrailMapUI;
+  private readonly progression: ProgressionManager;
+  private readonly weatherClock: WeatherAndClockSystem;
+  private readonly audio: SoundscapeAudio;
+  private readonly promptUI: ActionPromptUI;
+
+  // Diegetic 3D In-Hand Gear & Paper
+  private readonly handRig: HandRig;
+  private readonly backpack: Backpack3D;
+  private readonly paperMaps: PaperMaps3D;
+  private readonly cutscene: TravelCutscene;
+  private readonly journal: Journal3D;
+  private readonly watch: Watch3D;
+  private readonly forecastSheet: ForecastSheet3D;
+  private readonly compass: BrassCompass3D;
+  private readonly fieldCamera: FieldCamera3D;
 
   private activeWorld: ActiveTrailWorld | null = null;
-  private hasStarted = false;
+  private currentWeather: LiveWeatherSnapshot;
+  private mode: DiegeticMode = 'hiking';
+
+  // Pointer NDC for physical 3D hand / finger hovering over Backpack, Paper Maps, Journal
+  private readonly pointerNDC = new THREE.Vector2(0, 0);
+  private hoveredPackItem: BackpackHoverInfo | null = null;
+  private pointedMapDest: MapPointedDestination | null = null;
+  private hoveredJournalPref: JournalPrefAction | null = null;
+
+  // World proximity targets
+  private nearbyBulletin: InteractableBulletin | null = null;
+  private nearbyBench: InteractableBench | null = null;
+  private recordableLandmark: ResolvedLandmark | null = null;
+  private spottedWildlife: SpottedWildlifeTarget | null = null;
+  private isRestingOnBench = false;
+
   private readonly clock = new THREE.Clock();
+  private readonly frustum = new THREE.Frustum();
+  private readonly projMatrix = new THREE.Matrix4();
 
   constructor() {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.progression = new ProgressionManager();
+    this.weatherClock = new WeatherAndClockSystem();
+    this.audio = new SoundscapeAudio();
+    this.promptUI = new ActionPromptUI();
+
+    const prefs = this.progression.getPreferences();
+    this.audio.setPreferences(prefs.masterVolume, prefs.muted);
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.applyRendererQuality(prefs.quality);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.0;
     this.viewport.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.15, 950);
+    this.camera = new THREE.PerspectiveCamera(66, window.innerWidth / window.innerHeight, 0.05, 1900);
+    // Add camera to scene so diegetic 3D gear attached to HandRig receives real scene lighting!
+    this.scene.add(this.camera);
 
-    this.hud = new HudUI();
     this.controller = new FirstPersonController(this.camera, this.renderer.domElement, {
-      onPointerLockChange: (locked) => {
-        this.hud.setPointerLocked(locked);
+      onFootstep: (surface, isJogging) => {
+        this.audio.playFootstep(surface, isJogging);
+      },
+      onWalkStep: (deltaMeters, deltaMiles, elevFt) => {
+        this.progression.onWalkStep(deltaMeters, deltaMiles, elevFt, 0.016);
       },
     });
+    this.controller.setSensitivity(prefs.mouseSensitivity, prefs.invertY);
 
-    this.trailheadMenu = new TrailheadMenuUI(
-      BAY_AREA_TRAILS,
-      BAY_AREA_TRAILS[0].id,
-      (trail) => this.teleportToTrailhead(trail),
-      () => this.closeModalsAndResume()
+    // Assemble diegetic 3D hand rig & physical items
+    this.handRig = new HandRig(this.camera);
+    this.backpack = new Backpack3D();
+    this.paperMaps = new PaperMaps3D();
+    this.cutscene = new TravelCutscene();
+    this.journal = new Journal3D(
+      (patch) => {
+        this.progression.updatePreferences(patch);
+        this.applyPreferences();
+        this.audio.playPencilScratch();
+        this.journal.renderSpread(this.progression.getData());
+      },
+      () => {
+        this.progression.resetProgressKeepPrefs();
+        this.audio.playPaperRustle();
+        this.journal.renderSpread(this.progression.getData());
+        this.promptUI.showSubtleNote('Journal entries erased');
+      }
+    );
+    this.watch = new Watch3D();
+    this.forecastSheet = new ForecastSheet3D();
+    this.compass = new BrassCompass3D();
+    this.fieldCamera = new FieldCamera3D();
+
+    this.handRig.root.add(
+      this.backpack.group,
+      this.paperMaps.group,
+      this.journal.group,
+      this.watch.group,
+      this.forecastSheet.group,
+      this.compass.group,
+      this.fieldCamera.group
     );
 
-    this.trailMap = new TrailMapUI(
-      (lm) => this.teleportToLandmark(lm),
-      () => this.closeModalsAndResume()
-    );
+    // Load default starting trail: Stanford Dish Loop
+    const startTrail = BAY_AREA_TRAILS[0];
+    this.currentWeather = this.weatherClock.getWeatherImmediate(startTrail);
+    this.forecastSheet.setSheet(this.weatherClock.getCarriedForecast(startTrail));
+    this.loadTrail(startTrail);
 
-    // Load default starting trail: Stanford Dish Loop!
-    this.loadTrail(BAY_AREA_TRAILS[0], false);
+    // Realistic touch: if starting a hike after sunset / before dawn, start with Headlamp switched on
+    const initTime = this.weatherClock.getPacificTime();
+    if (initTime.decimalHours < 6.5 || initTime.decimalHours >= 18.2) {
+      this.handRig.setHeadlamp(true);
+    }
 
-    this.bindUIEvents();
+    this.bindInputs();
     window.addEventListener('resize', () => this.onResize());
 
     this.animate();
   }
 
-  private loadTrail(trail: TrailDefinition, announce: boolean): void {
+  private applyRendererQuality(quality: 'low' | 'medium' | 'high'): void {
+    const maxPr = quality === 'high' ? 2 : quality === 'medium' ? 1.5 : 1;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPr));
+  }
+
+  private applyPreferences(): void {
+    const prefs = this.progression.getPreferences();
+    this.applyRendererQuality(prefs.quality);
+    this.controller.setSensitivity(prefs.mouseSensitivity, prefs.invertY);
+    this.audio.setPreferences(prefs.masterVolume, prefs.muted);
+    this.activeWorld?.setQuality(prefs.quality);
+  }
+
+  private loadTrail(trail: TrailDefinition): void {
     if (this.activeWorld) {
       this.activeWorld.dispose();
       this.activeWorld = null;
     }
 
-    const world = buildTrailWorld(this.scene, trail);
+    const prefs = this.progression.getPreferences();
+    const world = buildTrailWorld(this.scene, this.renderer, trail, prefs.quality);
     this.activeWorld = world;
-    this.controller.setTerrain(world.terrain);
-    this.trailMap.setTerrain(world.terrain);
-    this.hud.setTrail(trail);
+    this.controller.setTerrain(world.terrain, world.colliders);
+    this.paperMaps.setTrailTerrain(world.terrain);
 
-    // Update start overlay card
-    this.startTitle.textContent = trail.name;
-    this.startSubtitle.textContent = `${trail.region} • ${trail.distanceMiles.toFixed(1)} mi • +${trail.elevationGainFt.toLocaleString()} ft`;
-    this.startDesc.textContent = trail.description;
+    // Sync Trail Bulletin physical paper stacks with persisted state
+    for (const b of world.bulletins) {
+      b.paperStackMesh.visible = this.weatherClock.hasBulletinSheet(b.id);
+    }
 
-    // Place player at Trailhead (landmark 0) facing down the trail
     const trailhead = world.terrain.landmarks[0];
     if (trailhead) {
+      this.progression.onTrailLoaded(trail, trailhead.def.id);
       this.controller.teleportToPoint(
         trailhead.teleportPos.x,
         trailhead.teleportPos.z,
@@ -101,132 +200,534 @@ class HikingGameApp {
       );
     }
 
-    if (announce) {
-      this.hud.showToast(`Teleported to ${trail.name} Trailhead`);
+    // Sync real-time Bay Area weather for this trail!
+    this.currentWeather = this.weatherClock.getWeatherImmediate(trail);
+    this.weatherClock.fetchLiveWeather(trail).then((live) => {
+      if (this.activeWorld?.trail.id === trail.id) {
+        this.currentWeather = live;
+      }
+    });
+  }
+
+  private setMode(next: DiegeticMode): void {
+    if (this.mode === 'cutscene' && next !== 'hiking') return;
+    if (this.mode === 'bench' && next !== 'bench' && next !== 'watch') {
+      this.controller.standUpFromBench();
+      this.isRestingOnBench = false;
     }
-  }
 
-  private startOrResumeHiking(lockPointer = true): void {
-    this.hasStarted = true;
-    this.startOverlay.classList.add('hidden');
-    this.trailheadMenu.close();
-    this.trailMap.close();
-    this.hud.setVisible(true);
-    this.controller.setEnabled(true);
-    if (lockPointer) {
-      this.controller.requestPointerLock();
-    }
-  }
+    const prev = this.mode;
+    this.mode = next;
 
-  private openTrailheadMenu(): void {
-    if (!this.activeWorld) return;
-    this.trailMap.close();
-    this.startOverlay.classList.add('hidden');
-    this.controller.setEnabled(false);
-    this.trailheadMenu.open(this.activeWorld.trail.id);
-  }
+    // Close / stow all physical items before opening the next one
+    this.backpack.setOpen(next === 'backpack');
+    this.paperMaps.setOpen(
+      next === 'trail-map' || next === 'regional-map',
+      next === 'regional-map' ? 'regional' : next === 'trail-map' ? 'trail' : undefined
+    );
+    this.journal.setOpen(next === 'journal', this.progression.getData());
+    this.watch.setRaised(next === 'watch');
+    this.forecastSheet.setOpen(next === 'forecast');
+    this.compass.setHeld(next === 'compass');
+    this.fieldCamera.setHeld(next === 'camera');
 
-  private openTrailMap(): void {
-    if (!this.activeWorld) return;
-    this.trailheadMenu.close();
-    this.startOverlay.classList.add('hidden');
-    this.controller.setEnabled(false);
-    this.trailMap.open(this.controller.getSnapshot());
-  }
+    // Optical Binoculars zoom & eyepiece vignette
+    const isBino = next === 'binoculars';
+    this.binoVignetteEl.classList.toggle('hidden', !isBino);
+    if (isBino) this.controller.setZoomFov(20);
+    else this.controller.resetZoom();
 
-  private closeModalsAndResume(): void {
-    this.trailheadMenu.close();
-    this.trailMap.close();
-    if (!this.hasStarted) {
-      this.startOverlay.classList.remove('hidden');
-      this.hud.setVisible(false);
-      this.controller.setEnabled(false);
+    // Pointer / movement control mode per diegetic state
+    const usesFingerPointer =
+      next === 'backpack' || next === 'trail-map' || next === 'regional-map' || next === 'journal';
+    if (usesFingerPointer) {
+      this.controller.setControlMode(false, false);
+    } else if (next === 'bench') {
+      this.controller.setControlMode(false, true);
+    } else if (next === 'cutscene') {
+      this.controller.setControlMode(false, false);
+      this.handRig.pointerHand.hide();
     } else {
-      this.hud.setVisible(true);
-      this.controller.setEnabled(true);
+      // Hiking, Watch, Forecast, Compass, Binoculars, Camera: full movement & first-person look!
+      this.controller.setControlMode(true, true);
+      this.handRig.pointerHand.hide();
+    }
+
+    // Diegetic foley sound cues
+    if (prev !== next) {
+      if (next === 'trail-map' || next === 'regional-map' || next === 'forecast' || next === 'journal') {
+        this.audio.playPaperRustle();
+      } else if (next === 'backpack') {
+        this.audio.playClick(540);
+      } else if (next === 'compass' || next === 'binoculars' || next === 'camera') {
+        this.audio.playClick(760);
+      }
     }
   }
 
-  private teleportToTrailhead(trail: TrailDefinition): void {
-    this.loadTrail(trail, true);
-    this.startOrResumeHiking(false);
+  private triggerFastTravel(dest: MapPointedDestination): void {
+    if (this.cutscene.isActive() || !this.activeWorld) return;
+    const snap = this.controller.getSnapshot();
+    this.audio.playPaperRustle();
+    this.setMode('cutscene');
+
+    if (dest.trail) {
+      const startTrail = this.activeWorld.trail;
+      const endTrail = dest.trail;
+      this.cutscene.start(
+        {
+          kind: 'cross-trail',
+          startTrail,
+          endTrail,
+          startPos: new THREE.Vector3(snap.x, snap.y, snap.z),
+          startYaw: snap.yaw,
+        },
+        () => {
+          this.loadTrail(endTrail);
+          this.progression.onFastTravel(endTrail.landmarks[0]?.id ?? null);
+          const newSnap = this.controller.getSnapshot();
+          this.cutscene.setCrossTrailArrival(
+            new THREE.Vector3(newSnap.x, newSnap.y, newSnap.z),
+            newSnap.yaw
+          );
+        },
+        () => {
+          this.setMode('hiking');
+        }
+      );
+    } else if (dest.landmark) {
+      const startLabel = snap.nearestLandmark?.def.name ?? this.activeWorld.trail.shortName;
+      const lm = dest.landmark;
+      this.cutscene.start(
+        {
+          kind: 'same-trail',
+          terrain: this.activeWorld.terrain,
+          startLabel,
+          startX: snap.x,
+          startZ: snap.z,
+          startYaw: snap.yaw,
+          destLandmark: lm,
+        },
+        () => {
+          this.controller.teleportToLandmark(lm);
+          this.progression.onFastTravel(lm.def.id);
+        },
+        () => {
+          this.setMode('hiking');
+        }
+      );
+    }
   }
 
-  private teleportToLandmark(lm: ResolvedLandmark): void {
-    this.controller.teleportToLandmark(lm);
-    this.startOrResumeHiking(false);
-    this.hud.showToast(`Teleported to ${lm.def.name} • ${lm.elevationFt.toLocaleString()} ft`);
+  private handleInteractAction(): void {
+    if (!this.activeWorld) return;
+
+    // 1. Binoculars wildlife spotting -> Record in Journal
+    if (this.mode === 'binoculars' && this.spottedWildlife) {
+      const isNew = this.progression.recordWildlife(
+        this.spottedWildlife.species,
+        this.activeWorld.trail.shortName
+      );
+      this.audio.playPencilScratch();
+      this.promptUI.showSubtleNote(
+        isNew
+          ? `Recorded ${this.spottedWildlife.displayName} in Journal`
+          : `Noted ${this.spottedWildlife.displayName} sighting`
+      );
+      return;
+    }
+
+    // 2. Camera -> Snap photograph
+    if (this.mode === 'camera') {
+      this.audio.playCameraShutter();
+      this.fieldCamera.snapPhoto(
+        this.renderer,
+        this.scene,
+        this.camera,
+        this.activeWorld.trail.id
+      );
+      this.promptUI.showSubtleNote('Photograph saved');
+      return;
+    }
+
+    // 3. Bench -> Stand up
+    if (this.mode === 'bench') {
+      this.setMode('hiking');
+      return;
+    }
+
+    if (this.mode !== 'hiking') return;
+
+    // 4. Take Updated Weather Forecast from Trail Bulletin
+    if (this.nearbyBulletin && this.weatherClock.hasBulletinSheet(this.nearbyBulletin.id)) {
+      const fresh = this.weatherClock.takeForecastFromBulletin(
+        this.nearbyBulletin.id,
+        this.activeWorld.trail
+      );
+      if (fresh) {
+        this.nearbyBulletin.paperStackMesh.visible = false;
+        this.forecastSheet.setSheet(fresh);
+        this.audio.playPaperRustle();
+        this.promptUI.showSubtleNote(`Took updated forecast (${fresh.issuedLabel})`);
+        this.setMode('forecast');
+      }
+      return;
+    }
+
+    // 5. Sit on Trail Bench
+    if (this.nearbyBench) {
+      this.controller.sitOnBench(
+        this.nearbyBench.seatPosition,
+        this.nearbyBench.lookDirX,
+        this.nearbyBench.lookDirZ
+      );
+      this.setMode('bench');
+      return;
+    }
+
+    // 6. Record Landmark in Field Journal
+    if (this.recordableLandmark) {
+      const tier = this.progression.recordLandmark(
+        this.activeWorld.trail.id,
+        this.recordableLandmark
+      );
+      this.audio.playPencilScratch();
+      const verb = tier === 'hiked' ? 'Hiked' : 'Visited';
+      this.promptUI.showSubtleNote(
+        `Recorded ${this.recordableLandmark.def.name} (${verb}) in Journal`
+      );
+    }
   }
 
-  private bindUIEvents(): void {
-    this.btnResume.addEventListener('click', () => {
-      this.startOrResumeHiking(true);
+  private bindInputs(): void {
+    const unlockAudio = () => this.audio.unlock();
+
+    window.addEventListener('mousemove', (e) => {
+      this.pointerNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
+      this.pointerNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
     });
 
-    this.btnStartTrailheads.addEventListener('click', () => {
-      this.openTrailheadMenu();
-    });
-
-    this.btnOpenTrailheads.addEventListener('click', () => {
-      if (this.trailheadMenu.isOpen()) {
-        this.closeModalsAndResume();
-      } else {
-        this.openTrailheadMenu();
-      }
-    });
-
-    this.btnOpenMap.addEventListener('click', () => {
-      if (this.trailMap.isOpen()) {
-        this.closeModalsAndResume();
-      } else {
-        this.openTrailMap();
-      }
-    });
-
-    // Click on 3D canvas while playing to re-engage pointer lock
     this.renderer.domElement.addEventListener('click', () => {
-      if (
-        this.hasStarted &&
-        !this.trailheadMenu.isOpen() &&
-        !this.trailMap.isOpen() &&
-        this.startOverlay.classList.contains('hidden')
-      ) {
-        this.controller.requestPointerLock();
-      }
-    });
+      unlockAudio();
+      if (this.mode === 'cutscene') return;
 
-    // Global hotkeys (T = Trailheads, M = Trail Map, Escape = Close modal)
-    window.addEventListener('keydown', (e) => {
-      const target = e.target as HTMLElement | null;
-      const typingInInput =
-        target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA');
-
-      if (e.code === 'Escape') {
-        if (this.trailheadMenu.isOpen() || this.trailMap.isOpen()) {
-          e.preventDefault();
-          this.closeModalsAndResume();
+      // Backpack physical item pick-up
+      if (this.mode === 'backpack') {
+        if (this.hoveredPackItem) {
+          const id = this.hoveredPackItem.id;
+          if (id === 'headlamp') {
+            const on = this.handRig.toggleHeadlamp();
+            this.audio.playClick(on ? 1100 : 720);
+            this.promptUI.showSubtleNote(on ? 'Headlamp switched on' : 'Headlamp switched off');
+          } else {
+            this.setMode(id);
+          }
         }
         return;
       }
 
-      if (typingInInput) return;
+      // Paper Maps finger-pointed Fast Travel (no buttons, no highlights — click pointed spot!)
+      if (this.mode === 'trail-map' || this.mode === 'regional-map') {
+        if (this.pointedMapDest) {
+          this.triggerFastTravel(this.pointedMapDest);
+        }
+        return;
+      }
+
+      // Journal inside-back-cover ink preferences
+      if (this.mode === 'journal') {
+        if (this.hoveredJournalPref) {
+          this.hoveredJournalPref.apply();
+        }
+        return;
+      }
+
+      // Camera shutter click
+      if (this.mode === 'camera') {
+        this.handleInteractAction();
+        return;
+      }
+
+      // Otherwise engage smooth first-person Pointer Lock
+      this.controller.requestPointerLock();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      unlockAudio();
+      if (this.mode === 'cutscene') return;
+
+      if (e.code === 'KeyG') {
+        e.preventDefault();
+        this.setMode(this.mode === 'backpack' ? 'hiking' : 'backpack');
+        return;
+      }
+
+      if (e.code === 'KeyM') {
+        e.preventDefault();
+        if (this.mode === 'trail-map' || this.mode === 'regional-map') {
+          this.setMode('hiking');
+        } else {
+          this.setMode('trail-map');
+        }
+        return;
+      }
 
       if (e.code === 'KeyT') {
         e.preventDefault();
-        if (this.trailheadMenu.isOpen()) {
-          this.closeModalsAndResume();
+        if (this.mode === 'watch') {
+          this.setMode('hiking');
         } else {
-          this.openTrailheadMenu();
+          this.setMode('watch');
         }
-      } else if (e.code === 'KeyM') {
+        return;
+      }
+
+      if (e.code === 'KeyF') {
         e.preventDefault();
-        if (this.trailMap.isOpen()) {
-          this.closeModalsAndResume();
-        } else {
-          this.openTrailMap();
+        this.setMode(this.mode === 'forecast' ? 'hiking' : 'forecast');
+        return;
+      }
+
+      if (e.code === 'KeyL') {
+        e.preventDefault();
+        const on = this.handRig.toggleHeadlamp();
+        this.audio.playClick(on ? 1100 : 720);
+        return;
+      }
+
+      if (e.code === 'KeyR') {
+        if (this.mode === 'trail-map' || this.mode === 'regional-map') {
+          e.preventDefault();
+          const flipped = this.paperMaps.flipSide();
+          this.mode = flipped === 'regional' ? 'regional-map' : 'trail-map';
+          this.audio.playPaperRustle();
+        } else if (this.mode === 'bench') {
+          e.preventDefault();
+          this.isRestingOnBench = true;
+        }
+        return;
+      }
+
+      if (e.code === 'KeyE') {
+        e.preventDefault();
+        this.handleInteractAction();
+        return;
+      }
+
+      if (this.mode === 'journal') {
+        if (e.code === 'KeyD' || e.code === 'ArrowRight') {
+          if (this.journal.nextPage(this.progression.getData())) {
+            this.audio.playPaperRustle();
+          }
+        } else if (e.code === 'KeyA' || e.code === 'ArrowLeft') {
+          if (this.journal.prevPage(this.progression.getData())) {
+            this.audio.playPaperRustle();
+          }
+        } else if (e.code === 'Escape') {
+          this.setMode('hiking');
+        }
+        return;
+      }
+
+      if (e.code === 'Space' && this.mode === 'bench') {
+        e.preventDefault();
+        this.setMode('hiking');
+        return;
+      }
+
+      if (e.code === 'Escape') {
+        if (this.mode !== 'hiking') {
+          this.setMode('hiking');
         }
       }
     });
+
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'KeyR') {
+        this.isRestingOnBench = false;
+      }
+    });
+  }
+
+  private updateWorldInteractables(snap: ReturnType<FirstPersonController['getSnapshot']>): void {
+    this.nearbyBulletin = null;
+    this.nearbyBench = null;
+    this.recordableLandmark = null;
+    this.spottedWildlife = null;
+
+    if (!this.activeWorld) return;
+
+    const camPos = new THREE.Vector3();
+    const camDir = new THREE.Vector3();
+    this.camera.getWorldPosition(camPos);
+    this.camera.getWorldDirection(camDir);
+
+    // Update camera frustum for unobserved 15-minute Trail Bulletin refill checks!
+    this.camera.updateMatrixWorld();
+    this.projMatrix.multiplyMatrices(
+      this.camera.projectionMatrix,
+      this.camera.matrixWorldInverse
+    );
+    this.frustum.setFromProjectionMatrix(this.projMatrix);
+
+    const toObj = new THREE.Vector3();
+
+    // 1. Check Trail Bulletins (interaction + 15-min unobserved replenishment)
+    let bestBulletinDist = 4.4;
+    for (const b of this.activeWorld.bulletins) {
+      toObj.subVectors(b.position, camPos);
+      const dist = toObj.length();
+      const dirDot = dist > 0.01 ? camDir.dot(toObj.clone().divideScalar(dist)) : 1;
+
+      const isObserved = dist < 110 && dirDot > 0.25 && this.frustum.containsPoint(b.position);
+      const hasSheetNow = this.weatherClock.checkBulletinRefill(b.id, isObserved);
+      b.paperStackMesh.visible = hasSheetNow;
+
+      if (dist < bestBulletinDist && dirDot > 0.45) {
+        bestBulletinDist = dist;
+        this.nearbyBulletin = b;
+      }
+    }
+
+    // 2. Check nearby Trail Benches
+    let bestBenchDist = 3.6;
+    for (const bench of this.activeWorld.benches) {
+      const dist = Math.hypot(snap.x - bench.seatPosition.x, snap.z - bench.seatPosition.z);
+      if (dist < bestBenchDist) {
+        bestBenchDist = dist;
+        this.nearbyBench = bench;
+      }
+    }
+
+    // 3. Check nearby recordable Landmark
+    if (snap.nearestLandmark && snap.nearestLandmarkDistMeters < 14) {
+      const check = this.progression.canRecordLandmark(snap.nearestLandmark);
+      if (check.canRecord) {
+        this.recordableLandmark = snap.nearestLandmark;
+      }
+    }
+
+    // 4. Check Wildlife sighted in Binoculars
+    if (this.mode === 'binoculars') {
+      this.spottedWildlife = this.activeWorld.wildlife.findSpottedInView(this.camera);
+    }
+  }
+
+  private updateBottomRightActionPrompt(): void {
+    const actions: ActionPromptItem[] = [];
+
+    switch (this.mode) {
+      case 'cutscene':
+        this.promptUI.setActions([]);
+        return;
+
+      case 'backpack':
+        if (this.hoveredPackItem) {
+          actions.push({ key: 'Click', label: this.hoveredPackItem.actionLabel, primary: true });
+        }
+        actions.push({ key: 'G', label: 'Close Backpack' });
+        break;
+
+      case 'trail-map':
+        if (this.pointedMapDest) {
+          actions.push({
+            key: 'Click',
+            label: `Travel to ${this.pointedMapDest.label}`,
+            primary: true,
+          });
+        }
+        actions.push({ key: 'R', label: 'Flip to Bay Area Map' });
+        actions.push({ key: 'M', label: 'Fold Map' });
+        break;
+
+      case 'regional-map':
+        if (this.pointedMapDest) {
+          actions.push({
+            key: 'Click',
+            label: `Travel to ${this.pointedMapDest.label}`,
+            primary: true,
+          });
+        }
+        actions.push({ key: 'R', label: 'Flip to Trail Map' });
+        actions.push({ key: 'M', label: 'Fold Map' });
+        break;
+
+      case 'journal': {
+        const info = this.journal.getSpreadInfo();
+        if (this.hoveredJournalPref) {
+          actions.push({ key: 'Click', label: this.hoveredJournalPref.label, primary: true });
+        }
+        if (info.current > 1) actions.push({ key: 'A', label: 'Previous Page' });
+        if (info.current < info.total) actions.push({ key: 'D', label: 'Next Page' });
+        actions.push({ key: 'G', label: 'Close Journal' });
+        break;
+      }
+
+      case 'watch':
+        actions.push({ key: 'T', label: 'Lower Watch' });
+        break;
+
+      case 'forecast':
+        actions.push({ key: 'F', label: 'Put Away Forecast' });
+        break;
+
+      case 'compass':
+        actions.push({ key: 'Esc', label: 'Put Away Compass' });
+        actions.push({ key: 'M', label: 'Trail Map' });
+        break;
+
+      case 'binoculars':
+        if (this.spottedWildlife) {
+          actions.push({
+            key: 'E',
+            label: `Record ${this.spottedWildlife.displayName} in Journal`,
+            primary: true,
+          });
+        }
+        actions.push({ key: 'Esc', label: 'Lower Binoculars' });
+        break;
+
+      case 'camera':
+        actions.push({ key: 'Click', label: 'Take Photograph', primary: true });
+        actions.push({ key: 'Esc', label: 'Put Away Camera' });
+        break;
+
+      case 'bench':
+        actions.push({ key: 'Hold R', label: 'Rest & Pass Time', primary: true });
+        actions.push({ key: 'T', label: 'Check Watch' });
+        actions.push({ key: 'E', label: 'Stand Up' });
+        break;
+
+      case 'hiking':
+      default:
+        if (this.nearbyBulletin) {
+          if (this.weatherClock.hasBulletinSheet(this.nearbyBulletin.id)) {
+            actions.push({ key: 'E', label: 'Take Updated Forecast', primary: true });
+          } else {
+            actions.push({ key: '—', label: 'Forecast Stack Empty' });
+          }
+        } else if (this.nearbyBench) {
+          actions.push({ key: 'E', label: 'Sit on Bench', primary: true });
+        } else if (this.recordableLandmark) {
+          actions.push({
+            key: 'E',
+            label: `Record ${this.recordableLandmark.def.name} in Journal`,
+            primary: true,
+          });
+        }
+
+        actions.push({ key: 'G', label: 'Backpack' });
+        actions.push({ key: 'M', label: 'Map' });
+        actions.push({ key: 'T', label: 'Watch' });
+        actions.push({ key: 'F', label: 'Forecast' });
+        actions.push({
+          key: 'L',
+          label: this.handRig.isHeadlampOn() ? 'Headlamp Off' : 'Headlamp On',
+        });
+        break;
+    }
+
+    this.promptUI.setActions(actions);
   }
 
   private onResize(): void {
@@ -237,25 +738,90 @@ class HikingGameApp {
 
   private animate = (): void => {
     requestAnimationFrame(this.animate);
-    const dt = this.clock.getDelta();
+    const dt = Math.min(this.clock.getDelta(), 0.05);
     const elapsed = this.clock.elapsedTime;
 
-    this.controller.update(dt);
+    // Sitting on a bench & holding R smoothly advances Pacific Time (3.5 hours per real second!)
+    if (this.mode === 'bench' && this.isRestingOnBench) {
+      this.weatherClock.advanceBenchTime(dt * 190);
+    }
+
+    const pacificTime = this.weatherClock.getPacificTime();
+    const cutscenePose = this.cutscene.update(dt);
+
+    this.controller.update(dt, cutscenePose);
     const snap = this.controller.getSnapshot();
 
     if (this.activeWorld) {
-      this.activeWorld.update(elapsed, snap.x, snap.z);
+      this.activeWorld.update(
+        dt,
+        elapsed,
+        snap.x,
+        snap.y,
+        snap.z,
+        pacificTime,
+        this.currentWeather,
+        () => this.audio.playHawkCry()
+      );
+
+      this.audio.updateAmbient(
+        dt,
+        elapsed,
+        snap.elevationFt,
+        this.activeWorld.terrain.isNearWater(snap.x, snap.z),
+        this.activeWorld.trail.biome.id === 'redwood-canyon',
+        this.activeWorld.atmosphere.isNightFactor,
+        this.currentWeather
+      );
     }
 
-    if (this.hasStarted) {
-      this.hud.update(snap);
-      if (this.trailMap.isOpen()) {
-        this.trailMap.updateLive(snap);
+    // Update all 3D diegetic gear & paper animations
+    this.handRig.update(dt, elapsed, this.controller.isWalking());
+    this.backpack.update(dt);
+    this.paperMaps.update(dt);
+    this.journal.update(dt);
+    this.watch.update(dt, pacificTime);
+    this.forecastSheet.update(dt);
+    this.compass.update(dt, snap.yaw);
+    this.fieldCamera.update(dt);
+
+    // Update 3D pointing finger raycasts for Backpack, Paper Maps, and Journal
+    this.hoveredPackItem = null;
+    this.pointedMapDest = null;
+    this.hoveredJournalPref = null;
+
+    if (this.mode === 'backpack') {
+      this.hoveredPackItem = this.backpack.hoverAtNDC(this.pointerNDC, this.camera);
+      if (this.hoveredPackItem) {
+        this.handRig.pointerHand.setTargetLocal(this.hoveredPackItem.localPoint, true);
+      } else {
+        this.handRig.pointerHand.hide();
       }
+    } else if (this.mode === 'trail-map' || this.mode === 'regional-map') {
+      const sample = this.paperMaps.samplePointer(this.pointerNDC, this.camera);
+      this.pointedMapDest = sample.destination;
+      if (sample.fingerLocalPos) {
+        this.handRig.pointerHand.setTargetLocal(sample.fingerLocalPos, true);
+      } else {
+        this.handRig.pointerHand.hide();
+      }
+    } else if (this.mode === 'journal') {
+      const sample = this.journal.samplePointer(this.pointerNDC, this.camera);
+      this.hoveredJournalPref = sample.prefAction;
+      if (sample.fingerLocalPos) {
+        this.handRig.pointerHand.setTargetLocal(sample.fingerLocalPos, true);
+      } else {
+        this.handRig.pointerHand.hide();
+      }
+    } else {
+      this.handRig.pointerHand.hide();
     }
+
+    this.updateWorldInteractables(snap);
+    this.updateBottomRightActionPrompt();
 
     this.renderer.render(this.scene, this.camera);
   };
 }
 
-new HikingGameApp();
+new BayAreaHikingApp();

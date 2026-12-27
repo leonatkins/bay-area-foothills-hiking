@@ -1,15 +1,18 @@
 import * as THREE from 'three';
+import { GraphicsQuality } from '../types';
 import { TrailTerrain } from './terrain';
+import { CollisionWorld } from './colliders';
 import { Noise2D, SeededRandom } from '../utils/prng';
+import { materialLibrary } from './materialLibrary';
 
-/**
- * Merges an array of non-indexed or indexed BufferGeometries (with position, normal, color)
- * into a single BufferGeometry for fast InstancedMesh rendering.
- */
 function mergeGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const nonIndexed = geos.map((g) => {
     const ni = g.index ? g.toNonIndexed() : g.clone();
     if (!ni.attributes.normal) ni.computeVertexNormals();
+    if (!ni.attributes.uv) {
+      const count = ni.attributes.position.count;
+      ni.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+    }
     return ni;
   });
 
@@ -18,17 +21,18 @@ function mergeGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
 
   const positions = new Float32Array(totalVerts * 3);
   const normals = new Float32Array(totalVerts * 3);
-  const colors = new Float32Array(totalVerts * 3);
+  const uvs = new Float32Array(totalVerts * 2);
 
   let offset = 0;
   for (const g of nonIndexed) {
     const pos = g.attributes.position as THREE.BufferAttribute;
     const norm = g.attributes.normal as THREE.BufferAttribute;
-    const col = g.attributes.color as THREE.BufferAttribute | undefined;
+    const uv = g.attributes.uv as THREE.BufferAttribute;
     const count = pos.count;
 
     for (let i = 0; i < count; i++) {
       const idx = (offset + i) * 3;
+      const uvIdx = (offset + i) * 2;
       positions[idx] = pos.getX(i);
       positions[idx + 1] = pos.getY(i);
       positions[idx + 2] = pos.getZ(i);
@@ -37,15 +41,8 @@ function mergeGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
       normals[idx + 1] = norm.getY(i);
       normals[idx + 2] = norm.getZ(i);
 
-      if (col) {
-        colors[idx] = col.getX(i);
-        colors[idx + 1] = col.getY(i);
-        colors[idx + 2] = col.getZ(i);
-      } else {
-        colors[idx] = 1;
-        colors[idx + 1] = 1;
-        colors[idx + 2] = 1;
-      }
+      uvs[uvIdx] = uv.getX(i);
+      uvs[uvIdx + 1] = uv.getY(i);
     }
     offset += count;
     g.dispose();
@@ -54,198 +51,166 @@ function mergeGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const merged = new THREE.BufferGeometry();
   merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   return merged;
 }
 
-function paintGeometry(geo: THREE.BufferGeometry, colorHex: number): THREE.BufferGeometry {
-  const col = new THREE.Color(colorHex);
-  const count = geo.attributes.position.count;
-  const arr = new Float32Array(count * 3);
+/**
+ * Creates a spherical crown made of intersecting botanical leaf-cluster cards
+ * so light genuinely filters through individual serrated Coast Live Oak leaves!
+ */
+function createOakBotanicalParts(tallBlueOak = false): {
+  trunk: THREE.BufferGeometry;
+  leaves: THREE.BufferGeometry;
+} {
+  const trunks: THREE.BufferGeometry[] = [];
+  const trunkH = tallBlueOak ? 3.5 : 2.7;
+
+  // Root flare + gnarled main trunk + 4 spreading primary boughs
+  const main = new THREE.CylinderGeometry(tallBlueOak ? 0.24 : 0.3, tallBlueOak ? 0.48 : 0.62, trunkH, 9);
+  main.translate(0, trunkH * 0.5, 0);
+  trunks.push(main);
+
+  const boughs: [number, number, number, number, number, number][] = [
+    [-0.75, trunkH + 0.6, 0.25, 0.22, 0.56, 0.2],
+    [0.72, trunkH + 0.55, -0.25, 0.22, -0.52, -0.15],
+    [0.15, trunkH + 0.7, 0.72, 0.18, 0.12, 0.55],
+    [-0.2, trunkH + 0.65, -0.7, 0.18, -0.15, -0.52],
+  ];
+  for (const [bx, by, bz, r, rz, rx] of boughs) {
+    const limb = new THREE.CylinderGeometry(r * 0.45, r, 2.5, 7);
+    limb.rotateZ(rz);
+    limb.rotateX(rx);
+    limb.translate(bx, by, bz);
+    trunks.push(limb);
+  }
+
+  // Layered botanical leaf cards clustered around all boughs (18 intersecting foliage sprays!)
+  const cards: THREE.BufferGeometry[] = [];
+  const baseY = tallBlueOak ? 4.9 : 4.2;
+  const clusterCenters: [number, number, number, number][] = [
+    [0, baseY + 0.8, 0, 3.1],
+    [-1.7, baseY + 0.1, 0.6, 2.7],
+    [1.65, baseY + 0.2, -0.55, 2.7],
+    [0.3, baseY, 1.55, 2.5],
+    [-0.45, baseY + 0.05, -1.5, 2.6],
+    [1.1, baseY + 0.9, 0.8, 2.3],
+    [-1.15, baseY + 0.85, -0.75, 2.35],
+    [0.0, baseY - 0.5, 0.0, 2.6],
+  ];
+
+  for (let cIdx = 0; cIdx < clusterCenters.length; cIdx++) {
+    const [cx, cy, cz, size] = clusterCenters[cIdx];
+    // 3 crossed leaf-cluster planes per crown lobe for full 360-degree volumetric depth
+    for (let k = 0; k < 3; k++) {
+      const plane = new THREE.PlaneGeometry(size, size);
+      plane.rotateX((k === 2 ? 0.68 : 0.22) * (k % 2 === 0 ? 1 : -1));
+      plane.rotateY((k / 3) * Math.PI + cIdx * 0.7);
+      plane.translate(cx, cy, cz);
+      cards.push(plane);
+    }
+  }
+
+  return { trunk: mergeGeometries(trunks), leaves: mergeGeometries(cards) };
+}
+
+/** Coast Redwood: furrowed reddish trunk + organic asymmetric drooping needle-spray boughs */
+function createRedwoodBotanicalParts(): {
+  trunk: THREE.BufferGeometry;
+  fronds: THREE.BufferGeometry;
+} {
+  const trunk = new THREE.CylinderGeometry(0.18, 0.84, 16.0, 11);
+  trunk.translate(0, 8.0, 0);
+
+  const fronds: THREE.BufferGeometry[] = [];
+  const rng = new SeededRandom(9191);
+  // 28 organic staggered boughs climbing the upper 2/3 of the redwood trunk (no symmetric star rings!)
+  for (let i = 0; i < 34; i++) {
+    const frac = i / 33;
+    const y = 3.6 + frac * 12.2 + rng.range(-0.35, 0.35);
+    const radius = (1 - frac * 0.7) * rng.range(2.9, 4.4);
+    const a = i * 2.39996 + rng.range(-0.35, 0.35); // Golden-angle phyllotaxis spiral!
+    const card = new THREE.PlaneGeometry(radius * 1.15, radius * 1.38);
+    card.translate(0, radius * 0.52, 0);
+    card.rotateX(rng.range(0.95, 1.48));
+    card.rotateZ(rng.range(-0.22, 0.22));
+    card.rotateY(a);
+    card.translate(0, y, 0);
+    fronds.push(card);
+  }
+
+  return { trunk, fronds: mergeGeometries(fronds) };
+}
+
+/** Multi-card botanical plant clump (used for Chaparral, Grass Blades, Sword Ferns, Poppies, Lupines) */
+function createCrossedPlantGeometry(w: number, h: number, cardCount = 3, arch = 0): THREE.BufferGeometry {
+  const planes: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < cardCount; i++) {
+    const p = new THREE.PlaneGeometry(w, h, 1, 2);
+    if (arch !== 0) {
+      const pos = p.attributes.position as THREE.BufferAttribute;
+      for (let v = 0; v < pos.count; v++) {
+        const py = pos.getY(v) + h * 0.5;
+        const frac = py / h;
+        pos.setZ(v, frac * frac * arch);
+      }
+      p.computeVertexNormals();
+    }
+    p.translate(0, h * 0.5, 0);
+    p.rotateY((i / cardCount) * Math.PI);
+    planes.push(p);
+  }
+  return mergeGeometries(planes);
+}
+
+/** Sword Fern rosette of 6 arching pinnate fronds */
+function createSwordFernRosette(): THREE.BufferGeometry {
+  const fronds: THREE.BufferGeometry[] = [];
+  const count = 6;
   for (let i = 0; i < count; i++) {
-    arr[i * 3] = col.r;
-    arr[i * 3 + 1] = col.g;
-    arr[i * 3 + 2] = col.b;
+    const a = (i / count) * Math.PI * 2 + 0.2;
+    const p = new THREE.PlaneGeometry(0.72, 1.35, 1, 4);
+    const pos = p.attributes.position as THREE.BufferAttribute;
+    for (let v = 0; v < pos.count; v++) {
+      const py = pos.getY(v) + 0.675;
+      const f = py / 1.35;
+      // Graceful outward arch
+      pos.setZ(v, Math.sin(f * Math.PI * 0.72) * 0.62);
+      pos.setY(v, Math.sin(f * Math.PI * 0.55) * 0.88);
+    }
+    p.computeVertexNormals();
+    p.rotateY(a);
+    fronds.push(p);
   }
-  geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-  return geo;
+  return mergeGeometries(fronds);
 }
 
-/** Procedural low-poly California Coast Live Oak (gnarled trunk + multi-lobed spreading crown) */
-function createCoastLiveOakGeometry(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-
-  // Main trunk
-  const trunk = new THREE.CylinderGeometry(0.28, 0.52, 2.7, 6);
-  trunk.translate(0, 1.35, 0);
-  paintGeometry(trunk, 0x5c4330);
-  parts.push(trunk);
-
-  // Two angled boughs
-  const bough1 = new THREE.CylinderGeometry(0.14, 0.25, 2.2, 5);
-  bough1.rotateZ(0.45);
-  bough1.translate(-0.65, 2.8, 0.2);
-  paintGeometry(bough1, 0x5a412e);
-  parts.push(bough1);
-
-  const bough2 = new THREE.CylinderGeometry(0.14, 0.24, 2.0, 5);
-  bough2.rotateZ(-0.42);
-  bough2.rotateY(0.8);
-  bough2.translate(0.6, 2.7, -0.25);
-  paintGeometry(bough2, 0x5a412e);
-  parts.push(bough2);
-
-  // Spreading multi-lobed evergreen canopy (white-tinted so instanceColor tints cleanly!)
-  const lobes: [number, number, number, number, number, number][] = [
-    [0, 4.4, 0, 2.5, 1.7, 0xd8e2cf],
-    [-1.65, 3.8, 0.65, 1.85, 1.35, 0xc4d4b8],
-    [1.6, 3.9, -0.55, 1.9, 1.4, 0xcad9bf],
-    [0.25, 3.7, 1.45, 1.65, 1.2, 0xbfd0b2],
-    [-0.45, 3.8, -1.45, 1.7, 1.25, 0xd0ddc6],
-  ];
-
-  for (const [x, y, z, rx, ry, tint] of lobes) {
-    const puff = new THREE.DodecahedronGeometry(1, 1);
-    puff.scale(rx, ry, rx * 0.94);
-    puff.translate(x, y, z);
-    paintGeometry(puff, tint);
-    parts.push(puff);
-  }
-
-  return mergeGeometries(parts);
-}
-
-/** Procedural California Blue Oak (taller, airier olive-sage canopy) */
-function createBlueOakGeometry(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-
-  const trunk = new THREE.CylinderGeometry(0.22, 0.42, 3.4, 6);
-  trunk.translate(0, 1.7, 0);
-  paintGeometry(trunk, 0x736355);
-  parts.push(trunk);
-
-  const puffs: [number, number, number, number, number, number][] = [
-    [0, 5.2, 0, 2.1, 1.65, 0xdbe5d2],
-    [-1.25, 4.4, 0.4, 1.5, 1.25, 0xc7d6bc],
-    [1.25, 4.5, -0.35, 1.55, 1.25, 0xcfdcc5],
-    [0.1, 4.3, -1.15, 1.4, 1.15, 0xc2d1b7],
-  ];
-  for (const [x, y, z, rx, ry, tint] of puffs) {
-    const puff = new THREE.IcosahedronGeometry(1, 0);
-    puff.scale(rx, ry, rx);
-    puff.translate(x, y, z);
-    paintGeometry(puff, tint);
-    parts.push(puff);
-  }
-
-  return mergeGeometries(parts);
-}
-
-/** Procedural Coast Redwood / Douglas Fir (tall reddish trunk + tiered conical boughs) */
-function createRedwoodGeometry(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-
-  const trunk = new THREE.CylinderGeometry(0.22, 0.72, 11.5, 7);
-  trunk.translate(0, 5.75, 0);
-  paintGeometry(trunk, 0x6b3a29);
-  parts.push(trunk);
-
-  const tiers: [number, number, number, number][] = [
-    [4.4, 3.1, 3.6, 0x2a4f2d],
-    [6.6, 2.7, 3.4, 0x305a33],
-    [8.7, 2.3, 3.2, 0x366539],
-    [10.7, 1.85, 3.0, 0x3c703f],
-    [12.5, 1.35, 2.7, 0x457c47],
-    [14.0, 0.85, 2.3, 0x4d864e],
-  ];
-
-  for (const [y, r, h, col] of tiers) {
-    const cone = new THREE.ConeGeometry(r, h, 7);
-    cone.translate(0, y, 0);
-    paintGeometry(cone, col);
-    parts.push(cone);
-  }
-
-  return mergeGeometries(parts);
-}
-
-/** Procedural Chaparral / Coyote Brush shrub */
-function createChaparralGeometry(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  const tufts: [number, number, number, number, number, number][] = [
-    [0, 0.65, 0, 1.05, 0.75, 0x5c7243],
-    [0.65, 0.5, 0.35, 0.72, 0.55, 0x6b804e],
-    [-0.6, 0.52, -0.3, 0.78, 0.58, 0x52673c],
-    [-0.2, 0.48, 0.55, 0.65, 0.5, 0x647849],
-  ];
-  for (const [x, y, z, rx, ry, col] of tufts) {
-    const g = new THREE.DodecahedronGeometry(1, 0);
-    g.scale(rx, ry, rx * 0.92);
-    g.translate(x, y, z);
-    paintGeometry(g, col);
-    parts.push(g);
-  }
-  return mergeGeometries(parts);
-}
-
-/** Procedural Golden California Grass Cluster (simple crossed blades, fast to instance) */
-function createGrassTuftGeometry(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  const bladeCount = 5;
-  for (let i = 0; i < bladeCount; i++) {
-    const angle = (i / bladeCount) * Math.PI * 2 + 0.25;
-    const h = 0.55 + (i % 3) * 0.16;
-    const blade = new THREE.ConeGeometry(0.085, h, 3);
-    blade.translate(0, h * 0.5, 0);
-    blade.rotateZ(0.18 + (i % 2) * 0.12);
-    blade.rotateY(angle);
-    blade.translate(Math.cos(angle) * 0.16, 0, Math.sin(angle) * 0.16);
-    paintGeometry(blade, 0xffffff);
-    parts.push(blade);
-  }
-  return mergeGeometries(parts);
-}
-
-/** Procedural Wildflower Cluster (California Poppies & Lupines) */
-function createWildflowerGeometry(): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  const stems: [number, number, number][] = [
-    [0, 0.34, 0],
-    [0.2, 0.28, 0.14],
-    [-0.18, 0.3, -0.12],
-    [0.06, 0.26, -0.2],
-  ];
-  for (const [x, h, z] of stems) {
-    const stem = new THREE.CylinderGeometry(0.02, 0.025, h, 4);
-    stem.translate(x, h * 0.5, z);
-    paintGeometry(stem, 0x4c7838);
-    parts.push(stem);
-
-    const bloom = new THREE.OctahedronGeometry(0.11, 0);
-    bloom.scale(1.1, 0.75, 1.1);
-    bloom.translate(x, h + 0.04, z);
-    paintGeometry(bloom, 0xffffff);
-    parts.push(bloom);
-  }
-  return mergeGeometries(parts);
-}
-
-/** Procedural faceted foothill boulder */
 function createBoulderGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.DodecahedronGeometry(1, 0);
-  geo.scale(1.25, 0.78, 1.05);
-  geo.translate(0, 0.42, 0);
-  paintGeometry(geo, 0xffffff);
+  const geo = new THREE.IcosahedronGeometry(1, 2);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const lump = 1 + 0.14 * Math.sin(x * 3.1 + y * 2.4) * Math.cos(z * 2.9);
+    pos.setXYZ(i, x * 1.25 * lump, y * 0.74 * lump + 0.36, z * 1.08 * lump);
+  }
+  geo.computeVertexNormals();
   return geo;
 }
 
 export interface FoliageSystem {
   group: THREE.Group;
-  update(elapsedSeconds: number): void;
+  update(elapsedSeconds: number, windMph: number): void;
+  setQuality(quality: GraphicsQuality): void;
   dispose(): void;
 }
 
-export function buildProceduralFoliage(terrain: TrailTerrain): FoliageSystem {
+export function buildProceduralFoliage(
+  terrain: TrailTerrain,
+  quality: GraphicsQuality,
+  colliders?: CollisionWorld
+): FoliageSystem {
   const group = new THREE.Group();
   group.name = 'FoliageGroup';
 
@@ -260,12 +225,13 @@ export function buildProceduralFoliage(terrain: TrailTerrain): FoliageSystem {
   const color = new THREE.Color();
 
   const meshes: THREE.InstancedMesh[] = [];
+  const scalableMeshes: { mesh: THREE.InstancedMesh; fullCount: number }[] = [];
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
 
   const isNearLandmark = (x: number, z: number, pad: number): boolean => {
     for (const lm of terrain.landmarks) {
-      const clearR = lm.def.kind === 'dish' ? 24 : lm.def.kind === 'barn' ? 14 : 9;
+      const clearR = lm.def.kind === 'dish' ? 24 : lm.def.kind === 'barn' ? 14 : 9.5;
       const dx1 = x - lm.propPos.x;
       const dz1 = z - lm.propPos.z;
       if (dx1 * dx1 + dz1 * dz1 < (clearR + pad) * (clearR + pad)) return true;
@@ -276,38 +242,193 @@ export function buildProceduralFoliage(terrain: TrailTerrain): FoliageSystem {
     return false;
   };
 
-  // Shared standard material for flat-shaded stylized low-poly foliage
-  const foliageMat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.9,
-    metalness: 0.0,
-    flatShading: true,
-  });
-  materials.push(foliageMat);
+  // Shared wind uniforms for gentle organic sway on grass, ferns, shrubs, and flowers!
+  const windUniforms = { uTime: { value: 0 }, uWind: { value: 1.0 } };
 
-  // Subtle wind-swaying grass material via onBeforeCompile or clean uniform
-  const grassUniforms = { uTime: { value: 0 } };
-  const grassMat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.95,
-    metalness: 0.0,
-    flatShading: true,
-  });
-  grassMat.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = grassUniforms.uTime;
-    shader.vertexShader = `uniform float uTime;\n` + shader.vertexShader;
-    shader.vertexShader = shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `
-      #include <begin_vertex>
-      float sway = sin(uTime * 1.9 + instanceMatrix[3][0] * 0.25 + instanceMatrix[3][2] * 0.22) * 0.11;
-      transformed.x += sway * max(0.0, transformed.y);
-      `
-    );
+  const applyWindShader = (mat: THREE.MeshStandardMaterial, amplitude: number) => {
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = windUniforms.uTime;
+      shader.uniforms.uWind = windUniforms.uWind;
+      shader.vertexShader = `uniform float uTime;\nuniform float uWind;\n` + shader.vertexShader;
+      shader.vertexShader = shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `
+        #include <begin_vertex>
+        float sway = sin(uTime * (1.75 + uWind * 0.35) + instanceMatrix[3][0] * 0.24 + instanceMatrix[3][2] * 0.21) * (${amplitude.toFixed(3)} * uWind);
+        transformed.x += sway * max(0.0, transformed.y);
+        `
+      );
+    };
   };
-  materials.push(grassMat);
 
-  const scatter = (
+  // PBR Trunk & Boulder materials
+  const oakBarkPBR = materialLibrary.getOakBark();
+  const oakTrunkMat = new THREE.MeshStandardMaterial({
+    map: oakBarkPBR.map,
+    normalMap: oakBarkPBR.normalMap,
+    normalScale: new THREE.Vector2(1.2, 1.2),
+    roughnessMap: oakBarkPBR.roughnessMap,
+    roughness: 0.92,
+  });
+
+  const redwoodBarkPBR = materialLibrary.getRedwoodBark();
+  const redwoodTrunkMat = new THREE.MeshStandardMaterial({
+    map: redwoodBarkPBR.map,
+    normalMap: redwoodBarkPBR.normalMap,
+    normalScale: new THREE.Vector2(1.3, 1.3),
+    roughnessMap: redwoodBarkPBR.roughnessMap,
+    roughness: 0.94,
+  });
+
+  const stonePBR = materialLibrary.getStone();
+  const boulderMat = new THREE.MeshStandardMaterial({
+    map: stonePBR.map,
+    normalMap: stonePBR.normalMap,
+    normalScale: new THREE.Vector2(1.2, 1.2),
+    roughnessMap: stonePBR.roughnessMap,
+    roughness: 0.92,
+  });
+
+  // Alpha-tested botanical leaf, needle, fern, grass, and flower materials!
+  const oakLeafMat = new THREE.MeshStandardMaterial({
+    map: materialLibrary.getOakLeafCluster(),
+    alphaTest: 0.42,
+    side: THREE.DoubleSide,
+    roughness: 0.78,
+    metalness: 0.0,
+  });
+
+  const redwoodFrondMat = new THREE.MeshStandardMaterial({
+    map: materialLibrary.getRedwoodFrond(),
+    alphaTest: 0.4,
+    side: THREE.DoubleSide,
+    roughness: 0.82,
+  });
+
+  const chaparralMat = new THREE.MeshStandardMaterial({
+    map: materialLibrary.getChaparralSprig(),
+    alphaTest: 0.42,
+    side: THREE.DoubleSide,
+    roughness: 0.86,
+  });
+  applyWindShader(chaparralMat, 0.04);
+
+  const fernMat = new THREE.MeshStandardMaterial({
+    map: materialLibrary.getSwordFern(),
+    alphaTest: 0.42,
+    side: THREE.DoubleSide,
+    roughness: 0.76,
+  });
+  applyWindShader(fernMat, 0.06);
+
+  const grassMat = new THREE.MeshStandardMaterial({
+    map: materialLibrary.getGrassBlades(),
+    alphaTest: 0.38,
+    side: THREE.DoubleSide,
+    roughness: 0.88,
+  });
+  applyWindShader(grassMat, 0.11);
+
+  const poppyMat = new THREE.MeshStandardMaterial({
+    map: materialLibrary.getWildflowerPoppy(),
+    alphaTest: 0.4,
+    side: THREE.DoubleSide,
+    roughness: 0.78,
+  });
+  applyWindShader(poppyMat, 0.09);
+
+  const lupineMat = new THREE.MeshStandardMaterial({
+    map: materialLibrary.getWildflowerLupine(),
+    alphaTest: 0.4,
+    side: THREE.DoubleSide,
+    roughness: 0.78,
+  });
+  applyWindShader(lupineMat, 0.08);
+
+  materials.push(
+    oakTrunkMat,
+    redwoodTrunkMat,
+    boulderMat,
+    oakLeafMat,
+    redwoodFrondMat,
+    chaparralMat,
+    fernMat,
+    grassMat,
+    poppyMat,
+    lupineMat
+  );
+
+  const scatterTree = (
+    count: number,
+    trunkGeo: THREE.BufferGeometry,
+    leafGeo: THREE.BufferGeometry,
+    trunkMat: THREE.Material,
+    leafMat: THREE.Material,
+    opts: {
+      trailClearance: number;
+      landmarkPad: number;
+      scaleMin: number;
+      scaleMax: number;
+      groveThreshold: number;
+      maxSlope: number;
+      sinkY: number;
+      colliderRadius?: number;
+      tintFn: () => THREE.Color;
+    }
+  ) => {
+    if (count <= 0) {
+      trunkGeo.dispose();
+      leafGeo.dispose();
+      return;
+    }
+    geometries.push(trunkGeo, leafGeo);
+    const trunkMesh = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
+    const leafMesh = new THREE.InstancedMesh(leafGeo, leafMat, count);
+    trunkMesh.castShadow = true;
+    trunkMesh.receiveShadow = true;
+    leafMesh.castShadow = true;
+    leafMesh.receiveShadow = true;
+
+    let placed = 0;
+    let attempts = 0;
+    while (placed < count && attempts < count * 12) {
+      attempts++;
+      const x = rng.range(-halfWorld, halfWorld);
+      const z = rng.range(-halfWorld, halfWorld);
+      if (groveNoise.fbm(x * 0.016, z * 0.016, 2) < opts.groveThreshold) continue;
+      if (terrain.isInsideWater(x, z, opts.trailClearance * 0.5)) continue;
+      if (isNearLandmark(x, z, opts.landmarkPad)) continue;
+      if (terrain.queryTrail(x, z).dist < trailHalfW + opts.trailClearance) continue;
+      if (terrain.getNormal(x, z).y < opts.maxSlope) continue;
+
+      const y = terrain.getHeight(x, z) - opts.sinkY;
+      const s = rng.range(opts.scaleMin, opts.scaleMax);
+      const sy = s * rng.range(0.88, 1.18);
+
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(rng.range(-0.06, 0.06), rng.range(0, Math.PI * 2), rng.range(-0.06, 0.06));
+      dummy.scale.set(s, sy, s);
+      dummy.updateMatrix();
+
+      trunkMesh.setMatrixAt(placed, dummy.matrix);
+      leafMesh.setMatrixAt(placed, dummy.matrix);
+      leafMesh.setColorAt(placed, opts.tintFn());
+      if (colliders && opts.colliderRadius) {
+        colliders.addCircle(x, z, opts.colliderRadius * s);
+      }
+      placed++;
+    }
+
+    trunkMesh.count = placed;
+    leafMesh.count = placed;
+    trunkMesh.instanceMatrix.needsUpdate = true;
+    leafMesh.instanceMatrix.needsUpdate = true;
+    if (leafMesh.instanceColor) leafMesh.instanceColor.needsUpdate = true;
+    meshes.push(trunkMesh, leafMesh);
+    group.add(trunkMesh, leafMesh);
+  };
+
+  const scatterPlant = (
     count: number,
     geo: THREE.BufferGeometry,
     mat: THREE.Material,
@@ -317,8 +438,9 @@ export function buildProceduralFoliage(terrain: TrailTerrain): FoliageSystem {
       scaleMin: number;
       scaleMax: number;
       groveThreshold?: number;
-      maxSlope?: number;
       castShadow?: boolean;
+      scalable?: boolean;
+      colliderRadius?: number;
       colorFn: () => THREE.Color;
       sinkY?: number;
     }
@@ -334,43 +456,33 @@ export function buildProceduralFoliage(terrain: TrailTerrain): FoliageSystem {
 
     let placed = 0;
     let attempts = 0;
-    const maxAttempts = count * 12;
-
-    while (placed < count && attempts < maxAttempts) {
+    while (placed < count && attempts < count * 12) {
       attempts++;
       const x = rng.range(-halfWorld, halfWorld);
       const z = rng.range(-halfWorld, halfWorld);
-
-      if (opts.groveThreshold !== undefined) {
-        const g = groveNoise.fbm(x * 0.016, z * 0.016, 2);
-        if (g < opts.groveThreshold) continue;
+      if (
+        opts.groveThreshold !== undefined &&
+        groveNoise.fbm(x * 0.016, z * 0.016, 2) < opts.groveThreshold
+      ) {
+        continue;
       }
-
       if (terrain.isInsideWater(x, z, opts.trailClearance * 0.5)) continue;
       if (isNearLandmark(x, z, opts.landmarkPad)) continue;
+      if (terrain.queryTrail(x, z).dist < trailHalfW + opts.trailClearance) continue;
 
-      const q = terrain.queryTrail(x, z);
-      if (q.dist < trailHalfW + opts.trailClearance) continue;
-
-      if (opts.maxSlope !== undefined) {
-        const n = terrain.getNormal(x, z);
-        if (n.y < opts.maxSlope) continue;
-      }
-
-      const y = terrain.getHeight(x, z) - (opts.sinkY ?? 0.15);
+      const y = terrain.getHeight(x, z) - (opts.sinkY ?? 0.08);
       const s = rng.range(opts.scaleMin, opts.scaleMax);
-      const sy = s * rng.range(0.86, 1.18);
+      const sy = s * rng.range(0.85, 1.18);
 
       dummy.position.set(x, y, z);
-      dummy.rotation.set(
-        rng.range(-0.07, 0.07),
-        rng.range(0, Math.PI * 2),
-        rng.range(-0.07, 0.07)
-      );
+      dummy.rotation.set(rng.range(-0.06, 0.06), rng.range(0, Math.PI * 2), rng.range(-0.06, 0.06));
       dummy.scale.set(s, sy, s);
       dummy.updateMatrix();
       mesh.setMatrixAt(placed, dummy.matrix);
       mesh.setColorAt(placed, opts.colorFn());
+      if (colliders && opts.colliderRadius) {
+        colliders.addCircle(x, z, opts.colliderRadius * s);
+      }
       placed++;
     }
 
@@ -378,112 +490,141 @@ export function buildProceduralFoliage(terrain: TrailTerrain): FoliageSystem {
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     meshes.push(mesh);
+    if (opts.scalable) scalableMeshes.push({ mesh, fullCount: placed });
     group.add(mesh);
   };
 
-  const oakA = new THREE.Color(cfg.oakLeafColorA);
-  const oakB = new THREE.Color(cfg.oakLeafColorB);
   const grassA = new THREE.Color(cfg.grassColorA);
   const grassB = new THREE.Color(cfg.grassColorB);
   const rockBase = new THREE.Color(trail.biome.rockColor);
-  const flowerPalette = [
-    new THREE.Color(0xf28518), // California Poppy orange
-    new THREE.Color(0xf7a41d), // Golden Poppy
-    new THREE.Color(0x6e5ad6), // California Lupine purple
-    new THREE.Color(0xe8cd35), // Goldfields yellow
-    new THREE.Color(0xe86fa2), // Checkerbloom pink
-  ];
 
-  // 1. Coast Live Oaks
-  scatter(cfg.coastLiveOak, createCoastLiveOakGeometry(), foliageMat, {
+  // 1. Coast Live Oaks (botanical oak leaf clusters!)
+  const liveOak = createOakBotanicalParts(false);
+  scatterTree(cfg.coastLiveOak, liveOak.trunk, liveOak.leaves, oakTrunkMat, oakLeafMat, {
     trailClearance: 3.4,
     landmarkPad: 2.5,
-    scaleMin: 0.85,
+    scaleMin: 0.9,
     scaleMax: 1.55,
     groveThreshold: -0.08,
     maxSlope: 0.78,
-    castShadow: true,
     sinkY: 0.25,
-    colorFn: () => color.copy(oakA).lerp(oakB, rng.next()).offsetHSL(0, 0, rng.range(-0.04, 0.05)),
+    colliderRadius: 0.52,
+    tintFn: () => color.setRGB(rng.range(0.84, 1.08), rng.range(0.88, 1.08), rng.range(0.82, 1.02)),
   });
 
-  // 2. Blue Oaks / Valley Oaks
-  scatter(cfg.blueOak, createBlueOakGeometry(), foliageMat, {
+  // 2. Blue Oaks (silver-sage tinted oak leaf clusters)
+  const blueOak = createOakBotanicalParts(true);
+  scatterTree(cfg.blueOak, blueOak.trunk, blueOak.leaves, oakTrunkMat, oakLeafMat, {
     trailClearance: 3.2,
     landmarkPad: 2.2,
     scaleMin: 0.85,
     scaleMax: 1.45,
     groveThreshold: -0.18,
     maxSlope: 0.8,
-    castShadow: true,
     sinkY: 0.22,
-    colorFn: () =>
-      color.copy(oakB).lerp(new THREE.Color(0x6d8458), 0.35).offsetHSL(0, 0, rng.range(-0.05, 0.05)),
+    colliderRadius: 0.44,
+    tintFn: () => color.setRGB(rng.range(0.92, 1.12), rng.range(0.98, 1.14), rng.range(0.94, 1.08)),
   });
 
-  // 3. Coast Redwoods
-  scatter(cfg.redwood, createRedwoodGeometry(), foliageMat, {
+  // 3. Coast Redwoods (feathery alpha-tested needle-spray boughs!)
+  const redwood = createRedwoodBotanicalParts();
+  scatterTree(cfg.redwood, redwood.trunk, redwood.fronds, redwoodTrunkMat, redwoodFrondMat, {
     trailClearance: 3.3,
     landmarkPad: 3.0,
-    scaleMin: 0.9,
+    scaleMin: 0.95,
     scaleMax: 1.75,
     groveThreshold: trail.biome.id === 'redwood-canyon' ? -0.45 : 0.08,
     maxSlope: 0.72,
-    castShadow: true,
     sinkY: 0.35,
-    colorFn: () => color.setRGB(rng.range(0.88, 1.05), rng.range(0.9, 1.06), rng.range(0.88, 1.03)),
+    colliderRadius: 0.76,
+    tintFn: () => color.setRGB(rng.range(0.86, 1.06), rng.range(0.9, 1.08), rng.range(0.86, 1.04)),
   });
 
-  // 4. Chaparral & Coyote Brush
-  scatter(cfg.chaparral, createChaparralGeometry(), foliageMat, {
-    trailClearance: 1.5,
+  // 4. Chaparral / Coyote Brush leafy shrubs
+  scatterPlant(cfg.chaparral, createCrossedPlantGeometry(1.75, 1.45, 3), chaparralMat, {
+    trailClearance: 1.4,
     landmarkPad: 1.0,
-    scaleMin: 0.65,
+    scaleMin: 0.7,
     scaleMax: 1.45,
-    groveThreshold: -0.25,
-    castShadow: false,
-    sinkY: 0.14,
-    colorFn: () => color.setRGB(rng.range(0.84, 1.08), rng.range(0.86, 1.1), rng.range(0.82, 1.04)),
+    groveThreshold: -0.22,
+    sinkY: 0.1,
+    colorFn: () => color.setRGB(rng.range(0.86, 1.1), rng.range(0.88, 1.1), rng.range(0.84, 1.04)),
   });
 
-  // 5. California Golden Grass Tufts
-  scatter(cfg.grass, createGrassTuftGeometry(), grassMat, {
+  // 5. Western Sword Ferns (lush in redwood canyons & oak creeks!)
+  const fernCount = trail.biome.id === 'redwood-canyon' ? 520 : cfg.redwood > 0 ? 160 : 70;
+  scatterPlant(fernCount, createSwordFernRosette(), fernMat, {
+    trailClearance: 1.0,
+    landmarkPad: 0.8,
+    scaleMin: 0.75,
+    scaleMax: 1.4,
+    groveThreshold: trail.biome.id === 'redwood-canyon' ? -0.4 : 0.05,
+    scalable: true,
+    sinkY: 0.08,
+    colorFn: () => color.setRGB(rng.range(0.88, 1.1), rng.range(0.92, 1.12), rng.range(0.85, 1.02)),
+  });
+
+  // 6. California Wild-Oat Grass Blades (real swaying alpha-tested blades!)
+  scatterPlant(cfg.grass, createCrossedPlantGeometry(1.25, 0.92, 3), grassMat, {
     trailClearance: 0.45,
     landmarkPad: 0.2,
-    scaleMin: 0.75,
-    scaleMax: 1.55,
-    castShadow: false,
+    scaleMin: 0.72,
+    scaleMax: 1.45,
+    scalable: true,
     sinkY: 0.06,
-    colorFn: () => color.copy(grassA).lerp(grassB, rng.next()).offsetHSL(0, 0, rng.range(-0.05, 0.05)),
+    colorFn: () =>
+      color.copy(grassA).lerp(grassB, rng.next()).offsetHSL(0, 0, rng.range(-0.05, 0.06)),
   });
 
-  // 6. Wildflowers (Poppies & Lupines)
-  scatter(cfg.wildflowers, createWildflowerGeometry(), grassMat, {
+  // 7. California Poppies & Lupines (real multi-petal wildflowers!)
+  const poppyCount = Math.round(cfg.wildflowers * 0.6);
+  const lupineCount = cfg.wildflowers - poppyCount;
+  scatterPlant(poppyCount, createCrossedPlantGeometry(0.82, 0.62, 2), poppyMat, {
     trailClearance: 0.55,
     landmarkPad: 0.2,
-    scaleMin: 0.85,
-    scaleMax: 1.45,
-    castShadow: false,
+    scaleMin: 0.82,
+    scaleMax: 1.35,
+    scalable: true,
     sinkY: 0.04,
-    colorFn: () => color.copy(rng.pick(flowerPalette)),
+    colorFn: () => color.setRGB(rng.range(0.92, 1.08), rng.range(0.92, 1.06), rng.range(0.92, 1.05)),
+  });
+  scatterPlant(lupineCount, createCrossedPlantGeometry(0.76, 0.78, 2), lupineMat, {
+    trailClearance: 0.65,
+    landmarkPad: 0.2,
+    scaleMin: 0.85,
+    scaleMax: 1.4,
+    scalable: true,
+    sinkY: 0.04,
+    colorFn: () => color.setRGB(rng.range(0.9, 1.08), rng.range(0.9, 1.06), rng.range(0.92, 1.08)),
   });
 
-  // 7. Boulders / Franciscan & Serpentine Outcrops
-  scatter(cfg.boulders, createBoulderGeometry(), foliageMat, {
+  // 8. Faceted weathered foothill boulders (solid physical collision!)
+  scatterPlant(cfg.boulders, createBoulderGeometry(), boulderMat, {
     trailClearance: 2.0,
     landmarkPad: 1.5,
     scaleMin: 0.7,
-    scaleMax: 2.4,
+    scaleMax: 2.3,
     castShadow: true,
-    sinkY: 0.3,
-    colorFn: () => color.copy(rockBase).offsetHSL(0, 0, rng.range(-0.07, 0.08)),
+    colliderRadius: 1.05,
+    sinkY: 0.32,
+    colorFn: () => color.copy(rockBase).offsetHSL(0, 0, rng.range(-0.06, 0.08)),
   });
+
+  const applyQuality = (q: GraphicsQuality) => {
+    const mult = q === 'high' ? 1.0 : q === 'medium' ? 0.68 : 0.4;
+    for (const entry of scalableMeshes) {
+      entry.mesh.count = Math.max(1, Math.floor(entry.fullCount * mult));
+    }
+  };
+  applyQuality(quality);
 
   return {
     group,
-    update(elapsedSeconds: number) {
-      grassUniforms.uTime.value = elapsedSeconds;
+    update(elapsedSeconds: number, windMph: number) {
+      windUniforms.uTime.value = elapsedSeconds;
+      windUniforms.uWind.value = THREE.MathUtils.clamp(windMph / 8, 0.45, 3.0);
     },
+    setQuality: applyQuality,
     dispose() {
       for (const m of meshes) m.dispose();
       for (const g of geometries) g.dispose();

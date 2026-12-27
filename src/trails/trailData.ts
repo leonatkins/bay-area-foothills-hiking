@@ -7,19 +7,19 @@ const BIOME_GOLDEN_HILLS: BiomeConfig = {
   skyTop: 0x4a8fd4,
   skyHorizon: 0xdbe8f4,
   fogColor: 0xd9e3ec,
-  fogDensity: 0.0021,
+  fogDensity: 0.0017,
   sunColor: 0xfff4d6,
-  sunIntensity: 1.9,
+  sunIntensity: 2.0,
   sunElevationDeg: 42,
   sunAzimuthDeg: 215,
   hemiSky: 0x99c2eb,
   hemiGround: 0x8f7946,
-  groundLow: 0x8d8f4f,
-  groundMid: 0xc2aa61,
-  groundHigh: 0xd4be77,
-  rockColor: 0x857f73,
-  trailColor: 0x6b6f75, // Stanford Dish paved service road
-  trailEdgeColor: 0x9e9270,
+  groundLow: 0x7b8045,
+  groundMid: 0xb79f58,
+  groundHigh: 0xcbb46e,
+  rockColor: 0x7c766b,
+  trailColor: 0x5c6066,
+  trailEdgeColor: 0x948866,
   trailSurface: 'paved',
   trailWidth: 4.8,
   foliage: {
@@ -30,10 +30,10 @@ const BIOME_GOLDEN_HILLS: BiomeConfig = {
     grass: 2400,
     wildflowers: 420,
     boulders: 85,
-    grassColorA: 0xcab05c,
-    grassColorB: 0x9b9549,
-    oakLeafColorA: 0x3b5932,
-    oakLeafColorB: 0x4e6c3b,
+    grassColorA: 0xc4aa56,
+    grassColorB: 0x8f8c45,
+    oakLeafColorA: 0x35522d,
+    oakLeafColorB: 0x486437,
   },
 };
 
@@ -44,19 +44,19 @@ const BIOME_STEEP_PEAK: BiomeConfig = {
   skyTop: 0x3f84cf,
   skyHorizon: 0xe3e8ef,
   fogColor: 0xdfe4ea,
-  fogDensity: 0.0018,
+  fogDensity: 0.0015,
   sunColor: 0xfff1cc,
-  sunIntensity: 2.0,
+  sunIntensity: 2.1,
   sunElevationDeg: 48,
   sunAzimuthDeg: 200,
   hemiSky: 0xa2c8ee,
   hemiGround: 0x8c7344,
-  groundLow: 0x7e8747,
-  groundMid: 0xbba155,
-  groundHigh: 0xb39d6b,
-  rockColor: 0x78736a,
-  trailColor: 0xb3986e,
-  trailEdgeColor: 0x9a8458,
+  groundLow: 0x737d41,
+  groundMid: 0xb0974e,
+  groundHigh: 0xa89262,
+  rockColor: 0x736e66,
+  trailColor: 0xa88d64,
+  trailEdgeColor: 0x907b52,
   trailSurface: 'dirt',
   trailWidth: 4.4,
   foliage: {
@@ -67,10 +67,10 @@ const BIOME_STEEP_PEAK: BiomeConfig = {
     grass: 2600,
     wildflowers: 320,
     boulders: 165,
-    grassColorA: 0xc5a852,
-    grassColorB: 0xa58e48,
-    oakLeafColorA: 0x3d5c33,
-    oakLeafColorB: 0x55713e,
+    grassColorA: 0xbe9f4e,
+    grassColorB: 0x9c8644,
+    oakLeafColorA: 0x38552f,
+    oakLeafColorB: 0x4f693a,
   },
 };
 
@@ -81,19 +81,19 @@ const BIOME_WINDY_RIDGE: BiomeConfig = {
   skyTop: 0x4b89c8,
   skyHorizon: 0xd4e4f0,
   fogColor: 0xd2e1ec,
-  fogDensity: 0.0024,
+  fogDensity: 0.0021,
   sunColor: 0xfff5dc,
-  sunIntensity: 1.85,
+  sunIntensity: 1.9,
   sunElevationDeg: 38,
   sunAzimuthDeg: 230,
   hemiSky: 0x9ac1e5,
   hemiGround: 0x6f7443,
-  groundLow: 0x597343,
-  groundMid: 0x9ca155,
-  groundHigh: 0xc4b56c,
-  rockColor: 0x7f7d76,
-  trailColor: 0xa9926b,
-  trailEdgeColor: 0x877b54,
+  groundLow: 0x526b3e,
+  groundMid: 0x92984f,
+  groundHigh: 0xbbaa64,
+  rockColor: 0x787670,
+  trailColor: 0x9e8862,
+  trailEdgeColor: 0x7e724d,
   trailSurface: 'dirt',
   trailWidth: 3.8,
   foliage: {
@@ -104,10 +104,10 @@ const BIOME_WINDY_RIDGE: BiomeConfig = {
     grass: 2200,
     wildflowers: 520,
     boulders: 95,
-    grassColorA: 0xbfa95b,
-    grassColorB: 0x7d9249,
-    oakLeafColorA: 0x385831,
-    oakLeafColorB: 0x4c6b3d,
+    grassColorA: 0xb8a156,
+    grassColorB: 0x748943,
+    oakLeafColorA: 0x33512d,
+    oakLeafColorB: 0x466339,
   },
 };
 
@@ -118,19 +118,19 @@ const BIOME_OAK_CANYON: BiomeConfig = {
   skyTop: 0x4c91d4,
   skyHorizon: 0xd8e8f2,
   fogColor: 0xd7e6ee,
-  fogDensity: 0.0022,
+  fogDensity: 0.0019,
   sunColor: 0xfff3d4,
-  sunIntensity: 1.8,
+  sunIntensity: 1.85,
   sunElevationDeg: 44,
   sunAzimuthDeg: 185,
   hemiSky: 0x9bc4e8,
   hemiGround: 0x5f6d3e,
-  groundLow: 0x5f7942,
-  groundMid: 0x8d9751,
-  groundHigh: 0xb6a75f,
-  rockColor: 0x7e7a70,
-  trailColor: 0xa68d65,
-  trailEdgeColor: 0x7f7650,
+  groundLow: 0x56703c,
+  groundMid: 0x848e4c,
+  groundHigh: 0xac9e58,
+  rockColor: 0x77736a,
+  trailColor: 0x9d845e,
+  trailEdgeColor: 0x776e4a,
   trailSurface: 'gravel',
   trailWidth: 4.2,
   foliage: {
@@ -141,10 +141,10 @@ const BIOME_OAK_CANYON: BiomeConfig = {
     grass: 2000,
     wildflowers: 440,
     boulders: 110,
-    grassColorA: 0xa69d52,
-    grassColorB: 0x738844,
-    oakLeafColorA: 0x33532c,
-    oakLeafColorB: 0x4b6c39,
+    grassColorA: 0x9f954e,
+    grassColorB: 0x6c803f,
+    oakLeafColorA: 0x2f4d28,
+    oakLeafColorB: 0x466435,
   },
 };
 
@@ -155,19 +155,19 @@ const BIOME_SERPENTINE: BiomeConfig = {
   skyTop: 0x4d92d9,
   skyHorizon: 0xdfebf5,
   fogColor: 0xdce7f0,
-  fogDensity: 0.002,
+  fogDensity: 0.0018,
   sunColor: 0xfff6dd,
-  sunIntensity: 1.9,
+  sunIntensity: 1.95,
   sunElevationDeg: 45,
   sunAzimuthDeg: 210,
   hemiSky: 0xa0c7eb,
   hemiGround: 0x6f7c44,
-  groundLow: 0x688346,
-  groundMid: 0x8ea352,
-  groundHigh: 0xb0a762,
-  rockColor: 0x64786b, // greenish serpentine rock!
-  trailColor: 0x9b8662,
-  trailEdgeColor: 0x7a7652,
+  groundLow: 0x5f7940,
+  groundMid: 0x859a4d,
+  groundHigh: 0xa69d5c,
+  rockColor: 0x5e7266,
+  trailColor: 0x927e5c,
+  trailEdgeColor: 0x736f4d,
   trailSurface: 'dirt',
   trailWidth: 3.4,
   foliage: {
@@ -176,12 +176,12 @@ const BIOME_SERPENTINE: BiomeConfig = {
     redwood: 0,
     chaparral: 310,
     grass: 2300,
-    wildflowers: 1100, // Famous Edgewood wildflowers!
+    wildflowers: 1100,
     boulders: 120,
-    grassColorA: 0x98a452,
-    grassColorB: 0x768c44,
-    oakLeafColorA: 0x385930,
-    oakLeafColorB: 0x4c6e3b,
+    grassColorA: 0x8f9b4d,
+    grassColorB: 0x6f8440,
+    oakLeafColorA: 0x33522c,
+    oakLeafColorB: 0x466637,
   },
 };
 
@@ -192,19 +192,19 @@ const BIOME_REDWOOD_CANYON: BiomeConfig = {
   skyTop: 0x4e7ea6,
   skyHorizon: 0xc2d5df,
   fogColor: 0xbccfd9,
-  fogDensity: 0.0036,
+  fogDensity: 0.0032,
   sunColor: 0xfff1d6,
-  sunIntensity: 1.45,
+  sunIntensity: 1.5,
   sunElevationDeg: 36,
   sunAzimuthDeg: 225,
   hemiSky: 0x8eb4cc,
   hemiGround: 0x3b4d32,
-  groundLow: 0x405433,
-  groundMid: 0x4e663b,
-  groundHigh: 0x627746,
-  rockColor: 0x636b64,
-  trailColor: 0x7a573e, // Redwood duff singletrack
-  trailEdgeColor: 0x5c4a35,
+  groundLow: 0x394b2d,
+  groundMid: 0x465c35,
+  groundHigh: 0x586d40,
+  rockColor: 0x5d655e,
+  trailColor: 0x704e36,
+  trailEdgeColor: 0x544330,
   trailSurface: 'redwood-duff',
   trailWidth: 3.3,
   foliage: {
@@ -215,10 +215,10 @@ const BIOME_REDWOOD_CANYON: BiomeConfig = {
     grass: 1600,
     wildflowers: 240,
     boulders: 110,
-    grassColorA: 0x4f783b,
-    grassColorB: 0x3a612d,
-    oakLeafColorA: 0x2c4a26,
-    oakLeafColorB: 0x3a5e31,
+    grassColorA: 0x486e35,
+    grassColorB: 0x345828,
+    oakLeafColorA: 0x284422,
+    oakLeafColorB: 0x35562d,
   },
 };
 
@@ -229,19 +229,19 @@ const BIOME_CHAPARRAL_RIDGE: BiomeConfig = {
   skyTop: 0x4288cf,
   skyHorizon: 0xdce7f1,
   fogColor: 0xd8e3ec,
-  fogDensity: 0.0021,
+  fogDensity: 0.0019,
   sunColor: 0xfff3d2,
-  sunIntensity: 1.95,
+  sunIntensity: 2.0,
   sunElevationDeg: 46,
   sunAzimuthDeg: 205,
   hemiSky: 0x99c0e6,
   hemiGround: 0x777346,
-  groundLow: 0x6f7c49,
-  groundMid: 0x9b9659,
-  groundHigh: 0xb6a46a,
-  rockColor: 0x847b6f,
-  trailColor: 0xad936c,
-  trailEdgeColor: 0x8c7b58,
+  groundLow: 0x677343,
+  groundMid: 0x908c52,
+  groundHigh: 0xab9a63,
+  rockColor: 0x7d7469,
+  trailColor: 0xa28a65,
+  trailEdgeColor: 0x837352,
   trailSurface: 'dirt',
   trailWidth: 3.7,
   foliage: {
@@ -252,10 +252,10 @@ const BIOME_CHAPARRAL_RIDGE: BiomeConfig = {
     grass: 1900,
     wildflowers: 480,
     boulders: 150,
-    grassColorA: 0xb0a056,
-    grassColorB: 0x7f8b4a,
-    oakLeafColorA: 0x3c5835,
-    oakLeafColorB: 0x567144,
+    grassColorA: 0xa69650,
+    grassColorB: 0x778245,
+    oakLeafColorA: 0x375130,
+    oakLeafColorB: 0x4f693e,
   },
 };
 
@@ -266,19 +266,19 @@ const BIOME_QUICKSILVER: BiomeConfig = {
   skyTop: 0x4a8dd1,
   skyHorizon: 0xe3e7ec,
   fogColor: 0xdfe3e8,
-  fogDensity: 0.002,
+  fogDensity: 0.0018,
   sunColor: 0xfff0cc,
-  sunIntensity: 1.95,
+  sunIntensity: 2.0,
   sunElevationDeg: 41,
   sunAzimuthDeg: 195,
   hemiSky: 0x9cc1e6,
   hemiGround: 0x806346,
-  groundLow: 0x767f48,
-  groundMid: 0xab9457,
-  groundHigh: 0xb5865a, // subtle cinnabar-ochre tint on hilltops
-  rockColor: 0x866756,
-  trailColor: 0xa6805c,
-  trailEdgeColor: 0x8a6f51,
+  groundLow: 0x6d7642,
+  groundMid: 0xa18b51,
+  groundHigh: 0xaa7e54,
+  rockColor: 0x7f6151,
+  trailColor: 0x9d7856,
+  trailEdgeColor: 0x82684b,
   trailSurface: 'gravel',
   trailWidth: 4.1,
   foliage: {
@@ -289,23 +289,28 @@ const BIOME_QUICKSILVER: BiomeConfig = {
     grass: 2100,
     wildflowers: 380,
     boulders: 145,
-    grassColorA: 0xba9e53,
-    grassColorB: 0x898948,
-    oakLeafColorA: 0x3a562f,
-    oakLeafColorB: 0x526b3b,
+    grassColorA: 0xb1954d,
+    grassColorB: 0x808043,
+    oakLeafColorA: 0x35502b,
+    oakLeafColorB: 0x4c6336,
   },
 };
 
 export const BAY_AREA_TRAILS: TrailDefinition[] = [
-  // 1. THE DISH TRAIL (Default starting trail!)
+  // 1. THE DISH TRAIL (Default starting trail)
   {
     id: 'dish-trail',
     name: 'Stanford Dish Loop',
-    shortName: 'The Dish Trail',
+    shortName: 'The Dish',
     region: 'Palo Alto • Stanford Foothills',
     city: 'Palo Alto',
     description:
-      'Iconic paved foothill loop winding past rolling golden California grasslands, scattered coast live oaks, and the landmark 150-foot Stanford radio telescope dish.',
+      'Iconic paved foothill loop winding past rolling golden California grasslands, coast live oaks, and the 150-foot Stanford radio telescope dish.',
+    lat: 37.4085,
+    lon: -122.1795,
+    regionalMapPos: [0.44, 0.43],
+    bayDirectionDeg: 45,
+    showHooverTower: true,
     distanceMiles: 3.7,
     elevationGainFt: 380,
     baseElevationFt: 220,
@@ -314,6 +319,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
     isLoop: true,
     seed: 10101,
     biome: BIOME_GOLDEN_HILLS,
+    wildlife: { hawks: 3, deer: 5, turkeys: 4, butterflies: 18 },
     waypoints: [
       [-115, 118],
       [-70, 92],
@@ -328,11 +334,11 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
       [-136, 48],
     ],
     hills: [
-      { x: 48, z: -48, radius: 95, height: 28 },   // Dish Hill
-      { x: -35, z: -108, radius: 85, height: 24 }, // Bay View Ridge
-      { x: -138, z: 12, radius: 75, height: 15 },  // Alpine Hill
-      { x: 115, z: 75, radius: 90, height: 18 },   // Eastern Knoll
-      { x: -20, z: 75, radius: 60, height: -5 },   // Matadero Creek Dip
+      { x: 48, z: -48, radius: 95, height: 28 },
+      { x: -35, z: -108, radius: 85, height: 24 },
+      { x: -138, z: 12, radius: 75, height: 15 },
+      { x: 115, z: 75, radius: 90, height: 18 },
+      { x: -20, z: 75, radius: 60, height: -5 },
     ],
     slopeX: 0.02,
     slopeZ: -0.04,
@@ -345,7 +351,8 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         kind: 'gate',
         t: 0.0,
         propOffset: 5.5,
-        description: 'Junipero Serra Blvd entrance gate welcoming runners and hikers onto the Dish loop.',
+        hasBulletin: true,
+        description: 'Junipero Serra Blvd entrance gate welcoming hikers onto the Dish loop.',
       },
       {
         id: 'dish-oak-overlook',
@@ -353,7 +360,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         kind: 'bench',
         t: 0.16,
         propOffset: 5.2,
-        description: 'Shaded rest stop beneath ancient coast live oaks on the first climb.',
+        description: 'Shaded timber bench beneath coast live oaks on the first climb.',
       },
       {
         id: 'stanford-dish',
@@ -362,6 +369,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         t: 0.36,
         propOffset: -33,
         featured: true,
+        hasBulletin: true,
         description: 'The iconic 150-foot parabolic radio telescope built in 1966 overlooking Silicon Valley.',
       },
       {
@@ -386,6 +394,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         kind: 'signpost',
         t: 0.89,
         propOffset: 4.5,
+        hasBulletin: true,
         description: 'Western trail junction descending back toward the Stanford Gate.',
       },
     ],
@@ -399,7 +408,12 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
     region: 'Portola Valley • Santa Cruz Mountains',
     city: 'Portola Valley',
     description:
-      'Beloved Peninsula climb from shaded Sausal Pond up open, breezy grassland ridges to the windswept summit knoll below Skyline Blvd.',
+      'Peninsula climb from shaded Sausal Pond up open, breezy grassland ridges to the windswept summit knoll below Skyline Blvd.',
+    lat: 37.3636,
+    lon: -122.2498,
+    regionalMapPos: [0.32, 0.51],
+    bayDirectionDeg: 55,
+    oceanDirectionDeg: 250,
     distanceMiles: 7.0,
     elevationGainFt: 1450,
     baseElevationFt: 455,
@@ -408,6 +422,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
     isLoop: true,
     seed: 20202,
     biome: BIOME_WINDY_RIDGE,
+    wildlife: { hawks: 3, deer: 5, turkeys: 2, butterflies: 22 },
     waypoints: [
       [-125, 130],
       [-65, 108],
@@ -421,9 +436,9 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
       [-138, 38],
     ],
     hills: [
-      { x: 45, z: -110, radius: 115, height: 39 }, // Windy Hill Summit
-      { x: -85, z: -78, radius: 90, height: 27 },  // Anniversary Ridge
-      { x: -75, z: 102, radius: 42, height: -7 },  // Sausal Pond basin
+      { x: 45, z: -110, radius: 115, height: 39 },
+      { x: -85, z: -78, radius: 90, height: 27 },
+      { x: -75, z: 102, radius: 42, height: -7 },
       { x: 120, z: 50, radius: 85, height: 19 },
     ],
     slopeX: 0.03,
@@ -440,6 +455,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         kind: 'gate',
         t: 0.0,
         propOffset: 5.0,
+        hasBulletin: true,
         description: 'Lower valley trailhead entering Windy Hill Open Space Preserve.',
       },
       {
@@ -465,6 +481,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         t: 0.57,
         propOffset: -5.5,
         featured: true,
+        hasBulletin: true,
         description: 'Iconic grassy twin-knoll summit swept by coastal Pacific breezes.',
       },
       {
@@ -494,7 +511,11 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
     region: 'Fremont • East Bay Foothills',
     city: 'Fremont',
     description:
-      'Famous steep East Bay foothill ascent across open golden cattle pastures up to the iconic steel sighting pole at 2,517 feet.',
+      'Steep East Bay foothill ascent across open golden pastures up to the iconic steel sighting pole at 2,517 feet.',
+    lat: 37.5126,
+    lon: -121.8806,
+    regionalMapPos: [0.76, 0.28],
+    bayDirectionDeg: 245,
     distanceMiles: 6.0,
     elevationGainFt: 2067,
     baseElevationFt: 450,
@@ -503,6 +524,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
     isLoop: false,
     seed: 30303,
     biome: BIOME_STEEP_PEAK,
+    wildlife: { hawks: 4, deer: 3, turkeys: 2, butterflies: 14 },
     waypoints: [
       [-135, 138],
       [-86, 102],
@@ -514,8 +536,8 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
       [96, -124],
     ],
     hills: [
-      { x: 102, z: -128, radius: 135, height: 48 }, // Mission Peak Summit!
-      { x: -10, z: -65, radius: 85, height: 22 },   // Eagle Peak shoulder
+      { x: 102, z: -128, radius: 135, height: 48 },
+      { x: -10, z: -65, radius: 85, height: 22 },
       { x: -125, z: 30, radius: 75, height: 14 },
       { x: 110, z: 60, radius: 95, height: 24 },
     ],
@@ -530,7 +552,8 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         kind: 'gate',
         t: 0.0,
         propOffset: 5.4,
-        description: 'Bustling Fremont trailhead at the base of the Hidden Valley climb.',
+        hasBulletin: true,
+        description: 'Fremont trailhead at the base of the Hidden Valley climb.',
       },
       {
         id: 'mp-creek',
@@ -538,7 +561,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         kind: 'bridge',
         t: 0.18,
         propOffset: 0,
-        description: 'Small bridge crossing before the sustained switchbacks begin.',
+        description: 'Timber footbridge crossing before the sustained switchbacks begin.',
       },
       {
         id: 'mp-cattle-gate',
@@ -546,6 +569,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         kind: 'signpost',
         t: 0.38,
         propOffset: 4.5,
+        hasBulletin: true,
         description: 'Halfway gate separating the lower grazing pastures from the upper ridge.',
       },
       {
@@ -554,7 +578,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         kind: 'bench',
         t: 0.62,
         propOffset: 5.0,
-        description: 'Welcome resting bench overlooking Silicon Valley and the South Bay.',
+        description: 'Resting bench overlooking Silicon Valley and the South Bay.',
       },
       {
         id: 'mp-eagle-saddle',
@@ -571,7 +595,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         t: 0.99,
         propOffset: -8.0,
         featured: true,
-        description: 'The legendary steel sighting pole with directional tubes pointing to Mt. Hamilton, Mt. Tam, and Mt. Diablo.',
+        description: 'Steel sighting pole with directional tubes pointing to Mt. Hamilton, Mt. Tam, and Mt. Diablo.',
       },
     ],
   },
@@ -584,7 +608,11 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
     region: 'Cupertino • Los Altos Foothills',
     city: 'Cupertino',
     description:
-      'Classic South Bay favorite passing historic Deer Hollow Farm before climbing oak-shaded Wildcat Canyon to sun-drenched High Meadow.',
+      'South Bay classic passing historic Deer Hollow Farm before climbing oak-shaded Wildcat Canyon to High Meadow.',
+    lat: 37.3309,
+    lon: -122.0942,
+    regionalMapPos: [0.54, 0.59],
+    bayDirectionDeg: 40,
     distanceMiles: 5.2,
     elevationGainFt: 780,
     baseElevationFt: 360,
@@ -593,6 +621,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
     isLoop: true,
     seed: 40404,
     biome: BIOME_OAK_CANYON,
+    wildlife: { hawks: 2, deer: 7, turkeys: 6, butterflies: 18 },
     waypoints: [
       [-120, 125],
       [-55, 102],
@@ -605,9 +634,9 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
       [-132, 16],
     ],
     hills: [
-      { x: 18, z: -110, radius: 110, height: 30 }, // High Meadow Ridge
-      { x: 110, z: -15, radius: 85, height: 22 },  // PG&E Ridge
-      { x: -30, z: 80, radius: 65, height: -5 },   // Deer Hollow basin
+      { x: 18, z: -110, radius: 110, height: 30 },
+      { x: 110, z: -15, radius: 85, height: 22 },
+      { x: -30, z: 80, radius: 65, height: -5 },
       { x: -120, z: -40, radius: 80, height: 18 },
     ],
     slopeX: 0.02,
@@ -621,6 +650,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         kind: 'gate',
         t: 0.0,
         propOffset: 5.4,
+        hasBulletin: true,
         description: 'Tree-lined entrance along Permanente Creek into Rancho San Antonio.',
       },
       {
@@ -630,6 +660,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         t: 0.16,
         propOffset: -14,
         featured: true,
+        hasBulletin: true,
         description: 'Historic working homestead and red barn tucked in a quiet oak valley.',
       },
       {
@@ -671,11 +702,16 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
   {
     id: 'arastradero',
     name: 'Arastradero Preserve (de Anza Loop)',
-    shortName: 'Arastradero Preserve',
+    shortName: 'Arastradero',
     region: 'Palo Alto • Foothills',
     city: 'Palo Alto',
     description:
-      'Gentle rolling oak savanna and seasonal grasslands circling picturesque Arastradero Lake and the sunny Bowl Loop crest.',
+      'Gentle rolling oak savanna and seasonal grasslands circling Arastradero Lake and the sunny Bowl Loop crest.',
+    lat: 37.386,
+    lon: -122.1778,
+    regionalMapPos: [0.43, 0.49],
+    bayDirectionDeg: 45,
+    showHooverTower: true,
     distanceMiles: 4.1,
     elevationGainFt: 420,
     baseElevationFt: 310,
@@ -684,6 +720,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
     isLoop: true,
     seed: 50505,
     biome: BIOME_OAK_CANYON,
+    wildlife: { hawks: 3, deer: 6, turkeys: 5, butterflies: 20 },
     waypoints: [
       [-122, 108],
       [-58, 92],
@@ -696,9 +733,9 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
       [-130, 30],
     ],
     hills: [
-      { x: 35, z: -98, radius: 95, height: 22 },   // Bowl Loop Ridge
-      { x: -85, z: -65, radius: 80, height: 18 },  // Meadowlark Knoll
-      { x: 25, z: 18, radius: 48, height: -8 },    // Arastradero Lake basin
+      { x: 35, z: -98, radius: 95, height: 22 },
+      { x: -85, z: -65, radius: 80, height: 18 },
+      { x: 25, z: 18, radius: 48, height: -8 },
       { x: 115, z: 68, radius: 75, height: 14 },
     ],
     slopeX: 0.01,
@@ -715,6 +752,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         kind: 'gate',
         t: 0.0,
         propOffset: 5.0,
+        hasBulletin: true,
         description: 'Arastradero Road entrance near the historic Pearson-Arastradero barn.',
       },
       {
@@ -738,8 +776,9 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         id: 'ara-bowl',
         name: 'Bowl Loop Overlook',
         kind: 'overlook',
-        t: 0.60,
+        t: 0.6,
         propOffset: -5.2,
+        hasBulletin: true,
         description: 'Open hilltop clearing with views toward Stanford and Windy Hill.',
       },
       {
@@ -754,7 +793,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         id: 'ara-deanza',
         name: 'Juan Bautista Crossing',
         kind: 'signpost',
-        t: 0.90,
+        t: 0.9,
         propOffset: 4.4,
         description: 'Historic trail corridor linking the rolling meadows back to Gateway.',
       },
@@ -769,7 +808,11 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
     region: 'Redwood City • Emerald Hills',
     city: 'Redwood City',
     description:
-      'World-renowned serpentine grassland preserve bursting with California poppies, lupines, greenish serpentine boulders, and oak groves.',
+      'Serpentine grassland preserve bursting with California poppies, lupines, greenish serpentine boulders, and oak groves.',
+    lat: 37.4694,
+    lon: -122.2836,
+    regionalMapPos: [0.33, 0.31],
+    bayDirectionDeg: 55,
     distanceMiles: 3.8,
     elevationGainFt: 520,
     baseElevationFt: 380,
@@ -778,6 +821,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
     isLoop: true,
     seed: 60606,
     biome: BIOME_SERPENTINE,
+    wildlife: { hawks: 2, deer: 5, turkeys: 4, butterflies: 36 },
     waypoints: [
       [-118, 120],
       [-52, 86],
@@ -790,9 +834,9 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
       [-132, 42],
     ],
     hills: [
-      { x: 20, z: -102, radius: 105, height: 24 }, // Sunset Ridge
-      { x: 85, z: -18, radius: 85, height: 19 },   // Serpentine Meadow slope
-      { x: -85, z: -60, radius: 80, height: 17 },  // Franciscan Knoll
+      { x: 20, z: -102, radius: 105, height: 24 },
+      { x: 85, z: -18, radius: 85, height: 19 },
+      { x: -85, z: -60, radius: 80, height: 17 },
       { x: -30, z: 60, radius: 60, height: -4 },
     ],
     slopeX: 0.02,
@@ -806,7 +850,8 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         kind: 'kiosk',
         t: 0.0,
         propOffset: 5.6,
-        description: 'Edgewood Education Center trailhead and wildflower information kiosk.',
+        hasBulletin: true,
+        description: 'Edgewood Education Center trailhead and wildflower bulletin.',
       },
       {
         id: 'edge-serpentine',
@@ -829,8 +874,9 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         id: 'edge-franciscan',
         name: 'Franciscan Rock Outcrop',
         kind: 'rock-cairn',
-        t: 0.60,
+        t: 0.6,
         propOffset: -6.0,
+        hasBulletin: true,
         description: 'Distinctive green-grey serpentine rock formation crowning the upper ridge.',
       },
       {
@@ -845,7 +891,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         id: 'edge-saddle',
         name: 'Live Oak Saddle',
         kind: 'signpost',
-        t: 0.90,
+        t: 0.9,
         propOffset: 4.4,
         description: 'Four-way trail post guiding hikers down the Clarkia Trail.',
       },
@@ -860,7 +906,11 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
     region: 'San Carlos • Peninsula Foothills',
     city: 'San Carlos',
     description:
-      'Beloved Peninsula foothill loop rising through Cordilleras Creek ravines onto breezy coastal scrub and blue oak knolls.',
+      'Peninsula foothill loop rising through Cordilleras Creek ravines onto breezy coastal scrub and blue oak knolls.',
+    lat: 37.4792,
+    lon: -122.2856,
+    regionalMapPos: [0.31, 0.25],
+    bayDirectionDeg: 55,
     distanceMiles: 4.4,
     elevationGainFt: 690,
     baseElevationFt: 320,
@@ -869,6 +919,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
     isLoop: true,
     seed: 70707,
     biome: BIOME_CHAPARRAL_RIDGE,
+    wildlife: { hawks: 3, deer: 4, turkeys: 3, butterflies: 20 },
     waypoints: [
       [-120, 124],
       [-60, 88],
@@ -881,9 +932,9 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
       [-134, 34],
     ],
     hills: [
-      { x: 40, z: -108, radius: 105, height: 29 }, // Hassler Ridge
-      { x: -78, z: -72, radius: 90, height: 25 },  // Dick Bishop Peak
-      { x: -45, z: 78, radius: 55, height: -7 },   // Cordilleras Creek gully
+      { x: 40, z: -108, radius: 105, height: 29 },
+      { x: -78, z: -72, radius: 90, height: 25 },
+      { x: -45, z: 78, radius: 55, height: -7 },
       { x: 105, z: 38, radius: 80, height: 18 },
     ],
     slopeX: 0.015,
@@ -897,6 +948,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         kind: 'gate',
         t: 0.0,
         propOffset: 5.0,
+        hasBulletin: true,
         description: 'San Carlos trailhead entering the oak-lined creek bottom.',
       },
       {
@@ -922,6 +974,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         t: 0.56,
         propOffset: -5.4,
         featured: true,
+        hasBulletin: true,
         description: 'High chaparral crest looking out over Belmont, San Carlos, and the Bay.',
       },
       {
@@ -952,6 +1005,11 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
     city: 'La Honda',
     description:
       'High-elevation coastal grassland ridge crowned by Borel Hill (2,572 ft) with sweeping Pacific fog views and spring wildflowers.',
+    lat: 37.3196,
+    lon: -122.201,
+    regionalMapPos: [0.35, 0.64],
+    bayDirectionDeg: 50,
+    oceanDirectionDeg: 245,
     distanceMiles: 4.8,
     elevationGainFt: 860,
     baseElevationFt: 1712,
@@ -960,6 +1018,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
     isLoop: true,
     seed: 80808,
     biome: BIOME_WINDY_RIDGE,
+    wildlife: { hawks: 4, deer: 4, turkeys: 0, butterflies: 28 },
     waypoints: [
       [-118, 118],
       [-48, 92],
@@ -972,8 +1031,8 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
       [-134, 42],
     ],
     hills: [
-      { x: 42, z: -102, radius: 115, height: 31 }, // Borel Hill Summit
-      { x: -85, z: -65, radius: 95, height: 24 },  // Mindego overlook ridge
+      { x: 42, z: -102, radius: 115, height: 31 },
+      { x: -85, z: -65, radius: 95, height: 24 },
       { x: 95, z: 32, radius: 85, height: 19 },
       { x: -20, z: 10, radius: 65, height: -5 },
     ],
@@ -988,13 +1047,14 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         kind: 'kiosk',
         t: 0.0,
         propOffset: 5.5,
+        hasBulletin: true,
         description: 'High Skyline & Page Mill crossroads trailhead above the fog line.',
       },
       {
         id: 'rr-oaks',
         name: 'Ancient Oaks Bench',
         kind: 'bench',
-        t: 0.20,
+        t: 0.2,
         propOffset: 4.8,
         description: 'Gnarled wind-sculpted oaks standing sentinel over the ridge.',
       },
@@ -1005,6 +1065,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         t: 0.45,
         propOffset: -5.4,
         featured: true,
+        hasBulletin: true,
         description: 'Highest point in San Mateo County along the open Skyline ridge.',
       },
       {
@@ -1019,7 +1080,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         id: 'rr-charquin',
         name: 'Charquin Trail Junction',
         kind: 'signpost',
-        t: 0.80,
+        t: 0.8,
         propOffset: 4.4,
         description: 'Wildflower-lined ridge junction returning along the Bay Area Ridge Trail.',
       },
@@ -1042,7 +1103,12 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
     region: 'Palo Alto • Los Trancos',
     city: 'Palo Alto',
     description:
-      'Secluded Palo Alto mountain sanctuary featuring tranquil Boronda Lake, mossy bay woodland, Wildhorse Valley, and lofty Vista Hill.',
+      'Secluded Palo Alto mountain sanctuary featuring tranquil Boronda Lake, mossy bay woodland, Wildhorse Valley, and Vista Hill.',
+    lat: 37.3645,
+    lon: -122.1774,
+    regionalMapPos: [0.44, 0.54],
+    bayDirectionDeg: 45,
+    showHooverTower: true,
     distanceMiles: 4.6,
     elevationGainFt: 740,
     baseElevationFt: 680,
@@ -1051,6 +1117,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
     isLoop: true,
     seed: 90909,
     biome: BIOME_OAK_CANYON,
+    wildlife: { hawks: 2, deer: 7, turkeys: 4, butterflies: 18 },
     waypoints: [
       [-115, 122],
       [-45, 86],
@@ -1063,9 +1130,9 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
       [-132, 40],
     ],
     hills: [
-      { x: 52, z: -105, radius: 105, height: 32 }, // Vista Hill
-      { x: -85, z: -68, radius: 90, height: 22 },  // Panorama Point
-      { x: -24, z: 32, radius: 52, height: -9 },   // Boronda Lake basin
+      { x: 52, z: -105, radius: 105, height: 32 },
+      { x: -85, z: -68, radius: 90, height: 22 },
+      { x: -24, z: 32, radius: 52, height: -9 },
       { x: 102, z: 48, radius: 80, height: 17 },
     ],
     slopeX: 0.025,
@@ -1082,7 +1149,8 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         kind: 'kiosk',
         t: 0.0,
         propOffset: 5.5,
-        description: 'Page Mill Road entrance to Palo Alto’s tucked-away mountain preserve.',
+        hasBulletin: true,
+        description: 'Page Mill Road entrance to Palo Alto’s mountain preserve.',
       },
       {
         id: 'fp-boronda',
@@ -1107,6 +1175,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         kind: 'overlook',
         t: 0.56,
         propOffset: -5.4,
+        hasBulletin: true,
         description: 'High open crest offering 360-degree views of the Peninsula foothills.',
       },
       {
@@ -1121,9 +1190,9 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         id: 'fp-panorama',
         name: 'Panorama Point',
         kind: 'overlook',
-        t: 0.90,
+        t: 0.9,
         propOffset: -5.0,
-        description: 'Final scenic overlook descending back toward Boronda Lake.',
+        description: 'Scenic overlook descending back toward Boronda Lake.',
       },
     ],
   },
@@ -1136,7 +1205,12 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
     region: 'Cupertino • Skyline Foothills',
     city: 'Cupertino',
     description:
-      'High-altitude chaparral and oak trek climbing Bella Vista Trail past Stevens Creek headwaters to the 2,812-foot summit radio tower.',
+      'High-altitude chaparral and oak trek climbing Bella Vista Trail past Stevens Creek headwaters to the 2,812-foot summit tower.',
+    lat: 37.3189,
+    lon: -122.1483,
+    regionalMapPos: [0.46, 0.66],
+    bayDirectionDeg: 45,
+    oceanDirectionDeg: 245,
     distanceMiles: 6.8,
     elevationGainFt: 1320,
     baseElevationFt: 1492,
@@ -1145,6 +1219,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
     isLoop: true,
     seed: 11111,
     biome: BIOME_CHAPARRAL_RIDGE,
+    wildlife: { hawks: 4, deer: 4, turkeys: 2, butterflies: 18 },
     waypoints: [
       [-125, 128],
       [-62, 96],
@@ -1157,9 +1232,9 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
       [-136, 26],
     ],
     hills: [
-      { x: 54, z: -112, radius: 120, height: 42 }, // Black Mountain Summit!
-      { x: -75, z: -78, radius: 95, height: 28 },  // Indian Creek Ridge
-      { x: -55, z: 85, radius: 55, height: -6 },   // Stevens Creek dip
+      { x: 54, z: -112, radius: 120, height: 42 },
+      { x: -75, z: -78, radius: 95, height: 28 },
+      { x: -55, z: 85, radius: 55, height: -6 },
       { x: 105, z: 45, radius: 85, height: 22 },
     ],
     slopeX: 0.03,
@@ -1173,6 +1248,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         kind: 'gate',
         t: 0.0,
         propOffset: 5.2,
+        hasBulletin: true,
         description: 'Page Mill Road open-space gate high above Cupertino.',
       },
       {
@@ -1189,6 +1265,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         kind: 'signpost',
         t: 0.36,
         propOffset: 4.5,
+        hasBulletin: true,
         description: 'Broad chaparral pass opening onto the summit fire road.',
       },
       {
@@ -1228,6 +1305,10 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
     city: 'Half Moon Bay',
     description:
       'Cool, misty coastal canyon towering with second-growth coast redwoods, soft duff singletrack, fern gullies, and creek bridges.',
+    lat: 37.4342,
+    lon: -122.3407,
+    regionalMapPos: [0.21, 0.42],
+    oceanDirectionDeg: 260,
     distanceMiles: 5.6,
     elevationGainFt: 1180,
     baseElevationFt: 420,
@@ -1236,6 +1317,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
     isLoop: true,
     seed: 12121,
     biome: BIOME_REDWOOD_CANYON,
+    wildlife: { hawks: 2, deer: 4, turkeys: 0, butterflies: 14 },
     waypoints: [
       [-122, 126],
       [-58, 92],
@@ -1248,9 +1330,9 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
       [-134, 34],
     ],
     hills: [
-      { x: 55, z: -105, radius: 110, height: 34 }, // North Ridge
-      { x: -88, z: -72, radius: 95, height: 28 },  // Harkins Ridge
-      { x: -12, z: 38, radius: 72, height: -10 },  // Purisima Creek Canyon floor
+      { x: 55, z: -105, radius: 110, height: 34 },
+      { x: -88, z: -72, radius: 95, height: 28 },
+      { x: -12, z: 38, radius: 72, height: -10 },
       { x: 112, z: 42, radius: 85, height: 22 },
     ],
     slopeX: 0.02,
@@ -1264,6 +1346,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         kind: 'kiosk',
         t: 0.0,
         propOffset: 5.2,
+        hasBulletin: true,
         description: 'Fog-kissed redwood portal on the coastal slope of the Santa Cruz Mountains.',
       },
       {
@@ -1289,6 +1372,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         kind: 'overlook',
         t: 0.56,
         propOffset: -5.4,
+        hasBulletin: true,
         description: 'Sunlit clearing peeking through towering redwood crowns toward the Pacific.',
       },
       {
@@ -1318,7 +1402,11 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
     region: 'San Jose • South Bay Foothills',
     city: 'San Jose',
     description:
-      'Historic 19th-century mercury mining hills carpeted in golden grass, blue oaks, cinnabar-tinted outcrops, and weathered furnace ruins.',
+      'Historic 19th-century mercury mining hills carpeted in golden grass, blue oaks, cinnabar outcrops, and weathered furnace ruins.',
+    lat: 37.1869,
+    lon: -121.8453,
+    regionalMapPos: [0.76, 0.83],
+    bayDirectionDeg: 335,
     distanceMiles: 5.8,
     elevationGainFt: 1040,
     baseElevationFt: 520,
@@ -1327,6 +1415,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
     isLoop: true,
     seed: 13131,
     biome: BIOME_QUICKSILVER,
+    wildlife: { hawks: 3, deer: 5, turkeys: 4, butterflies: 18 },
     waypoints: [
       [-120, 126],
       [-56, 94],
@@ -1339,9 +1428,9 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
       [-134, 36],
     ],
     hills: [
-      { x: 48, z: -108, radius: 112, height: 34 }, // Mine Hill Summit
-      { x: -82, z: -70, radius: 92, height: 24 },  // English Camp Ridge
-      { x: 96, z: 30, radius: 85, height: 22 },    // Rotary Furnace Knoll
+      { x: 48, z: -108, radius: 112, height: 34 },
+      { x: -82, z: -70, radius: 92, height: 24 },
+      { x: 96, z: 30, radius: 85, height: 22 },
       { x: -35, z: 75, radius: 58, height: -6 },
     ],
     slopeX: 0.02,
@@ -1355,6 +1444,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         kind: 'gate',
         t: 0.0,
         propOffset: 5.2,
+        hasBulletin: true,
         description: 'South San Jose gateway into the historic New Almaden mining district.',
       },
       {
@@ -1372,6 +1462,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         kind: 'overlook',
         t: 0.42,
         propOffset: -5.2,
+        hasBulletin: true,
         description: 'Sunny ridge lookout gazing west over the foothills and reservoir valley.',
       },
       {
@@ -1394,7 +1485,7 @@ export const BAY_AREA_TRAILS: TrailDefinition[] = [
         id: 'aq-randol',
         name: 'Randol Creek Crossing',
         kind: 'bridge',
-        t: 0.90,
+        t: 0.9,
         propOffset: 0,
         description: 'Peaceful creek bridge leading down the final stretch to Mockingbird Hill.',
       },
