@@ -18,6 +18,10 @@ _Avoid_: Spawn point, start node
 A named point of interest positioned along a Trail (including its Trailhead) marked on the Trail Map and documentable in the Journal.
 _Avoid_: Waypoint, POI, checkpoint, pin
 
+**Distant Vista**:
+The real-world Bay Area landscape beyond a Trail's playable boundary — regional hills, San Francisco Bay, bridges, and real-world 3D buildings detailed enough to inspect through Binoculars.
+_Avoid_: Skybox, background card, fake horizon
+
 ### Diegetic Gear & Paper
 
 **Backpack**:
@@ -33,7 +37,7 @@ A physical folded paper map of the Bay Area foothills kept in the Backpack, used
 _Avoid_: Trailhead menu, teleport menu, world select
 
 **Journal**:
-The hiker's physical paper notebook kept in the Backpack for documenting Trails, Landmark entries, and Wildlife observations.
+The hiker's physical paper notebook kept in the Backpack for documenting Trails, Landmark Entries, Wildlife observations, and mounted Camera Prints.
 _Avoid_: Trail Passport, logbook, profile, codex, achievements
 
 **Compass**:
@@ -49,8 +53,16 @@ A toggleable first-person light beam carried for illuminating Trails, Paper Maps
 _Avoid_: Flashlight, torch, lantern
 
 **Camera**:
-A physical handheld camera carried in the Backpack for framing and capturing Trail photographs.
+A physical handheld camera carried in the Backpack and raised to the eye to frame and shoot Trail photographs; the starter model is an instant-print film camera whose physical controls are all functional.
 _Avoid_: Photo mode, screenshot tool
+
+**Print**:
+A physical instant photograph ejected by the Camera that develops in-hand and can be mounted into the Journal or exported as an image file.
+_Avoid_: Snapshot, screenshot, photo card
+
+**Gear Model**:
+A specific physical make and variant of a Trail gear item (such as a Camera, Watch, Binoculars, Headlamp, or Backpack) whose real-world controls and behavior are faithfully modeled, allowing new models to be acquired and swapped into gear slots over time.
+_Avoid_: Skin, cosmetic, item tier, upgrade
 
 **Watch**:
 The hiker's physical analog wristwatch raised on command to read the current time directly from its hands.
@@ -96,18 +108,26 @@ _Avoid_: Finished, cleared, mastered
 The sky, sun/moon position, fog, and starfield phase synced to real-time Pacific Time across Trails (offsettable by resting on a trail bench), read physically on the Analog Watch.
 _Avoid_: Weather, mood, lighting preset
 
+**Season**:
+The live Bay Area calendar phase synced to the real-world date, driving foothill grass greenness, spring wildflower blooms, oak foliage vibrancy, sun arc, and seasonal creek flow.
+_Avoid_: Biome skin, summer/winter mode, palette preset
+
 **Wildlife**:
 Native Bay Area foothill fauna (such as Red-Tailed Hawks, Mule Deer, Wild Turkeys, and Monarch Butterflies) inhabiting Trails and reacting to hikers.
 _Avoid_: NPCs, mobs, animals, critters
 
+**Aircraft**:
+Real-world Bay Area commercial jets and light planes synced from live flight transponder data (with realistic SFO/SJC/PAO/SQL corridor fallback), positioned in true 3D GPS coordinates and altitude relative to the hiker's location so bearing, elevation angle, sound delay, and acoustic Doppler shift are physically exact from every spot.
+_Avoid_: Ambient plane prop, skybox plane
+
 ### Editions & Fidelity
 
 **Desktop Edition**:
-The uncompromised photorealistic standalone release targeting both Windows PC and macOS Apple Silicon (such as M4 MacBook Air).
+The flagship, uncompromised photorealistic standalone release targeting Windows PC and macOS Apple Silicon, carrying the full physics and visual simulation.
 _Avoid_: UE5 version, PC build, main version
 
 **Web Edition**:
-The lightweight browser-playable release built from the exact same real-world terrain, layouts, and 3D assets as the Desktop Edition so anyone can play via a shared link.
+The lightweight browser-playable companion release built from the same real-world Trails, terrain, and 3D assets as the Desktop Edition so anyone can play via a shared link, without mirroring Desktop-only physics or rendering simulations.
 _Avoid_: Web version, lite port, front end
 
 **Quality Preset**:
