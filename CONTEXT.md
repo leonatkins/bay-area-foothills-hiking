@@ -99,3 +99,17 @@ _Avoid_: Weather, mood, lighting preset
 **Wildlife**:
 Native Bay Area foothill fauna (such as Red-Tailed Hawks, Mule Deer, Wild Turkeys, and Monarch Butterflies) inhabiting Trails and reacting to hikers.
 _Avoid_: NPCs, mobs, animals, critters
+
+### Editions & Fidelity
+
+**Desktop Edition**:
+The uncompromised photorealistic standalone release targeting both Windows PC and macOS Apple Silicon (such as M4 MacBook Air).
+_Avoid_: UE5 version, PC build, main version
+
+**Web Edition**:
+The lightweight browser-playable release built from the exact same real-world terrain, layouts, and 3D assets as the Desktop Edition so anyone can play via a shared link.
+_Avoid_: Web version, lite port, front end
+
+**Quality Preset**:
+A selectable visual fidelity tier (at least five tiers across both Editions) balancing frame rate against rendering realism without changing Trail layout or gameplay.
+_Avoid_: Graphics mode, quality setting, detail level

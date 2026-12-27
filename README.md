@@ -1,15 +1,23 @@
-# Bay Area Foothills — First-Person Hiking Game
+# Bay Area Foothills
 
-Simple first-person 3D web hiking game built with Vite, TypeScript, and Three.js, featuring 12 Bay Area foothill trails with procedurally generated low-poly foliage and landmarks.
+Realistic, 100% diegetic first-person hiking game across 12 iconic San Francisco Bay Area foothill **Trails**, built as a single **monorepo** sharing one terrain, photogrammetry, and 3D asset pipeline across **Desktop Edition** and **Web Edition**.
 
-## Features
-- **12 Bay Area Foothill Trailheads** (`T` teleport menu): Stanford Dish Loop (default), Windy Hill Open Space, Mission Peak, Rancho San Antonio, Arastradero Preserve, Edgewood Park, Pulgas Ridge, Russian Ridge, Foothills Nature Preserve, Black Mountain, Purisima Creek Redwoods, and Almaden Quicksilver.
-- **Interactive Trail Maps** (`M`): Per-trail topographic contour maps, elevation profiles, live player position & heading cone, and one-click landmark teleportation (6 landmarks per trail).
-- **Procedural Low-Poly World**: Graded trail paths, distant foothill horizon, and instanced Coast Live Oaks, Blue Oaks, Coast Redwoods, chaparral, swaying golden grass, wildflowers, boulders, and iconic 3D landmarks (including The Stanford Dish and Mission Peak Pole).
-- **First-Person Controls**: `WASD` / Arrows to move, Mouse (Pointer Lock or click-drag) to look, `Shift` to jog, `Space` to jump, `Q`/`E` to turn.
+## Repository Layout
 
-## Run Locally
+- [`desktop/`](desktop/) — **Desktop Edition** (Unreal Engine 5.3 for Windows DX12 PC & macOS Apple Silicon Metal 3) + Shared Asset Pipeline tools (`desktop/Tools/`).
+- [`web/`](web/) — **Web Edition** (Vite + TypeScript + Three.js, deployed via Vercel with Root Directory set to `web`).
+- [`CONTEXT.md`](CONTEXT.md) — Canonical domain glossary and terminology.
+- [`roadmap.md`](roadmap.md) — Completed milestones and upcoming roadmap (Milestones 2–6).
+- [`docs/adr/`](docs/adr/) — Architecture Decision Records (`0001`–`0008`).
+
+## Quick Start
+
+### Web Edition
 ```bash
+cd web
 npm install
 npm run dev
 ```
+
+### Desktop Edition (UE 5.3)
+See [`desktop/README.md`](desktop/README.md) for Unreal Engine 5.3 requirements, presets (`F1`–`F6`), and pipeline scripts.

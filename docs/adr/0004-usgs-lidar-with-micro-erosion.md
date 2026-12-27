@@ -1,0 +1,3 @@
+# 0004: Hybrid Real USGS 1m LiDAR + Fine-Scale Hydraulic & Thermal Micro-Erosion
+
+To achieve genuine Bay Area foothill topography rather than generic procedural hills, each Trail's macro heightfield is sourced from real public USGS 3DEP 1-meter LiDAR elevation data centered on the actual preserve coordinates (starting with Stanford Dish at 37.4085°N, -122.1795°W), then refined by a native C++20 micro-erosion pass generating sub-meter drainage rills, scree aprons, bedrock cliff exposure masks, and trail cutbanks. If a remote LiDAR tile is temporarily unreachable, a deterministic geological backup generator produces an identically structured 16-bit heightmap and mask suite at full 2017×2017 resolution without lowering visual fidelity.
