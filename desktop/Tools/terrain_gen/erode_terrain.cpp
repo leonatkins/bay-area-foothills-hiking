@@ -8,10 +8,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
+
+namespace fs = std::filesystem;
 
 static constexpr int N = 2017;
 
@@ -143,15 +146,16 @@ static float dist_to_segment(float px, float py, Vec2 a, Vec2 b, float& outT) {
     return std::hypot(px - cx, py - cy);
 }
 
-int main() {
-    const std::string rawPath = "C:\\Users\\leon\\dev\\bay-area-foothills-ue5\\Generated\\RawDownloads\\stanford_dish_dem.f32";
-    const std::string outDir = "C:\\Users\\leon\\dev\\bay-area-foothills-ue5\\Generated\\Terrain\\";
+int main(int argc, char** argv) {
+    fs::path rawPath = (argc >= 2) ? fs::path(argv[1]) : fs::path("Generated/RawDownloads/stanford_dish_dem.f32");
+    fs::path outDir = (argc >= 3) ? fs::path(argv[2]) : fs::path("Generated/Terrain");
+    fs::create_directories(outDir);
 
     std::vector<float> H(N * N);
     {
         std::ifstream f(rawPath, std::ios::binary);
         if (!f) {
-            std::cerr << "Failed to open DEM: " << rawPath << "\n";
+            std::cerr << "Failed to open DEM: " << rawPath.string() << "\n";
             return 1;
         }
         f.read(reinterpret_cast<char*>(H.data()), H.size() * sizeof(float));
@@ -462,16 +466,16 @@ int main() {
         }
     }
 
-    save_png_gray(outDir + "dish_height_16bit.png", N, N, 16, hScan);
-    save_png_gray(outDir + "dish_mask_asphalt.png", N, N, 8, mAsphalt);
-    save_png_gray(outDir + "dish_mask_dirt.png", N, N, 8, mDirt);
-    save_png_gray(outDir + "dish_mask_bedrock.png", N, N, 8, mBedrock);
-    save_png_gray(outDir + "dish_mask_sediment.png", N, N, 8, mSediment);
-    save_png_gray(outDir + "dish_mask_meadow.png", N, N, 8, mMeadow);
+    save_png_gray((outDir / "dish_height_16bit.png").string(), N, N, 16, hScan);
+    save_png_gray((outDir / "dish_mask_asphalt.png").string(), N, N, 8, mAsphalt);
+    save_png_gray((outDir / "dish_mask_dirt.png").string(), N, N, 8, mDirt);
+    save_png_gray((outDir / "dish_mask_bedrock.png").string(), N, N, 8, mBedrock);
+    save_png_gray((outDir / "dish_mask_sediment.png").string(), N, N, 8, mSediment);
+    save_png_gray((outDir / "dish_mask_meadow.png").string(), N, N, 8, mMeadow);
 
     // UE5 Landscape Z-scale formula: TotalHeightCm = 512.0 * ZScale => ZScale = (spanH * 100.0) / 512.0
     double ueZScale = (static_cast<double>(spanH) * 100.0) / 512.0;
-    std::ofstream info(outDir + "dish_terrain_info.json");
+    std::ofstream info(outDir / "dish_terrain_info.json");
     info << "{\n"
          << "  \"size\": " << N << ",\n"
          << "  \"minElevM\": " << minH << ",\n"
@@ -482,7 +486,7 @@ int main() {
          << "  \"ueLandscapeScaleZ\": " << ueZScale << "\n"
          << "}\n";
 
-    std::cout << "Exported 16-bit heightmap & 5 geological masks -> " << outDir << "\n";
+    std::cout << "Exported 16-bit heightmap & 5 geological masks -> " << outDir.string() << "\n";
     std::cout << "UE5 Landscape ZScale = " << ueZScale << "\n";
     return 0;
 }

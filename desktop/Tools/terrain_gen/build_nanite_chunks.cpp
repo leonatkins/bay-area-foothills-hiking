@@ -6,10 +6,13 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
+
+namespace fs = std::filesystem;
 
 static constexpr int N = 2017;
 static constexpr int TILES = 8;
@@ -58,20 +61,21 @@ static bool load_our_16bit_png(const std::string& path, std::vector<uint16_t>& o
     return true;
 }
 
-int main() {
-    const std::string terrainDir = "C:\\Users\\leon\\dev\\bay-area-foothills-ue5\\Generated\\Terrain\\";
-    const std::string chunkDir = "C:\\Users\\leon\\dev\\bay-area-foothills-ue5\\Generated\\NaniteChunks\\";
+int main(int argc, char** argv) {
+    fs::path terrainDir = (argc >= 2) ? fs::path(argv[1]) : fs::path("Generated/Terrain");
+    fs::path chunkDir = (argc >= 3) ? fs::path(argv[2]) : fs::path("Generated/NaniteChunks");
+    fs::create_directories(chunkDir);
 
     std::vector<uint16_t> h16;
-    if (!load_our_16bit_png(terrainDir + "dish_height_16bit.png", h16)) {
-        std::cerr << "Failed to load dish_height_16bit.png\n";
+    if (!load_our_16bit_png((terrainDir / "dish_height_16bit.png").string(), h16)) {
+        std::cerr << "Failed to load dish_height_16bit.png from " << terrainDir.string() << "\n";
         return 1;
     }
 
     // Parse spanM from dish_terrain_info.json
     double spanM = 122.123;
     {
-        std::ifstream jf(terrainDir + "dish_terrain_info.json");
+        std::ifstream jf(terrainDir / "dish_terrain_info.json");
         std::string line;
         while (std::getline(jf, line)) {
             auto p = line.find("\"spanM\":");
@@ -109,7 +113,7 @@ int main() {
     char buf[160];
     for (int ty = 0; ty < TILES; ++ty) {
         for (int tx = 0; tx < TILES; ++tx) {
-            std::string fname = chunkDir + "SM_DishTerrain_" + std::to_string(tx) + "_" + std::to_string(ty) + ".obj";
+            std::string fname = (chunkDir / ("SM_DishTerrain_" + std::to_string(tx) + "_" + std::to_string(ty) + ".obj")).string();
             std::ofstream out(fname, std::ios::binary);
             std::string content;
             content.reserve(10 * 1024 * 1024);
@@ -175,6 +179,6 @@ int main() {
         }
     }
 
-    std::cout << "Successfully wrote 64 seamless Nanite OBJ chunks to " << chunkDir << "\n";
+    std::cout << "Successfully wrote 64 seamless Nanite OBJ chunks to " << chunkDir.string() << "\n";
     return 0;
 }

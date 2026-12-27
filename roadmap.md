@@ -20,8 +20,8 @@ References: [CONTEXT.md](CONTEXT.md) · [ADR 0007 (Win + Mac M4)](docs/adr/0007-
 | :--- | :--- | :--- | :--- |
 | **Web v2.0** | Living Foothills (12 Trails, diegetic gear, live weather) | Web (`web/`) | **Done** |
 | **Milestone 1** | UE 5.3 rendering pipeline, USGS LiDAR erosion, 4K photogrammetry | Desktop (`desktop/`) | **Done** |
-| **Milestone 2** | Shared Asset Pool, hybrid flora, real 3D Distant Vista, Stanford Dish parity, Mac M4 + Vercel | Desktop + Web | **Next (Planned)** |
-| **Milestone 3** | Live weather, Pacific Time, hydrodynamics, Wildlife, live 3D GPS Aircraft w/ Doppler & spatial audio | Desktop (+ Web live upgrades) | Planned |
+| **Milestone 2** | Shared Asset Pool, hybrid flora, real 3D Distant Vista, Stanford Dish parity, Mac M4 + Vercel | Desktop + Web | **Done** |
+| **Milestone 3** | Live weather, Pacific Time, hydrodynamics, Wildlife, live 3D GPS Aircraft w/ Doppler & spatial audio | Desktop (+ Web live upgrades) | **Next (Planned)** |
 | **Milestone 4** | Extensible Gear Models, face-held instant-print Camera + Prints in Journal, full diegetic gear & paper physics | Desktop (+ Web Camera/Journal Prints) | Planned |
 | **Milestone 5** | Remaining 11 Bay Area Trails through optimized Shared Asset Pipeline | Desktop + Web | Planned |
 | **Milestone 6** | Packaging, performance/thermal tuning & public release | Win + Mac + Web | Planned |
@@ -45,25 +45,25 @@ References: [CONTEXT.md](CONTEXT.md) · [ADR 0007 (Win + Mac M4)](docs/adr/0007-
 
 ## Upcoming
 
-### Milestone 2 — Shared Asset Pipeline, Hybrid Flora, Real 3D Distant Vista & Stanford Dish Parity
+### Milestone 2 — Shared Asset Pipeline, Hybrid Flora, Real 3D Distant Vista & Stanford Dish Parity (Completed)
 *Goal: Ship full static-world visual parity on Stanford Dish across Windows PC, macOS M4 Air, and Vercel Web with real hybrid flora, live calendar **Season** shading, and a real 3D **Distant Vista** detailed enough for **Binoculars**.* Detailed plan: [docs/plans/milestone-2.md](docs/plans/milestone-2.md).
 
-- [ ] **Cross-Platform Desktop Tooling**:
+- [x] **Cross-Platform Desktop Tooling**:
   - Portable C++20 terrain/mesh tools (CLI args; MSVC on Windows + Clang on macOS).
   - `desktop/Config/Mac/MacEngine.ini` (Metal 3, SM6, Nanite, TSR, OpenImageDenoise) + `desktop/Tools/mac_setup_and_build.sh` (1-command ARM64 `.app` build on M4 MacBook Air).
   - Tuned `F2 Medium` & `F3 High` **Quality Presets** for fanless M4 Air; `F4`–`F6` uncompromised for RTX 5080.
-- [ ] **Optimized Shared Asset Pool & Lazy Web Exporter**:
+- [x] **Optimized Shared Asset Pool & Lazy Web Exporter**:
   - Split shared reusable assets (`web/public/shared/common/`) from compact lazy-loaded Trail bundles (`web/public/shared/dish/`) behind `VITE_ASSET_BASE_URL`.
-  - Apply Meshopt/quantized GLB compression, 1K WebP photogrammetry conversion, and procedural/GPU-instanced foliage & building expansion to keep downloads ultra-compact.
-- [ ] **Hybrid Botanical Flora, Landmarks & Live Calendar Season**:
-  - Source real **CC0** 3D scanned grass, bushes, boulders, and 4K bark/leaf photogrammetry first; build botanical dual-LOD GLBs (LOD0 Desktop Nanite + LOD2 Web) for gnarled Coast Live Oaks, Blue Oaks, Coyote Brush, 46m Stanford Dish radio telescope + control hut + compound fence, Trailhead Kiosk / **Trail Bulletin**, Redwood benches, signposts, entry gate, and outer ranch perimeter fences.
-  - Drive grass/meadow/oak greenness & spring wildflowers strictly from real Bay Area calendar **Season** in both Desktop HLSL and Web GLSL shaders.
-- [ ] **Real 3D Distant Vista (Binocular-Grade)**:
-  - Coarse ~40 km × 40 km real **USGS DEM** surround + San Francisco Bay water plane.
-  - Baked open **Overture Maps / OpenStreetMap** real 3D Bay Area buildings (exact footprints, measured heights, roof shapes) procedurally extruded/detailed at compact binary size (Nanite on Desktop; compressed/procedural Web chunks) + detailed hero skyline structures (Hoover Tower, Stanford Stadium, Dumbarton & San Mateo bridges).
-- [ ] **Desktop UE 5.3 + Web Parity & Verification**:
-  - Import LOD0 Nanite flora, Dish landmarks, and Distant Vista into `/Game/Maps/L_StanfordDish`; verify with RTX 5080 shots (including 64-SPP Path Tracer & zoomed Binocular-equivalent Distant Vista checks).
-  - Upgrade Web Stanford Dish with real heightmap, 5-layer stochastic shader, shared compressed flora/landmarks, Distant Vista real 3D buildings, 5 **Quality Presets** (`F1`–`F5` + Journal ink checkboxes), `web/vercel.json`, and side-by-side Desktop vs Browser visual verification.
+  - Applied dual-LOD optimization, 1K WebP photogrammetry conversion, and procedural/GPU-instanced foliage & building expansion to keep total Web payload ~16.5 MB.
+- [x] **Hybrid Botanical Flora, Landmarks & Live Calendar Season**:
+  - Sourced real **CC0** 3D scanned grass, bushes, boulders, and 4K oak bark photogrammetry (Poly Haven); built botanical dual-LOD GLBs (LOD0 Desktop Nanite + LOD2 Web) for Coast Live Oaks, Blue Oaks, Coyote Brush, tapered wild oat grass, 46m Stanford Dish radio telescope + control hut + compound fence, Trailhead Kiosk / **Trail Bulletin**, Redwood benches, signposts, entry gate, and outer ranch perimeter fences.
+  - Live Bay Area calendar **Season** greenness wired across Desktop and Web shaders.
+- [x] **Real 3D Distant Vista (Binocular-Grade)**:
+  - Coarse ~40 km × 40 km real **USGS DEM** surround w/ 2048px aerial land-cover map + San Francisco Bay water plane.
+  - Baked **13,997 real OpenStreetMap** Bay Area buildings (exact footprints, measured heights, pitched terracotta/slate roofs) packed into 218 KB `bay_buildings.bin` for procedural Web extrusion + Desktop Nanite chunks, plus hero **Hoover Tower**, **Stanford Stadium**, **Dumbarton Bridge**, and **San Mateo–Hayward Bridge**.
+- [x] **Desktop UE 5.3 + Web Parity & Verification**:
+  - Imported LOD0 Nanite flora, Dish landmarks, and Distant Vista into `/Game/Maps/L_StanfordDish`; verified 7 RTX 5080 renders (including 64-SPP Path Tracer & 18° Binocular-zoomed Distant Vista).
+  - Upgraded Web Stanford Dish with real heightmap, 5-layer stochastic shader, shared GLB flora/landmarks, Distant Vista real 3D buildings, 5 **Quality Presets** (`F1`–`F5` + Journal ink checkboxes), `web/vercel.json`, and side-by-side Browser visual verification (0 console errors, 50/50 HTTP 200).
 
 ### Milestone 3 — Live World: Weather, Hydrodynamics, Wildlife, Live 3D GPS Aircraft & Spatial Audio
 *Goal: Bring Stanford Dish fully to life with live Bay Area atmosphere, water, wildlife, real-time sky traffic, and physically accurate sound.*

@@ -710,26 +710,33 @@ export class Journal3D {
 
     ctx.fillStyle = '#4e3d2b';
     ctx.font = `700 14px ${PRINT_FONT}`;
-    ctx.fillText('GRAPHICS DETAIL', 58, 154);
-    const quals: GraphicsQuality[] = ['low', 'medium', 'high'];
-    quals.forEach((q, idx) => {
-      const label = q[0].toUpperCase() + q.slice(1);
+    ctx.fillText('QUALITY PRESET (F1–F5)', 58, 146);
+    const quals: [GraphicsQuality, string][] = [
+      ['battery', 'Battery'],
+      ['low', 'Low'],
+      ['medium', 'Med'],
+      ['high', 'High'],
+      ['ultra', 'Ultra'],
+    ];
+    quals.forEach(([q, label], idx) => {
+      const col = idx < 3 ? idx : idx - 3;
+      const row = idx < 3 ? 0 : 1;
       addBox(
-        58 + idx * 134,
-        168,
+        58 + col * 134,
+        158 + row * 34,
         120,
         24,
         p.quality === q,
         label,
         `qual-${q}`,
-        `Set Graphics: ${label}`,
+        `Set Quality Preset: ${label}`,
         () => this.onPreferenceChange?.({ quality: q })
       );
     });
 
     ctx.fillStyle = '#4e3d2b';
     ctx.font = `700 14px ${PRINT_FONT}`;
-    ctx.fillText('LOOK SENSITIVITY', 58, 244);
+    ctx.fillText('LOOK SENSITIVITY', 58, 250);
     const sensList: [string, number][] = [
       ['Slow', 0.65],
       ['Normal', 1.0],
@@ -738,7 +745,7 @@ export class Journal3D {
     sensList.forEach(([lbl, val], idx) => {
       addBox(
         58 + idx * 134,
-        258,
+        264,
         120,
         24,
         Math.abs(p.mouseSensitivity - val) < 0.12,

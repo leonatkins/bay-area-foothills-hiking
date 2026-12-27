@@ -611,7 +611,16 @@ export function buildProceduralFoliage(
   });
 
   const applyQuality = (q: GraphicsQuality) => {
-    const mult = q === 'high' ? 1.0 : q === 'medium' ? 0.68 : 0.4;
+    const mult =
+      q === 'ultra'
+        ? 1.0
+        : q === 'high'
+        ? 0.9
+        : q === 'medium'
+        ? 0.68
+        : q === 'low'
+        ? 0.48
+        : 0.28;
     for (const entry of scalableMeshes) {
       entry.mesh.count = Math.max(1, Math.floor(entry.fullCount * mult));
     }

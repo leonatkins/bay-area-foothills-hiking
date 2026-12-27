@@ -1,0 +1,422 @@
+{
+  "trailId": "dish-trail",
+  "originLat": 37.4085,
+  "originLon": -122.1795,
+  "worldSizeM": 2016.0,
+  "heightGridSize": 513,
+  "minElevM": 40.2585,
+  "maxElevM": 162.381,
+  "midElevM": 101.31975,
+  "spanM": 122.123,
+  "assetTypes": [
+    "oak_live_0",
+    "oak_live_1",
+    "oak_live_2",
+    "oak_live_3",
+    "oak_blue_0",
+    "oak_blue_1",
+    "oak_blue_2",
+    "coyote_brush_0",
+    "coyote_brush_1",
+    "shrub_cc0_0",
+    "shrub_cc0_1",
+    "wild_oat_0",
+    "wild_oat_1",
+    "wild_oat_2",
+    "wildflower_patch",
+    "boulder_cc0_0",
+    "boulder_cc0_1",
+    "prop_ranch_fence",
+    "landmark_stanford_dish",
+    "landmark_kiosk",
+    "landmark_bench",
+    "landmark_signpost",
+    "landmark_gate"
+  ],
+  "loopWaypointsEN": [
+    [
+      44.13,
+      55.51
+    ],
+    [
+      70.96,
+      100.43
+    ],
+    [
+      125.23,
+      142.93
+    ],
+    [
+      187.5,
+      186.12
+    ],
+    [
+      238.32,
+      233.13
+    ],
+    [
+      276.73,
+      285.77
+    ],
+    [
+      311.69,
+      342.06
+    ],
+    [
+      338.65,
+      399.39
+    ],
+    [
+      353.06,
+      455.15
+    ],
+    [
+      353.34,
+      511.79
+    ],
+    [
+      342.03,
+      569.64
+    ],
+    [
+      320.79,
+      622.97
+    ],
+    [
+      291.28,
+      666.08
+    ],
+    [
+      251.9,
+      698.78
+    ],
+    [
+      202.46,
+      723.67
+    ],
+    [
+      146.67,
+      739.19
+    ],
+    [
+      88.27,
+      743.79
+    ],
+    [
+      25.79,
+      736.42
+    ],
+    [
+      -41.93,
+      718.12
+    ],
+    [
+      -110.75,
+      690.45
+    ],
+    [
+      -176.53,
+      654.98
+    ],
+    [
+      -240.66,
+      611.18
+    ],
+    [
+      -304.52,
+      558.54
+    ],
+    [
+      -363.96,
+      498.61
+    ],
+    [
+      -414.85,
+      432.95
+    ],
+    [
+      -458.98,
+      359.49
+    ],
+    [
+      -497.6,
+      278.23
+    ],
+    [
+      -525.74,
+      193.84
+    ],
+    [
+      -538.42,
+      111.01
+    ],
+    [
+      -532.98,
+      27.67
+    ],
+    [
+      -512.5,
+      -57.59
+    ],
+    [
+      -480.71,
+      -139.03
+    ],
+    [
+      -441.33,
+      -210.93
+    ],
+    [
+      -393.54,
+      -275.97
+    ],
+    [
+      -335.96,
+      -335.81
+    ],
+    [
+      -271.49,
+      -383.17
+    ],
+    [
+      -203.01,
+      -410.75
+    ],
+    [
+      -123.37,
+      -413.44
+    ],
+    [
+      -33.65,
+      -396.18
+    ],
+    [
+      50.82,
+      -366.78
+    ],
+    [
+      114.75,
+      -333.04
+    ],
+    [
+      154.74,
+      -293.92
+    ],
+    [
+      178.74,
+      -246.31
+    ],
+    [
+      188.39,
+      -194.88
+    ],
+    [
+      185.36,
+      -144.32
+    ],
+    [
+      157.09,
+      -94.62
+    ],
+    [
+      107.02,
+      -43.71
+    ],
+    [
+      60.82,
+      6.85
+    ]
+  ],
+  "landmarks": [
+    {
+      "id": "dish-gate",
+      "name": "Stanford Ave Trailhead Gate",
+      "kind": "gate",
+      "t": 0.0,
+      "hasBulletin": true,
+      "roadEast": 44.13,
+      "roadNorth": 55.51,
+      "roadZ": 39.27,
+      "propEast": 50.21,
+      "propNorth": 53.19,
+      "propZ": 39.26,
+      "tanEast": 0.3567,
+      "tanNorth": 0.9342
+    },
+    {
+      "id": "dish-kiosk",
+      "name": "Foothills Orientation Kiosk",
+      "kind": "kiosk",
+      "t": 0.04,
+      "hasBulletin": true,
+      "roadEast": 110.15,
+      "roadNorth": 132.36,
+      "roadZ": 31.59,
+      "propEast": 114.41,
+      "propNorth": 126.19,
+      "propZ": 31.98,
+      "tanEast": 0.8227,
+      "tanNorth": 0.5684
+    },
+    {
+      "id": "dish-east-bench",
+      "name": "Oak Ridge Overlook Bench",
+      "kind": "bench",
+      "t": 0.24,
+      "hasBulletin": false,
+      "roadEast": 306.97,
+      "roadNorth": 646.16,
+      "roadZ": -22.84,
+      "propEast": 311.84,
+      "propNorth": 650.0,
+      "propZ": -23.9,
+      "tanEast": -0.6188,
+      "tanNorth": 0.7855
+    },
+    {
+      "id": "dish-telescope",
+      "name": "The Stanford Dish (150-ft Radio Telescope)",
+      "kind": "dish",
+      "t": 0.44,
+      "hasBulletin": false,
+      "roadEast": -240.66,
+      "roadNorth": 611.18,
+      "roadZ": 18.67,
+      "propEast": 10.0,
+      "propNorth": -140.0,
+      "propZ": 58.39,
+      "tanEast": -0.7863,
+      "tanNorth": -0.6178
+    },
+    {
+      "id": "dish-west-ridge",
+      "name": "Santa Cruz Mountains Overlook",
+      "kind": "signpost",
+      "t": 0.68,
+      "hasBulletin": true,
+      "roadEast": -418.84,
+      "roadNorth": -243.64,
+      "roadZ": 7.82,
+      "propEast": -423.72,
+      "propNorth": -247.46,
+      "propZ": 7.22,
+      "tanEast": 0.6163,
+      "tanNorth": -0.7875
+    },
+    {
+      "id": "dish-south-bench",
+      "name": "Matadero Valley Bench",
+      "kind": "bench",
+      "t": 0.85,
+      "hasBulletin": false,
+      "roadEast": 146.31,
+      "roadNorth": -304.68,
+      "roadZ": 51.86,
+      "propEast": 151.34,
+      "propNorth": -308.31,
+      "propZ": 51.21,
+      "tanEast": 0.5842,
+      "tanNorth": 0.8116
+    }
+  ],
+  "verificationShots": [
+    {
+      "id": "01_closeup_flora_trail",
+      "label": "Close-up: Paved Dish Loop, Wild Oats & Coast Live Oak",
+      "east": 56.13,
+      "north": 73.51,
+      "z": 39.25,
+      "lookEast": 10.0,
+      "lookNorth": -140.0,
+      "lookZ": 74.39,
+      "fovDeg": 64.0,
+      "sunPitchDeg": -40.0,
+      "sunYawDeg": -135.0,
+      "pathTraced": false
+    },
+    {
+      "id": "02_stanford_dish_46m",
+      "label": "46m Stanford Dish Radio Telescope, SRI Hut & Fence",
+      "east": 98.0,
+      "north": -78.0,
+      "z": 41.98,
+      "lookEast": 10.0,
+      "lookNorth": -140.0,
+      "lookZ": 76.39,
+      "fovDeg": 58.0,
+      "sunPitchDeg": -38.0,
+      "sunYawDeg": -125.0,
+      "pathTraced": false
+    },
+    {
+      "id": "03_oak_grove_closeup",
+      "label": "Coast Live Oak Trunk, Bark & Serrated Canopy Close-up",
+      "east": 903.22,
+      "north": 775.5,
+      "z": -39.0,
+      "lookEast": 893.72,
+      "lookNorth": 769.5,
+      "lookZ": -37.8,
+      "fovDeg": 55.0,
+      "sunPitchDeg": -34.0,
+      "sunYawDeg": -120.0,
+      "pathTraced": false
+    },
+    {
+      "id": "04_ridge_vista_bay",
+      "label": "Midday Ridge Panorama: Oaks, Foothills, Palo Alto & SF Bay",
+      "east": 110.0,
+      "north": 125.0,
+      "z": 38.21,
+      "lookEast": 1112.0,
+      "lookNorth": 2109.0,
+      "lookZ": -42.32,
+      "fovDeg": 64.0,
+      "sunPitchDeg": -46.0,
+      "sunYawDeg": -140.0,
+      "pathTraced": false
+    },
+    {
+      "id": "05_binoculars_hoover_paloalto",
+      "label": "Binoculars 3.5x Zoom: Hoover Tower, Real 3D Stanford/Palo Alto Buildings & Bay",
+      "east": 110.0,
+      "north": 125.0,
+      "z": 38.21,
+      "lookEast": 1112.0,
+      "lookNorth": 2109.0,
+      "lookZ": -30.32,
+      "fovDeg": 18.0,
+      "sunPitchDeg": -36.0,
+      "sunYawDeg": -130.0,
+      "pathTraced": false
+    },
+    {
+      "id": "06_golden_hour_dish",
+      "label": "Golden Hour Grazing Light: Stanford Dish & California Oaks",
+      "east": 120.0,
+      "north": -96.0,
+      "z": 41.59,
+      "lookEast": 10.0,
+      "lookNorth": -140.0,
+      "lookZ": 73.39,
+      "fovDeg": 60.0,
+      "sunPitchDeg": -12.0,
+      "sunYawDeg": -105.0,
+      "pathTraced": false
+    },
+    {
+      "id": "07_pathtracer_reference",
+      "label": "64-SPP Path Tracer Reference: Stanford Dish & California Oaks",
+      "east": 120.0,
+      "north": -96.0,
+      "z": 41.59,
+      "lookEast": 10.0,
+      "lookNorth": -140.0,
+      "lookZ": 73.39,
+      "fovDeg": 60.0,
+      "sunPitchDeg": -12.0,
+      "sunYawDeg": -105.0,
+      "pathTraced": true
+    }
+  ]
+}

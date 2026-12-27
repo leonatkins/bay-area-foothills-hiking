@@ -16,7 +16,11 @@ Tools/**/*.pdb
 Generated/RawDownloads/
 Generated/NaniteChunks/
 Generated/Textures4K/
+Generated/SharedAssets/
 Generated/Terrain/*.png
 Content/Materials/Terrain/Textures/
 Content/Terrain/StanfordDish/Chunks/
 Content/Terrain/StanfordDish/Masks/
+Content/Foliage/
+Content/Landmarks/
+Content/Vista/

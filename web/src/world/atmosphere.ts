@@ -48,15 +48,15 @@ export class AtmosphereSystem {
     this.trail = trail;
     this.group.name = 'AtmosphereGroup';
 
-    // Physical Sky dome
+    // Physical Sky dome (expanded to 26km so 40km Distant Vista mountains sit cleanly inside!)
     this.sky = new Sky();
-    this.sky.scale.setScalar(1600);
+    this.sky.scale.setScalar(26000);
     this.group.add(this.sky);
 
     this.pmremGenerator = new THREE.PMREMGenerator(renderer);
     this.pmremGenerator.compileEquirectangularShader();
 
-    this.fog = new THREE.FogExp2(trail.biome.fogColor, trail.biome.fogDensity);
+    this.fog = new THREE.FogExp2(trail.biome.fogColor, trail.id === 'dish-trail' ? 0.00018 : trail.biome.fogDensity);
     scene.fog = this.fog;
 
     // Hemisphere + Sunlight
@@ -65,15 +65,15 @@ export class AtmosphereSystem {
 
     this.sunLight = new THREE.DirectionalLight(0xfff4d8, 2.2);
     this.sunLight.castShadow = true;
-    const shadowSize = quality === 'high' ? 2048 : quality === 'medium' ? 1024 : 512;
+    const shadowSize = AtmosphereSystem.shadowSizeForQuality(quality);
     this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
-    const d = 115;
+    const d = trail.id === 'dish-trail' ? 180 : 115;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
     this.sunLight.shadow.camera.near = 8;
-    this.sunLight.shadow.camera.far = 380;
+    this.sunLight.shadow.camera.far = 520;
     this.sunLight.shadow.bias = -0.00085;
     this.sunLight.shadow.normalBias = 0.16;
     this.group.add(this.sunLight);
@@ -218,8 +218,23 @@ export class AtmosphereSystem {
     return tex;
   }
 
+  public static shadowSizeForQuality(quality: GraphicsQuality): number {
+    switch (quality) {
+      case 'battery':
+        return 512;
+      case 'low':
+        return 1024;
+      case 'medium':
+        return 2048;
+      case 'high':
+        return 2048;
+      case 'ultra':
+        return 4096;
+    }
+  }
+
   public setQuality(quality: GraphicsQuality): void {
-    const shadowSize = quality === 'high' ? 2048 : quality === 'medium' ? 1024 : 512;
+    const shadowSize = AtmosphereSystem.shadowSizeForQuality(quality);
     if (this.sunLight.shadow.mapSize.width !== shadowSize) {
       this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
       this.sunLight.shadow.map?.dispose();

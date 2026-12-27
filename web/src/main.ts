@@ -4,6 +4,7 @@ import { BAY_AREA_TRAILS } from './trails/trailData';
 import {
   ActionPromptItem,
   DiegeticMode,
+  GraphicsQuality,
   LiveWeatherSnapshot,
   ResolvedLandmark,
   TrailDefinition,
@@ -92,7 +93,8 @@ class BayAreaHikingApp {
     this.viewport.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(66, window.innerWidth / window.innerHeight, 0.05, 1900);
+    // Extended far plane (28km) so the 40km Distant Vista & East Bay hills never clip through Binoculars!
+    this.camera = new THREE.PerspectiveCamera(66, window.innerWidth / window.innerHeight, 0.12, 28000);
     // Add camera to scene so diegetic 3D gear attached to HandRig receives real scene lighting!
     this.scene.add(this.camera);
 
@@ -144,7 +146,63 @@ class BayAreaHikingApp {
     const startTrail = BAY_AREA_TRAILS[0];
     this.currentWeather = this.weatherClock.getWeatherImmediate(startTrail);
     this.forecastSheet.setSheet(this.weatherClock.getCarriedForecast(startTrail));
-    this.loadTrail(startTrail);
+    const urlShot = new URLSearchParams(window.location.search).get('shot');
+    void this.loadTrail(startTrail).then(() => {
+      if (urlShot) {
+        (window as unknown as { __HIKING_QA__?: { snapToShot(id: string): boolean } }).__HIKING_QA__?.snapToShot(urlShot);
+      }
+    });
+
+    // Expose clean QA verification hook for side-by-side Desktop vs Browser GPS camera matching
+    (window as unknown as Record<string, unknown>).__HIKING_QA__ = {
+      isReady: () => Boolean(this.activeWorld),
+      getManifest: () => this.activeWorld?.sharedManifest ?? null,
+      setQuality: (q: GraphicsQuality) => {
+        this.progression.updatePreferences({ quality: q });
+        this.applyPreferences();
+      },
+      setMode: (m: DiegeticMode) => this.setMode(m),
+      setDaytimeHours: (hours: number) => {
+        const now = this.weatherClock.getPacificTime();
+        this.weatherClock.advanceBenchTime((hours - now.decimalHours) * 60);
+        if (hours >= 7 && hours <= 17.5) this.handRig.setHeadlamp(false);
+      },
+      snapToShot: (shotId: string) => {
+        const shots = this.activeWorld?.sharedManifest?.verificationShots;
+        const s = shots?.find((x) => x.id === shotId);
+        if (!s) return false;
+        this.setMode('hiking');
+        this.handRig.setHeadlamp(false);
+        // Set bright daytime Pacific time matching Desktop verification shot sun pitch
+        const targetH = s.sunPitchDeg > -18 ? 17.35 : 13.0;
+        const now = this.weatherClock.getPacificTime();
+        this.weatherClock.advanceBenchTime((targetH - now.decimalHours) * 60);
+
+        const camX = s.east;
+        const camZ = -s.north;
+        const lookX = s.lookEast;
+        const lookZ = -s.lookNorth;
+        const dx = lookX - camX;
+        const dz = lookZ - camZ;
+        const dy = s.lookZ - s.z;
+        const horiz = Math.max(0.01, Math.hypot(dx, dz));
+        const pitch = Math.atan2(dy, horiz);
+
+        this.controller.teleportToPoint(camX, camZ, dx / horiz, dz / horiz, pitch);
+        // Override exact eye height / FOV for exact 1:1 camera match (including 18-deg Binoculars zoom!)
+        this.camera.position.set(camX, s.z, camZ);
+        this.camera.lookAt(lookX, s.lookZ, lookZ);
+        this.controller.setZoomFov(s.fovDeg);
+        this.camera.fov = s.fovDeg;
+        this.camera.updateProjectionMatrix();
+        if (s.fovDeg <= 22) {
+          this.binoVignetteEl.classList.remove('hidden');
+        } else {
+          this.binoVignetteEl.classList.add('hidden');
+        }
+        return true;
+      },
+    };
 
     // Realistic touch: if starting a hike after sunset / before dawn, start with Headlamp switched on
     const initTime = this.weatherClock.getPacificTime();
@@ -158,8 +216,17 @@ class BayAreaHikingApp {
     this.animate();
   }
 
-  private applyRendererQuality(quality: 'low' | 'medium' | 'high'): void {
-    const maxPr = quality === 'high' ? 2 : quality === 'medium' ? 1.5 : 1;
+  private applyRendererQuality(quality: GraphicsQuality): void {
+    const maxPr =
+      quality === 'ultra'
+        ? 2.0
+        : quality === 'high'
+        ? 1.75
+        : quality === 'medium'
+        ? 1.35
+        : quality === 'low'
+        ? 1.0
+        : 0.85;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPr));
   }
 
@@ -171,14 +238,21 @@ class BayAreaHikingApp {
     this.activeWorld?.setQuality(prefs.quality);
   }
 
-  private loadTrail(trail: TrailDefinition): void {
+  private loadSeq = 0;
+
+  private async loadTrail(trail: TrailDefinition): Promise<void> {
+    const seq = ++this.loadSeq;
     if (this.activeWorld) {
       this.activeWorld.dispose();
       this.activeWorld = null;
     }
 
     const prefs = this.progression.getPreferences();
-    const world = buildTrailWorld(this.scene, this.renderer, trail, prefs.quality);
+    const world = await buildTrailWorld(this.scene, this.renderer, trail, prefs.quality);
+    if (seq !== this.loadSeq) {
+      world.dispose();
+      return;
+    }
     this.activeWorld = world;
     this.controller.setTerrain(world.terrain, world.colliders);
     this.paperMaps.setTrailTerrain(world.terrain);
@@ -231,10 +305,10 @@ class BayAreaHikingApp {
     this.compass.setHeld(next === 'compass');
     this.fieldCamera.setHeld(next === 'camera');
 
-    // Optical Binoculars zoom & eyepiece vignette
+    // Optical Binoculars zoom & eyepiece vignette (18° crisp FOV matching Desktop verification!)
     const isBino = next === 'binoculars';
     this.binoVignetteEl.classList.toggle('hidden', !isBino);
-    if (isBino) this.controller.setZoomFov(20);
+    if (isBino) this.controller.setZoomFov(18);
     else this.controller.resetZoom();
 
     // Pointer / movement control mode per diegetic state
@@ -283,13 +357,14 @@ class BayAreaHikingApp {
           startYaw: snap.yaw,
         },
         () => {
-          this.loadTrail(endTrail);
-          this.progression.onFastTravel(endTrail.landmarks[0]?.id ?? null);
-          const newSnap = this.controller.getSnapshot();
-          this.cutscene.setCrossTrailArrival(
-            new THREE.Vector3(newSnap.x, newSnap.y, newSnap.z),
-            newSnap.yaw
-          );
+          void this.loadTrail(endTrail).then(() => {
+            this.progression.onFastTravel(endTrail.landmarks[0]?.id ?? null);
+            const newSnap = this.controller.getSnapshot();
+            this.cutscene.setCrossTrailArrival(
+              new THREE.Vector3(newSnap.x, newSnap.y, newSnap.z),
+              newSnap.yaw
+            );
+          });
         },
         () => {
           this.setMode('hiking');
@@ -455,6 +530,23 @@ class BayAreaHikingApp {
     window.addEventListener('keydown', (e) => {
       unlockAudio();
       if (this.mode === 'cutscene') return;
+
+      // 5 Quality Presets via F1-F5 (matching Desktop Edition!)
+      const presetMap: Record<string, [GraphicsQuality, string]> = {
+        F1: ['battery', 'Quality Preset: Battery (F1)'],
+        F2: ['low', 'Quality Preset: Low (F2)'],
+        F3: ['medium', 'Quality Preset: Medium (F3)'],
+        F4: ['high', 'Quality Preset: High (F4)'],
+        F5: ['ultra', 'Quality Preset: Ultra (F5)'],
+      };
+      if (presetMap[e.code]) {
+        e.preventDefault();
+        const [q, note] = presetMap[e.code];
+        this.progression.updatePreferences({ quality: q });
+        this.applyPreferences();
+        this.promptUI.showSubtleNote(note);
+        return;
+      }
 
       if (e.code === 'KeyG') {
         e.preventDefault();

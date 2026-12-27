@@ -18,7 +18,7 @@ export type LandmarkKind =
 export type TrailSurfaceType = 'paved' | 'dirt' | 'redwood-duff' | 'gravel';
 export type SurfaceKind = TrailSurfaceType | 'grass' | 'wood';
 
-export type GraphicsQuality = 'low' | 'medium' | 'high';
+export type GraphicsQuality = 'battery' | 'low' | 'medium' | 'high' | 'ultra';
 
 export type DiegeticMode =
   | 'hiking'
