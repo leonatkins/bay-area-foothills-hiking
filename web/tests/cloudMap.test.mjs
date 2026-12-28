@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {cloudMap,parallax} from '../src/world/cloudMap.ts';
+import {clouds} from '../src/world/clouds.ts';
+import {cloudMap,cloudFields,parallax} from '../src/world/cloudMap.ts';
 
 const wind=(x,z)=>({wind:[x,z],corr:.9});
 function grid(patches=[]){
@@ -82,4 +83,32 @@ test('phase and optical measurements affect estimates independently',async()=>{
   assert.equal(opticalDepth(0),null);
   assert.equal(opticalDepth(255),null);
   assert.ok(opticalDepth(253)<3.6 && opticalDepth(254)>23);
+});
+
+const noCeiling={cover:0,top:0,profile:1};
+test('missing airport report does not leave a ring at 30 km',()=>{
+  const s=grid();
+  s.mask='1'.repeat(s.width**2);
+  s.height=Buffer.alloc(s.mask.length,100).toString('base64');
+  const field=cloudMap(s,15,[0,0],4,{rain:true});
+  const {density}=cloudFields(field,2,clouds,noCeiling);
+  const extinction=x=>density[8*s.width*s.width+idx(x,0)+2];
+  assert.ok(extinction(0)>extinction(35));
+  // 20 encoded units per optical depth. Allow half a unit per 2 km cell.
+  for(let x=1;x<=35;x++)assert.ok(Math.abs(extinction(x)-extinction(x-1))<=10);
+  assert.equal(density[idx(0,0)],0);
+  const low=cloudFields(field,2,clouds,{cover:.9,top:1.6,profile:1});
+  assert.ok(low.density[idx(0,0)]>220);
+  assert.equal(low.density[idx(0,0)+1],20);
+});
+
+test('filtering keeps clear-sky gaps and does not pull isolated tops down to sea level',()=>{
+  const {density}=cloudFields(render(grid([[0,0,8]])),2,clouds,noCeiling);
+  const band=129*129*8;
+  const support=[];
+  for(let i=band;i<density.length;i+=4)if(density[i])support.push(density[i+1]);
+  assert.ok(support.length>4);
+  assert.ok(support.every(v=>v===100));
+  assert.equal(density[band+idx(8,8)],0);
+  assert.ok(density.subarray(0,band).every(v=>v===0));
 });

@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { cloudMap,opticalDepth,type Satellite } from './cloudMap';
+import { cloudMap,cloudFields,opticalDepth,type Satellite } from './cloudMap';
 import { clouds } from './clouds';
 
 type Level={wind:number[],cover:number,height:number,humidity:number};
@@ -25,14 +25,11 @@ export function weatherSky(elevation:number){
   const shifts=layers.map(()=>new T.Vector2());
   const map=gridTexture(),motion=gridTexture();
   const typeMap=gridTexture();
-  // Numeric profile IDs must not interpolate into unrelated cloud types.
-  typeMap.magFilter=typeMap.minFilter=T.NearestFilter;
-  const profiles=clouds.map(([,family,,,scale,stretch,,extinction])=>new T.Vector4(family,scale,stretch,extinction));
   const optics={cover:0,ice:0,depth:0,low:0};
   let nearby:ReturnType<typeof cloudMap>|null=null;
   let nextSample=0;
   const label=document.querySelector<HTMLElement>('#formation')!;
-  const uniforms={typeMap:{value:typeMap},profiles:{value:profiles},bounds:{value:bounds},decks:{value:layers},forms:{value:forms},shifts:{value:shifts},coverageMap:{value:map},
+  const uniforms={typeMap:{value:typeMap},bounds:{value:bounds},decks:{value:layers},forms:{value:forms},shifts:{value:shifts},coverageMap:{value:map},
     motionMap:{value:motion},mapSize:{value:0},elapsed:{value:0},observer:{value:new T.Vector3()},
     lowerDeck:{value:0}};
   let scanClock=0;
@@ -105,11 +102,6 @@ export function weatherSky(elevation:number){
     nearby=field;
     nextSample=0;
     if(sat&&field){
-      for(const [tex,bytes] of [[map,field.cover],[motion,field.motion],[typeMap,field.types]] as const){
-        tex.dispose();
-        tex.image={data:bytes,width:sat.width,height:sat.width};
-        tex.needsUpdate=true;
-      }
       uniforms.mapSize.value=sat.width*sat.spacing;
       scanClock=performance.now()-Math.max(0,data!.time-sat.time)*1000;
     }else uniforms.mapSize.value=0;
@@ -141,7 +133,16 @@ export function weatherSky(elevation:number){
       winds[i].fromArray(measured&&(i===moving||!p)?measured.wind:level.wind);
       transmission*=1-cover*(1-Math.exp(-extinction*.52));
     });
-    if(!field){
+    if(field&&sat){
+      const {density,shape}=cloudFields(field,sat.spacing,clouds,{
+        cover:uniforms.lowerDeck.value,profile:codes[0],top:layers[0].x+layers[0].y
+      });
+      for(const [tex,bytes] of [[map,density],[motion,field.motion],[typeMap,shape]] as const){
+        tex.dispose();
+        tex.image={data:bytes,width:sat.width,height:tex===motion?sat.width:3*sat.width};
+        tex.needsUpdate=true;
+      }
+    }else{
       label.textContent='';
       optics.cover=1-transmission;
       optics.depth=clouds[codes[dominant]][7];

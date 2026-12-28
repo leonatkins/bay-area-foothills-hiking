@@ -25,8 +25,7 @@ export const cloudGLSL = `
   uniform vec2 shifts[3];
   uniform vec3 observer;
   uniform sampler2D motionMap,typeMap;
-  uniform vec4 profiles[12]; // family, feature scale, stretch, extinction
-  uniform float elapsed,lowerDeck;
+  uniform float elapsed;
   int band;
   uniform sampler2D coverageMap;
   uniform float mapSize;
@@ -49,85 +48,66 @@ export const cloudGLSL = `
   }
   // Backtrace through the measured velocity field in east/south metres
   // per second. Samples beyond the satellite grid use the model profile.
-  vec4 observation(vec2 world,out vec4 profile){
-    profile=vec4(form.x,layer.zw,form.z);
+  vec4 observation(vec2 world,out vec4 shape,out float anvil,out float extinction){
+    shape=vec4(float(form.x==1.),float(form.x==2.||form.x==3.),float(form.x==4.),float(form.x==5.));
+    anvil=float(form.x==3.);
+    extinction=form.z;
     if(mapSize<=0.)return vec4(0.);
     vec2 uv=world/mapSize+.5;
     vec2 speed=(texture2D(motionMap,uv).rg*255.-128.)/1.9;
     uv-=speed*(elapsed*.001/mapSize);
-    vec4 data=texture2D(coverageMap,uv);
     vec4 weather=texture2D(motionMap,uv);
     vec2 edge=abs(uv-.5);
-    float valid=weather.a*(1.-smoothstep(.465,.5,max(edge.x,edge.y)));
-    float extent=data[band];
-    float top=data.a*20.4;
-    if(band==0&&lowerDeck>0.&&data.g+data.b>extent){
-      extent=lowerDeck*min(1.,data.g+data.b);
-      top=layer.x+layer.y;
-    }else if(valid>.5&&extent>.01){
-      // Use the same backtraced coordinate as the mask. Type travels with
-      // the cloud rather than staying pinned to a point on the ground.
-      vec3 codes=floor(texture2D(typeMap,uv).rgb*255.+.5);
-      if(codes.r>=1.&&codes.r<=12.){
-        profile=profiles[int(codes.r)-1];
-        if(codes.g>0.){
-          float tau=codes.g==254.?36.:(codes.g==253.?1.8:exp((codes.g-1.)/45.)-1.);
-          profile.w=mix(profile.w,clamp(2.4*log(1.+tau),.35,11.),.72);
-        }
-        if(codes.b==4.&&profile.x==5.)profile.z*=1.18;
-      }
-    }
-    return vec4(valid,extent,weather.b,top);
+    float valid=weather.a*(1.-smoothstep(.42,.49,max(edge.x,edge.y)));
+    // Each band has its own height and cloud-weighted optical properties.
+    // Keep samples away from the adjacent atlas rows at the map boundary.
+    vec2 coord=clamp(uv,.01,.99);
+    coord.y=(coord.y+float(band))/3.;
+    vec4 data=texture2D(coverageMap,coord);
+    float influence=valid*smoothstep(.0,.14,data.r);
+    shape=mix(shape,texture2D(typeMap,coord),influence);
+    anvil=mix(anvil,data.a,influence);
+    extinction=mix(extinction,data.b*12.75,influence);
+    return vec4(valid,data.r,weather.b,data.g*20.4);
   }
 
-  float cloudDensity(vec3 location, bool detail,out vec4 profile) {
+  float cloudDensity(vec3 location,bool detail,out float extinction){
     vec2 world=location.xz+observer.xz;
-    vec4 obs=observation(world,profile);
-    float top=mix(layer.x+layer.y,obs.w,obs.x);
-    float t=1.+(location.y-top)/layer.y;
-    if(t<=0. || t>=1.)return 0.;
-    float footprint=mix(1.,smoothstep(.035,.74,obs.y),obs.x);
+    vec4 shape;
+    float anvil;
+    vec4 obs=observation(world,shape,anvil,extinction);
+    float footprint=mix(1.,smoothstep(.02,.73,obs.y),obs.x);
     if(footprint<.001)return 0.;
-    vec2 uv=(world-drift)/profile.y;
-    uv=mat2(.8,-.6,.6,.8)*uv;
-    uv.x/=profile.z;
-    float shape=4.*t*(1.-t);
-    // Inside the scan, noise can sculpt edges and light but cannot
-    // generate a new cloud or erase an observed bank.
-    float cover=mix(form.y,.69+.16*obs.y,obs.x);
-    float family=profile.x;
-    if(family==4.){
-      // Smooth mountain-wave lenses with stacked condensation bands.
+    // Use a common noise domain throughout a deck. Varying the domain
+    // scale per cell causes texture coordinates to jump along boundaries.
+    vec2 uv=mat2(.8,-.6,.6,.8)*(world-drift)/layer.z;
+    uv.x/=layer.w;
+    float top=mix(layer.x+layer.y,obs.w,obs.x*smoothstep(.0,.10,obs.y));
+    float uplift=grain(uv*2.3+.8)+.45*grain(uv*5.6+3.1)-.725;
+    float t=1.+(location.y-top)/layer.y-.26*uplift;
+    if(t<=0.||t>=1.)return 0.;
+    float vertical=mix(4.*t*(1.-t),smoothstep(0.,.13,t)*(1.-smoothstep(.58,1.,t)),shape.g);
+    float cover=mix(form.y,.59+.22*obs.y,obs.x);
+    vec3 p=vec3(uv,t*.67)+vec3(13.7,31.8,1.5);
+    float n=.68*vaporNoise(p)+.32*vaporNoise(p*2.37);
+    if(detail)n+=.16*(vaporNoise(p*5.5)-.5)+.085*(vaporNoise(p*13.)-.5);
+    n=mix(n,grain(uv+3.8),shape.g*.36);
+    n=mix(n,.5,.35*shape.r);
+    if(shape.a>.001){
+      vec2 wisps=vec2(uv.x*.36,(uv.y+sin(uv.x*1.6)*.24+t*.7)*2.4);
+      n=mix(n,grain(wisps),.76*shape.a);
+    }
+    cover+=anvil*smoothstep(.68,.95,t)*.24;
+    float threshold=.5+(.5-min(.85,cover))*.9+(1.-vertical)*.36;
+    float density=smoothstep(threshold-.11,threshold+.14,n);
+    if(shape.b>.001){
       vec2 cell=fract(uv*.51+.5)-.5;
       float lens=1.-dot(cell,cell)*7.8;
       float bands=abs(fract(t*3.+lens*.34)-.5);
-      float lensDensity=smoothstep(.1,.24,lens-abs(t-.5)*1.7)*smoothstep(.11,.25,bands);
-      return footprint*max(obs.x*.25*shape,lensDensity);
+      density=mix(density,smoothstep(.1,.24,lens-abs(t-.5)*1.7)*smoothstep(.11,.25,bands),shape.b);
     }
-    if(family==5.){
-      uv.y+=sin(uv.x*4.)*.24+t*.7;
-      uv.y*=2.4;
-    }
-    if(family==3.) {
-      uv.x-=t*t*.48;
-      cover+=smoothstep(.68,.95,t)*.24;
-    }
-    vec3 p=vec3(uv,t*.67)+vec3(13.7,31.8,1.5);
-    float mass=vaporNoise(p);
-    float n=.68*mass+.32*vaporNoise(p*2.37);
-    if(detail)n+=.16*(vaporNoise(p*5.5)-.5)+.085*(vaporNoise(p*13.)-.5);
-    if(family==2.||family==3.){
-      // Flat condensation base, vertically developed lobes.
-      n=mix(n,grain(uv+3.8),.36);
-      shape=smoothstep(0.,.11,t)*(1.-smoothstep(.64,1.,t));
-    }
-    if(family==1.)n=.5+(n-.5)*.56;
-    // Overcast still has a turbulent underside, with ragged scud
-    // below a continuous layer. Preserve variation at full coverage.
-    float threshold=.5+(.5-min(.85,cover))*.9+(1.-shape)*.36;
-    float density=smoothstep(threshold-.11,threshold+.14,n);
     float thermal=obs.z>0.?clamp(1.2-obs.z,.38,1.):1.;
-    return footprint*shape*max(density,obs.x*.48)*mix(1.,thermal,obs.x);
+    return footprint*vertical*max(density,obs.x*.29)*mix(1.,thermal,obs.x);
   }
 
   vec3 deck(vec3 ray,vec3 background,float glow) {
@@ -152,18 +132,18 @@ export const cloudGLSL = `
       float distanceKm=2.*rise/(ray.y+vertical);
       float stride=span.y/(vertical*steps);
       vec3 location=vec3(ray.x*distanceKm,altitude,ray.z*distanceKm);
-      vec4 profile,shadowProfile;
-      float density=cloudDensity(location,true,profile);
+      float extinction,shadowProfile;
+      float density=cloudDensity(location,true,extinction);
       if(density<.004)continue;
-      float sunDepth=cloudDensity(location+sunDirection*profile.y*.18,false,shadowProfile);
-      sunDepth+=.55*cloudDensity(location+sunDirection*profile.y*.47,false,shadowProfile);
-      float sunlit=exp(-sunDepth*profile.w*.56);
+      float sunDepth=cloudDensity(location+sunDirection*layer.z*.18,false,shadowProfile);
+      sunDepth+=.55*cloudDensity(location+sunDirection*layer.z*.47,false,shadowProfile);
+      float sunlit=exp(-sunDepth*extinction*.46);
       // Wind-sheared condensation along the underside. Keep the
       // kilometre-scale satellite footprint intact while resolving much
       // smaller scallops close to the observer. Filter near the horizon.
       vec2 airCell=location.xz+observer.xz-drift;
       vec2 flow=mat2(.89,.456,-.456,.89)*airCell;
-      flow.x/=sqrt(profile.z);
+      flow.x/=sqrt(layer.w);
       float broad=vaporNoise(vec3(flow*1.4,altitude));
       float folds=grain(flow*4.1+vec2(broad,-broad)*.64);
       vec2 curl=flow*12.+vec2(broad+folds,folds-broad)*1.12;
@@ -176,17 +156,21 @@ export const cloudGLSL = `
       }
       float turbulence=.37*broad+.29*folds+.34*ridges;
       float thickness=smoothstep(.14,.86,turbulence);
-      float lightThrough=1./(1.+.045*profile.w);
+      float lightThrough=1./(1.+.045*extinction);
       vec3 scattering=skyLight*(.16+.26*t)*lightThrough+direct*sunlit*(.48+.74*glow)*(.6+.4*air.x);
       float contrast=mapSize>0.?1.:smoothstep(.6,.96,form.y);
       scattering*=mix(1.,1.47-.97*thickness,contrast);
       density*=mix(.7,1.3,thickness);
-      float opacity=1.-exp(-density*stride*profile.w/layer.y);
+      // Aerial perspective along the ray, rather than a horizontal cut
+      // at a particular elevation. Distant banks merge into humid haze.
+      float clearPath=exp(-distanceKm*(.014+air.y*16.));
+      scattering=mix(background,scattering,clearPath);
+      float opacity=1.-exp(-density*stride*extinction/layer.y);
       radiance+=transmission*opacity*scattering;
       transmission*=1.-opacity;
       if(transmission<.02)break;
     }
-    return mix(background,radiance+transmission*background,smoothstep(.015,.14,ray.y));
+    return mix(background,radiance+transmission*background,smoothstep(.015,.09,ray.y));
   }
   vec3 volume(vec3 ray,vec3 background,float glow){
     vec3 color=background;

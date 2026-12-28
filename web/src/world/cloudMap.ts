@@ -94,14 +94,13 @@ function classify(w:number,cover:Uint8Array,motion:Uint8Array,types:Uint8Array,s
     }
     const relief=Math.sqrt(Math.max(0,sum2/count-(sum/count)**2));
     const bt=motion[k+2],tau=types[k+1];
-    const local=Math.hypot(x-(w-1)/2,z-(w-1)/2)<15;
-    const code=cloudKind({
-      ...(local?signals:{}),top:cover[k+3]*.08,phase:types[k+2],
+    const column={
+      top:cover[k+3]*.08,phase:types[k+2],
       depth:opticalDepth(tau),coverage:count/total,relief,
       kelvin:bt?140+bt/1.3:0
-    });
-    types[k]=code+1;
-    types[k+3]=255;
+    };
+    types[k]=cloudKind({...column,...signals})+1;
+    types[k+3]=cloudKind(column)+1;
   }
 }
 
@@ -115,6 +114,7 @@ export function cloudMap(s:Satellite,temperature:number,fallback:number[],defaul
   const types=new Uint8Array(n*4),strength=new Float32Array(n);
   const cover=new Uint8Array(n*4),motion=new Uint8Array(n*4);
   const accum=new Float32Array(n*6);
+  const bandTops=new Float32Array(n*3);
   const totals=[0,0,0],heights=[0,0,0],low=[20,20,20],high=[0,0,0];
   for(let i=0;i<n;i++){
     if(s.mask[i]==='2')continue;
@@ -148,6 +148,7 @@ export function cloudMap(s:Satellite,temperature:number,fallback:number[],defaul
         types[target*4+1]=depths.charCodeAt(i)||0;
       }
       accum[j+band]+=a;
+      bandTops[3*target+band]+=a*top;
       accum[j+3]+=a*top;
       accum[j+4]+=a*(bt||0);
       accum[j+5]+=a;
@@ -157,7 +158,10 @@ export function cloudMap(s:Satellite,temperature:number,fallback:number[],defaul
   for(let i=0;i<n;i++){
     const j=i*6,area=accum[j+5];
     if(area>0){
-      for(let k=0;k<3;k++)cover[i*4+k]=Math.round(255*accum[j+k]/Math.max(area,1));
+      for(let k=0;k<3;k++){
+        cover[i*4+k]=Math.round(255*accum[j+k]/Math.max(area,1));
+        if(accum[j+k]>0)bandTops[i*3+k]/=accum[j+k];
+      }
       cover[i*4+3]=Math.round(accum[j+3]/area/.08);
       motion[i*4+2]=Math.round(accum[j+4]/area);
       motion[i*4+3]=255;
@@ -167,5 +171,73 @@ export function cloudMap(s:Satellite,temperature:number,fallback:number[],defaul
     }
   }
   classify(w,cover,motion,types,signals);
-  return {cover,motion,types,low,high,local:local/count,tops:heights.map((sum,i)=>totals[i]?sum/totals[i]:0)};
+  return {cover,motion,types,bandTops,low,high,local:local/count,tops:heights.map((sum,i)=>totals[i]?sum/totals[i]:0)};
+}
+
+
+// Keep the observation grid and its categorical IDs intact. Derive continuous
+// optical properties first, then filter them independently for each altitude.
+// RGBA rows are stacked low / middle / high. Filtering runs once per scan.
+export function cloudFields(field:ReturnType<typeof cloudMap>,spacing:number,
+  profiles:ReadonlyArray<readonly [string,number,number,number,number,number,number,number]>,
+  ceiling:{cover:number,top:number,profile:number}){
+  const {cover,types,bandTops}=field;
+  const n=cover.length/4,w=Math.sqrt(n);
+  const density=new Uint8Array(n*12),shape=new Uint8Array(n*12);
+  const stride=8;
+  let src=new Float32Array(n*stride),dst=new Float32Array(n*stride);
+  function deposit(i:number,id:number,amount:number,top:number,depth:number|null){
+    if(!amount||id<0)return;
+    const [,family,,,,,,extinction]=profiles[id];
+    const optical=depth===null?extinction:.28*extinction+.72*Math.min(11,Math.max(.35,2.4*Math.log1p(depth)));
+    src[i]+=amount;
+    src[i+1]+=amount*top;
+    src[i+2]+=amount*optical;
+    src[i+3]+=amount*Number(family===3);
+    // Four weights for sheets, towers, lenses and ice filaments.
+    if(family===1)src[i+4]+=amount;
+    if(family===2||family===3)src[i+5]+=amount;
+    if(family===4)src[i+6]+=amount;
+    if(family===5)src[i+7]+=amount;
+  }
+  for(let band=0;band<3;band++){
+    src.fill(0);
+    for(let i=0;i<n;i++){
+      const k=i*4;
+      const x=i%w-(w-1)/2,z=Math.floor(i/w)-(w-1)/2;
+      // A station is local evidence. A binary radius would project a
+      // circular cliff of precipitation at a fixed angle above the horizon.
+      const influence=Math.exp(-(x*x+z*z)*spacing*spacing/1050);
+      const depth=opticalDepth(types[k+1]),amount=cover[k+band]/255;
+      const top=bandTops[3*i+band];
+      deposit(i*stride,types[k]-1,amount*influence,top,depth);
+      deposit(i*stride,types[k+3]-1,amount*(1-influence),top,depth);
+      if(!band&&ceiling.cover){
+        const under=ceiling.cover*influence*(cover[k+1]+cover[k+2])/255;
+        deposit(i*stride,ceiling.profile,under,ceiling.top,null);
+      }
+    }
+    // Normalise height and optics by cloudy support, so a neighbouring
+    // clear pixel cannot pull a high cloud all the way to the ground.
+    for(const step of [1,w]){
+      for(let i=0;i<n;i++){
+        const t=step===1?i%w:Math.floor(i/w);
+        for(let c=0;c<stride;c++){
+          const j=i*stride+c,d=step*stride;
+          dst[j]=.52*src[j]+.24*(src[t>0?j-d:j]+src[t<w-1?j+d:j]);
+        }
+      }
+      [src,dst]=[dst,src];
+    }
+    for(let i=0;i<n;i++){
+      const j=i*stride,k=(band*n+i)*4,a=src[j];
+      if(a<.001)continue;
+      density[k]=Math.round(255*clamp(a));
+      density[k+1]=Math.round(src[j+1]/a/.08);
+      density[k+2]=Math.round(20*src[j+2]/a);
+      density[k+3]=Math.round(255*src[j+3]/a);
+      for(let c=0;c<4;c++)shape[k+c]=Math.round(255*src[j+4+c]/a);
+    }
+  }
+  return {density,shape};
 }
