@@ -42,6 +42,8 @@ export function addMeadow(scene:T.Scene, size:number, mask:Uint8Array,
         if(!mesh.parent)scene.add(mesh);
         tiles.set(key,mesh);
       }
+      mesh.castShadow=level<2;
+      mesh.receiveShadow=true;
       mesh.geometry=shapes[level];
       mesh.visible=true;
       const rng=new SeededRandom(key+12429);

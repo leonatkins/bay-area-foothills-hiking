@@ -131,6 +131,7 @@ export function terrainTiles(scene:T.Scene,ground:T.PlaneGeometry,field:T.Materi
     tile.setIndex(indices);
     tile.boundingSphere=box.getBoundingSphere(new T.Sphere());
     const mesh=new T.Mesh(tile,field);
+    mesh.castShadow=mesh.receiveShadow=true;
     scene.add(mesh);
     tiles.push({mesh,box});
   }

@@ -1,3 +1,5 @@
+import { vision, featherShadow } from './world/vision';
+import { plantMaterial } from './world/plantGeometry';
 import { clouds } from './world/clouds';
 import { goldenHour } from './world/goldenHour';
 import { soilMaterials, terrainTiles } from './world/soil';
@@ -82,9 +84,11 @@ async function hike() {
   scene.add(path);
 
   // The direction stays fixed when the camera moves.
-  const { sky, direction: sunDirection, sun: light, fill, fog } = lighting;
+  const { sky, sun: light, fill, fog } = lighting;
   scene.add(light, light.target, fill, sky);
   scene.fog = fog;
+  const view=vision(renderer,camera,lighting);
+  for(const mat of [plantMaterial,soil.path,soil.field])featherShadow(mat);
 
   // Refill nearby instance buffers only after moving several metres.
   const {mask,trees,shrubs} = hillsideBrush(scene, bundle, road.attributes.position, height);
@@ -96,6 +100,9 @@ async function hike() {
     const landmark=template.clone();
     landmark.position.set(inst.east,height(inst.east,-inst.north),-inst.north);
     landmark.rotation.y=-inst.yawRad;
+    landmark.traverse(obj=>{
+      if(obj instanceof T.Mesh)obj.castShadow=obj.receiveShadow=true;
+    });
     scene.add(landmark);
   }));
   let meters=length-46,yaw=-.21,pitch=0,last=0;
@@ -110,8 +117,7 @@ async function hike() {
     if(anchor.distanceTo(p)>5){
       anchor.copy(p);
       for(const update of batches)update(p);
-      light.position.copy(p).addScaledVector(sunDirection, 74);
-      light.target.position.copy(p);
+      view.anchor(p);
     }
     camera.position.copy(p);
     camera.rotation.set(pitch+Math.atan((height(ahead.x,ahead.z)-p.y+1.69)/8)-.09,yaw+Math.atan2(p.x-ahead.x,p.z-ahead.z),0,'YXZ');
@@ -121,10 +127,11 @@ async function hike() {
       camera.fov=shot.fovDeg;
       camera.updateProjectionMatrix();
       for(const update of batches)update(camera.position);
+      view.anchor(camera.position);
       anchor.set(Infinity,0,0);
     }
     sky.position.copy(camera.position);
-    renderer.render(scene,camera);
+    view.render(scene);
   }
   function resize(){
     camera.aspect=innerWidth/innerHeight;

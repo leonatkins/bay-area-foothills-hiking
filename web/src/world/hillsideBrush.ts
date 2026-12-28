@@ -45,6 +45,8 @@ function grove(scene:T.Scene, sites:PlantSite[], oak:boolean) {
         }
         const capacity=2**Math.ceil(Math.log2(Math.max(16,count)));
         group.mesh=new T.InstancedMesh(group.geometry,plantMaterial,capacity);
+        group.mesh.castShadow=!shapes[2].includes(group.geometry);
+        group.mesh.receiveShadow=true;
         scene.add(group.mesh);
       }
       const mesh=group.mesh;
