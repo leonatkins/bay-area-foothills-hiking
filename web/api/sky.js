@@ -33,7 +33,7 @@ async function profile(){
     return {wind:a.map((v,k)=>v*(1-f)+b[k]*f),cover:blend('cloud_cover_'+['low','mid','high'][j])/100,
       height:blend(key('geopotential_height')),humidity:blend(key('relative_humidity'))};
   });
-  return {levels,total:blend('cloud_cover')/100,cape:blend('cape'),code:value('weather_code'),rain:blend('precipitation'),
+  return {levels,temperature:blend('temperature_2m'),total:blend('cloud_cover')/100,cape:blend('cape'),code:value('weather_code'),rain:blend('precipitation'),
     lcl:Math.max(90,125*(blend('temperature_2m')-blend('dew_point_2m'))),time:hours.time[i]};
 }
 
@@ -62,16 +62,23 @@ function projection(file){
     return v=>Math.round((v-first)/((q-p)*scale));
   }
   const x=axis('x'),y=axis('y');
+  // Local east/south tangent coordinates on WGS84. Account for the
+  // convergence of meridians across the full Bay Area footprint.
+  const phi0=lat*rad;
+  const n0=a/Math.sqrt(1-(1-b*b/(a*a))*Math.sin(phi0)**2);
+  const m0=n0**3*b*b/a**4;
   return (east,south)=>{
-    const phi=(lat-south/111.0)*rad,lambda=(lon+east/88.52-reference)*rad;
+    const phi=phi0-south*1000/m0-.5*Math.tan(phi0)*(east*1000/n0)**2;
+    const lambda=(lon-reference)*rad+east*1000/(n0*Math.cos(phi));
     const n=a/Math.sqrt(1-(1-b*b/(a*a))*Math.sin(phi)**2);
     const sx=H-n*Math.cos(phi)*Math.cos(lambda);
     const sy=n*Math.cos(phi)*Math.sin(lambda),sz=n*b*b/(a*a)*Math.sin(phi);
     return [x(Math.asin(sy/Math.hypot(sx,sy,sz))),y(Math.atan2(sz,sx))];
   };
 }
-const width=49, spacing=2;
-async function scan({key,time},infrared=false){
+const width=129, spacing=2, centerCell=(width-1)/2;
+async function scan({key,time},kind){
+  const infrared=kind==="ir";
   const h5=await import('h5wasm/node');
   await h5.ready;
   const path='/tmp/'+randomUUID()+'.nc';
@@ -81,18 +88,27 @@ async function scan({key,time},infrared=false){
   try{
     file=new h5.File(path,'r');
     const project=projection(file);
-    const ds=file.get(infrared?'CMI':'BCM');
-    if(!ds)throw Error('Missing binary cloud mask');
-    const center=project(0,0);
-    const left=center[0]-46,top=center[1]-46;
-    if(!(left>=0&&top>=0&&left+92<=ds.shape[1]&&top+92<=ds.shape[0]))throw Error('Projection bounds');
-    const region=ds.slice([[top,top+92],[left,left+92]]);
+    const ds=file.get(kind==='height'?'HT':infrared?'CMI':'BCM');
+    if(!ds)throw Error('Missing field '+kind);
+    const points=Array.from({length:width**2},(_,i)=>project(
+      (i%width-centerCell)*spacing,(Math.floor(i/width)-centerCell)*spacing));
+    const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
+    const left=Math.min(...xs),top=Math.min(...ys);
+    const right=Math.max(...xs)+1,bottom=Math.max(...ys)+1;
+    if(!(left>=0&&top>=0&&right<=ds.shape[1]&&bottom<=ds.shape[0]))throw Error('Projection bounds');
+    const region=ds.slice([[top,bottom],[left,right]]);
     let valid=0;
-    const scale=infrared?Number(ds.attrs.scale_factor.value):1;
-    const offset=infrared?Number(ds.attrs.add_offset.value):0;
-    const mask=Array.from({length:width**2},(_,i)=>{
-      const [x,y]=project((i%width-24)*spacing,(Math.floor(i/width)-24)*spacing);
-      const v=region[(y-top)*92+x-left];
+    const scale=Number(ds.attrs.scale_factor?.value??1);
+    const offset=Number(ds.attrs.add_offset?.value??0);
+    const missing=Number(ds.attrs._FillValue?.value);
+    const mask=points.map(([x,y])=>{
+      const v=region[(y-top)*(right-left)+x-left];
+      if(kind==='height'){
+        const metres=v*scale+offset;
+        if(v===missing||!(metres>0&&metres<=20000))return 0;
+        // One byte per retrieval, 80 m per count. Zero denotes no retrieval.
+        return Math.max(1,Math.round(metres/80));
+      }
       if(infrared){
         const kelvin=v*scale+offset;
         if(kelvin>140&&kelvin<330){valid++;return Math.round(kelvin*10)/10;}
@@ -101,56 +117,73 @@ async function scan({key,time},infrared=false){
       if(v===0||v===1){valid++;return v;}
       return 2;
     });
-    if(valid<mask.length*.8)throw Error('Incomplete mask');
-    return {time,mask};
+    if(kind!=='height'&&valid<mask.length*.8)throw Error('Incomplete mask');
+    const mid=Date.parse(file.attrs.time_coverage_start?.value)/2000+Date.parse(file.attrs.time_coverage_end?.value)/2000;
+    return {time:Number.isFinite(mid)?Math.round(mid):time,mask};
   }finally{ file?.close();unlinkSync(path); }
 }
 
 // Find the translation of cloud boundaries over the central ~60 km.
 // Reject uninformative clear/overcast scenes and low-correlation matches.
-function motion(before,now,infrared=false){
+function motion(before,now,infrared=false,cx=centerCell,cy=centerCell){
   const dt=now.time-before.time;
   let best=null,score=.5;
-  for(let y=-8;y<=8;y++)for(let x=-8;x<=8;x++){
+  for(let y=-15;y<=15;y++)for(let x=-15;x<=15;x++){
     if(Math.hypot(x,y)*spacing*1000/dt>65)continue;
     let n=0,a=0,b=0,ab=0,aa=0,bb=0;
-    for(let r=9;r<width-9;r++)for(let c=9;c<width-9;c++){
+    for(let r=cy-12;r<=cy+12;r++)for(let c=cx-12;c<=cx+12;c++){
       const i=r*width+c;
       const u=now.mask[i],v=before.mask[i-y*width-x];
       if(infrared?u==null||v==null:u>1||v>1)continue;
       n++;a+=u;b+=v;ab+=u*v;aa+=u*u;bb+=v*v;
     }
-    if(n<600||(!infrared&&Math.min(a,b,n-a,n-b)<35))continue;
+    if(n<500||(!infrared&&Math.min(a,b,n-a,n-b)<35))continue;
     if(infrared&&Math.min(n*aa-a*a,n*bb-b*b)<n*n*.49)continue;
     const corr=(n*ab-a*b)/Math.sqrt((n*aa-a*a)*(n*bb-b*b));
-    const rank=corr-.001*(x*x+y*y);
+    const rank=corr-.00045*(x*x+y*y);
     if(rank>score){score=rank;best={source:infrared?'IR':'mask',wind:[x,y].map(v=>v*spacing*1000/dt),corr,dt};}
   }
   return best;
 }
 async function satellite(){
   const now=Date.now();
-  async function list(ms,infrared){
+  async function list(ms,kind){
     const d=new Date(ms),year=d.getUTCFullYear(),day=Math.floor((ms-Date.UTC(year,0,1))/86400000)+1;
-    const prefix=(infrared?'ABI-L2-CMIPC/':'ABI-L2-ACMC/')+year+'/'+String(day).padStart(3,'0')+'/'+String(d.getUTCHours()).padStart(2,'0')+'/'+(infrared?'OR_ABI-L2-CMIPC-M6C13':'');
+    const product={mask:'ACMC',height:'ACHAC',ir:'CMIPC'}[kind];
+    const prefix='ABI-L2-'+product+'/'+year+'/'+String(day).padStart(3,'0')+'/'+String(d.getUTCHours()).padStart(2,'0')+'/'+(kind==='ir'?'OR_ABI-L2-CMIPC-M6C13':'');
     const xml=await (await request(s3+'?list-type=2&prefix='+prefix)).text();
     return [...xml.matchAll(/<Key>([^<]+_s(\d{4})(\d{3})(\d\d)(\d\d)(\d\d)\d+[^<]*\.nc)<\/Key>/g)]
       .map(([,key,y,d,h,m,s])=>({key,time:Date.UTC(+y,0,+d,+h,+m,+s)/1000}));
   }
-  async function pair(ir){
-    const scans=(await Promise.all([list(now,ir),list(now-3600000,ir)])).flat().sort((a,b)=>b.time-a.time);
-    const last=scans[0];
-    if(!last||Math.abs(now/1000-last.time)>1800)throw Error('No recent scans');
-    const prior=scans.find(s=>last.time-s.time>=540&&last.time-s.time<=930);
-    const [current,previous]=await Promise.all([scan(last,ir),prior?scan(prior,ir).catch(()=>null):null]);
-    return {current,motion:previous?motion(previous,current,ir):null};
+  async function available(kind){
+    const scans=(await Promise.all([list(now,kind),list(now-3600000,kind)])).flat();
+    return scans.filter(s=>Math.abs(now/1000-s.time)<2400).sort((a,b)=>b.time-a.time);
   }
-  const [binary,ir]=await Promise.all([pair(false),pair(true).catch(()=>null)]);
-  const {current}=binary;
-  // Preserve only a compact field of cloud top brightness temperatures.
-  const thermal=ir&&Math.abs(ir.current.time-current.time)<360?ir.current.mask.map(t=>t==null?0:Math.round((t-140)*1.3)):null;
-  return {time:current.time,width,spacing,mask:current.mask.join(''),motion:binary.motion||ir?.motion||null,
-    thermal:thermal?Buffer.from(thermal).toString('base64'):null};
+  const [masks,temps,heights]=await Promise.all([available('mask'),available('ir').catch(()=>[]),available('height').catch(()=>[])]);
+  const last=masks[0];
+  if(!last||now/1000-last.time>1200)throw Error('No recent scans');
+  const prior=masks.find(s=>last.time-s.time>=540&&last.time-s.time<=930);
+  // Only co-register products from the same acquisition.
+  const paired=(list,frame)=>frame&&list.find(s=>Math.abs(s.time-frame.time)<90);
+  const optional=(frame,kind)=>frame?scan(frame,kind).catch(()=>null):null;
+  const [current,previous,ir,olderIR,top]=await Promise.all([
+    scan(last,'mask'),optional(prior,'mask'),optional(paired(temps,last),'ir'),
+    optional(paired(temps,prior),'ir'),optional(paired(heights,last),'height')
+  ]);
+  const thermal=ir?.mask.map(t=>t==null?0:Math.round((t-140)*1.3));
+  // Estimate displacement independently in overlapping windows. Blank
+  // regions with no contrast retain the corresponding model wind.
+  const flow=[];
+  for(let y=-3;y<=3;y++)for(let x=-3;x<=3;x++){
+    const col=centerCell+x*12,row=centerCell+y*12;
+    const edge=previous&&motion(previous,current,false,col,row);
+    const temp=olderIR&&ir&&motion(olderIR,ir,true,col,row);
+    flow.push(edge&&(!temp||edge.corr>=temp.corr-.05)?edge:temp);
+  }
+  const encode=values=>values?Buffer.from(values).toString('base64'):null;
+  return {time:current.time,width,spacing,origin:[lat,lon],motion:flow[24],flow,flowSpacing:12*spacing,
+    topTime:top?.time,topCount:top?.mask.filter(Boolean).length,
+    height:encode(top?.mask),thermal:encode(thermal),mask:current.mask.join('')};
 }
 
 export default async function handler(req,res){
@@ -159,6 +192,6 @@ export default async function handler(req,res){
     try{data[name]=await read();}
     catch(e){data.errors[name]=e.message.slice(0,96);}
   }));
-  res.setHeader('Cache-Control','public, max-age=60, s-maxage=240, stale-while-revalidate=60');
+  res.setHeader('Cache-Control','public, max-age=30, s-maxage=120, stale-while-revalidate=30');
   res.status(200).json(data);
 }
