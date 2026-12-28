@@ -1,0 +1,219 @@
+import * as T from 'three';
+import { SeededRandom } from '../utils/prng';
+import { leaf, type goldenHour } from './goldenHour';
+import { featherShadow } from './vision';
+
+// The path sits slightly above the terrain. Index the road strips by metre
+// block and test their actual triangles so litter rests on either surface.
+function surface(road:T.PlaneGeometry,height:(x:number,z:number)=>number){
+  const a=road.attributes.position;
+  const cells=new Map<number,number[]>();
+  const key=(x:number,z:number)=>Math.floor(x/4)*4096+Math.floor(z/4);
+  for(let i=5;i<a.count-11;i+=11){
+    const k=key(a.getX(i),a.getZ(i));
+    for(let u=-1;u<=1;u++)for(let v=-1;v<=1;v++){
+      const id=k+4096*u+v;
+      if(!cells.has(id))cells.set(id,[]);
+      cells.get(id)!.push(i);
+    }
+  }
+  function sample(x:number,z:number,i:number,j:number,k:number){
+    const dx=x-a.getX(i),dz=z-a.getZ(i);
+    const ux=a.getX(j)-a.getX(i),uz=a.getZ(j)-a.getZ(i);
+    const vx=a.getX(k)-a.getX(i),vz=a.getZ(k)-a.getZ(i);
+    const det=ux*vz-uz*vx;
+    if(Math.abs(det)<1e-7)return -Infinity;
+    const u=(dx*vz-dz*vx)/det,v=(dz*ux-dx*uz)/det;
+    return u>=0&&v>=0&&u+v<=1?a.getY(i)*(1-u-v)+a.getY(j)*u+a.getY(k)*v:-Infinity;
+  }
+  return (x:number,z:number)=>{
+    let y=height(x,z);
+    const rows=cells.get(key(x,z));
+    if(rows)for(const i of rows){
+      if((x-a.getX(i))**2+(z-a.getZ(i))**2>9)continue;
+      for(let j=i-5;j<i+5;j++)
+        y=Math.max(y,sample(x,z,j,j+11,j+1),sample(x,z,j+11,j+12,j+1));
+    }
+    return y;
+  };
+}
+
+function fallenLeaf(){
+  const geo=new T.BufferGeometry();
+  const points:number[]=[],indices:number[]=[],colors:number[]=[];
+  for(let i=0;i<=10;i++){
+    const t=i/10;
+    const w=.034*Math.sin(t*Math.PI)**.68*(i%2?.77:1);
+    const curl=.012*(t-.5)**2;
+    for(const side of [-1,0,1]){
+      points.push(w*side,curl+Math.abs(side)*.009,(t-.5)*.146);
+      colors.push(...Array(3).fill(side===0?1.12:.76+.11*side));
+    }
+    if(i)for(const j of [i*3-3,i*3-2])indices.push(j,j+3,j+1,j+1,j+3,j+4);
+  }
+  geo.setAttribute('position',new T.Float32BufferAttribute(points,3));
+  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+export function wind(scene:T.Scene,rig:ReturnType<typeof goldenHour>,road:T.PlaneGeometry,
+  height:(x:number,z:number)=>number,point:(m:number)=>T.Vector3){
+  const ground=surface(road,height);
+  const rng=new SeededRandom(701);
+  const sway={value:0};
+  const grass=new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true});
+  grass.onBeforeCompile=shader=>{
+    shader.uniforms.windTime=sway;
+    shader.vertexShader='uniform float windTime;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+      vec4 blade=instanceMatrix*vec4(transformed,1.);
+      vec2 root=instanceMatrix[3].xz;
+      float wind=1.+.38*sin(windTime*1.7)+.22*sin(windTime*.68);
+      float ripple=sin(dot(root,vec2(.79,.33))-windTime*2.1);
+      float flex=max(0.,blade.y-instanceMatrix[3].y);
+      blade.xz+=vec2(.085,.038)*flex*flex*(wind+.65*ripple);
+      vec4 mvPosition=modelViewMatrix*blade;
+      gl_Position=projectionMatrix*mvPosition;
+    `);
+  };
+  featherShadow(grass);
+  const leafCount=112,grainCount=970;
+  const mat=new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true});
+  featherShadow(mat);
+  const leaves=new T.InstancedMesh(fallenLeaf(),mat,leafCount);
+  leaves.receiveShadow=true;
+  // Moving leaf contacts update between the less frequent sun map renders.
+  const contact=new T.InstancedMesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),new T.ShaderMaterial({
+    transparent:true,depthWrite:false,
+    vertexShader:`varying vec2 st; varying float strength;
+      void main(){
+        st=uv-.5; strength=instanceColor.r;
+        gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`varying vec2 st; varying float strength;
+      void main(){gl_FragColor=vec4(0.,0.,0.,strength*exp(-16.*dot(st,st)));}`
+  }),leafCount);
+  const dustGeo=new T.BufferGeometry();
+  const coords=new T.BufferAttribute(new Float32Array(grainCount*3),3);
+  const sizes=new T.BufferAttribute(new Float32Array(grainCount*2),2);
+  dustGeo.setAttribute('position',coords);
+  dustGeo.setAttribute('mote',sizes);
+  const uniforms={
+    direct:{value:new T.Color()},ambient:{value:new T.Color()},pixels:{value:1},
+    depthSun:{value:null as T.Texture|null},lightMatrix:{value:rig.sun.shadow.matrix}
+  };
+  const dust=new T.Points(dustGeo,new T.ShaderMaterial({
+    uniforms,transparent:true,depthWrite:false,
+    vertexShader:`
+      #include <packing>
+      attribute vec2 mote;
+      uniform float pixels;
+      uniform vec3 direct,ambient;
+      uniform mat4 lightMatrix;
+      uniform sampler2D depthSun;
+      varying vec4 tint;
+      void main(){
+        vec4 p=modelViewMatrix*vec4(position,1.);
+        vec3 q=(lightMatrix*vec4(position,1.)).xyz;
+        float lit=step(q.z-.0002,unpackRGBAToDepth(texture2D(depthSun,q.xy)));
+        gl_Position=projectionMatrix*p;
+        gl_PointSize=clamp(mote.x*pixels/max(.4,-p.z),1.,8.);
+        tint=vec4(ambient+lit*direct,mote.y*smoothstep(.32,1.,-p.z));
+      }`,
+    fragmentShader:`varying vec4 tint;
+      void main(){
+        vec2 d=gl_PointCoord-.5;
+        gl_FragColor=vec4(tint.rgb,tint.a*(1.-smoothstep(.01,.25,dot(d,d))));
+      }`
+  }));
+  dust.onBeforeRender=renderer=>{
+    uniforms.depthSun.value=rig.sun.shadow.map!.texture;
+    uniforms.pixels.value=renderer.domElement.height;
+  };
+  for(const obj of [leaves,contact,dust]){
+    obj.frustumCulled=false;
+    scene.add(obj);
+  }
+  const particles=Array.from({length:leafCount+grainCount},(_,i)=>{
+    const size=rng.range(.76,1.32);
+    if(i<leafCount)leaves.setColorAt(i,leaf(rng.range(.73,1)).multiplyScalar(rng.range(.74,1.54)));
+    return {p:new T.Vector3(),size,phase:rng.range(0,6.28),rest:false,age:0,normal:new T.Quaternion()};
+  });
+  const up=new T.Vector3(0,1,0),normal=new T.Vector3(),transform=new T.Object3D();
+  const shade=new T.Color();
+  let time=0,initial=true;
+  function update(dt:number,meters:number){
+    time+=dt;
+    sway.value=time;
+    const origin=point(meters);
+    const gust=1+.38*Math.sin(time*1.7)+.22*Math.sin(time*.68);
+    uniforms.direct.value.copy(rig.sun.color).multiplyScalar(rig.sun.intensity*.21);
+    uniforms.ambient.value.copy(rig.fill.groundColor).multiply(leaf(.96)).multiplyScalar(.69);
+    particles.forEach((item,i)=>{
+      const {p,size,phase}=item;
+      const large=i<leafCount;
+      let d2=(origin.x-p.x)**2+(origin.z-p.z)**2;
+      if(initial||d2>19**2){
+        const m=meters+(initial?rng.range(-3,14):rng.range(3,16));
+        p.copy(point(m));
+        const forward=point(m+.45).sub(p).normalize();
+        const side=rng.range(-1,1)*(large?3.2:4.5);
+        p.x+=side*forward.z;
+        p.z-=side*forward.x;
+        d2=(origin.x-p.x)**2+(origin.z-p.z)**2;
+        item.age=initial?2:0;
+        item.rest=false;
+        const raised=initial?rng.next()<(large?.42:.8):true;
+        p.y=ground(p.x,p.z)+(raised?rng.range(.12,large?3.6:2.3):0);
+      }
+      item.age+=dt;
+      const flutter=time*(large?4:2)+phase;
+      if(!item.rest){
+        p.x+=dt*(gust*.73+.31*Math.sin(flutter));
+        p.z+=dt*(gust*.33+.38*Math.cos(flutter));
+        p.y+=dt*((large?-.69:-.23)*size+(large?.5:.28)*Math.sin(flutter*1.41));
+      }
+      const floor=item.rest?p.y-.004:ground(p.x,p.z);
+      const gap=Math.max(0,p.y-floor);
+      if(!item.rest&&gap<=.005){
+        p.y=floor+.004;
+        item.rest=true;
+        if(large){
+          normal.set(ground(p.x-.05,p.z)-ground(p.x+.05,p.z),.1,
+            ground(p.x,p.z-.05)-ground(p.x,p.z+.05)).normalize();
+          item.normal.setFromUnitVectors(up,normal);
+        }
+      }
+      const fade=Math.min(1,item.age)* (1-T.MathUtils.smoothstep(d2,16**2,19**2));
+      if(!large){
+        coords.setXYZ(i-leafCount,p.x,p.y,p.z);
+        sizes.setXY(i-leafCount,size*(item.rest?.007:.013),fade*(item.rest?.44:.42));
+        return;
+      }
+      transform.position.copy(p);
+      transform.scale.setScalar(size*fade);
+      transform.quaternion.copy(item.normal);
+      transform.rotateY(phase);
+      if(!item.rest){
+        const tilt=Math.min(1,gap*4);
+        transform.rotateX(tilt*Math.sin(flutter)*1.05);
+        transform.rotateZ(tilt*Math.cos(flutter*.72));
+      }
+      transform.updateMatrix();
+      leaves.setMatrixAt(i,transform.matrix);
+      const radius=size*(1+gap*6);
+      transform.position.y=floor+.002;
+      transform.scale.set(.18*radius,1,.27*radius);
+      transform.quaternion.copy(item.normal);
+      transform.rotateY(phase);
+      transform.updateMatrix();
+      contact.setMatrixAt(i,transform.matrix);
+      contact.setColorAt(i,shade.setScalar(.55*fade*Math.exp(-gap*14)));
+    });
+    initial=false;
+    contact.instanceMatrix.needsUpdate=leaves.instanceMatrix.needsUpdate=true;
+    contact.instanceColor!.needsUpdate=coords.needsUpdate=sizes.needsUpdate=true;
+  }
+  return {grass,update};
+}

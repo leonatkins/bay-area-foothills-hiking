@@ -1,3 +1,4 @@
+import { wind } from './world/wind';
 import { vision, featherShadow } from './world/vision';
 import { plantMaterial } from './world/plantGeometry';
 import { clouds } from './world/clouds';
@@ -92,7 +93,8 @@ async function hike() {
 
   // Refill nearby instance buffers only after moving several metres.
   const {mask,trees,shrubs} = hillsideBrush(scene, bundle, road.attributes.position, height);
-  const batches=[terrainVisibility,trees, shrubs, addMeadow(scene,size,mask,height,edgePoints)];
+  const breeze=wind(scene,lighting,road,height,point);
+  const batches=[terrainVisibility,trees, shrubs, addMeadow(scene,size,mask,height,edgePoints,breeze.grass)];
   const landmarks=bundle.instances.filter(o=>bundle.manifest.assetTypes[o.typeId].startsWith('landmark_'));
   await Promise.all(landmarks.map(async inst=>{
     const name=bundle.manifest.assetTypes[inst.typeId];
@@ -131,6 +133,7 @@ async function hike() {
       anchor.set(Infinity,0,0);
     }
     sky.position.copy(camera.position);
+    breeze.update(menu.hidden?0:dt,meters);
     view.render(scene);
   }
   function resize(){

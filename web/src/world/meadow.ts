@@ -1,10 +1,10 @@
 import * as T from 'three';
 import { SeededRandom } from '../utils/prng';
 import { leaf } from './goldenHour';
-import { grassGeometry, plantMaterial } from './plantGeometry';
+import { grassGeometry } from './plantGeometry';
 
 export function addMeadow(scene:T.Scene, size:number, mask:Uint8Array,
-  height:(x:number,z:number)=>number, edgePoints:T.Vector3[]) {
+  height:(x:number,z:number)=>number, edgePoints:T.Vector3[],grass:T.Material) {
   const shapes=[0,1,2].map(grassGeometry);
   const edge=12;
   const keyOf=(x:number,z:number)=>x*1024+z;
@@ -38,7 +38,7 @@ export function addMeadow(scene:T.Scene, size:number, mask:Uint8Array,
       let mesh=tiles.get(key);
       if(mesh?.geometry===shapes[level])continue;
       if(!mesh){
-        mesh=pools[level].pop() ?? new T.InstancedMesh(shapes[level],plantMaterial,n*n+maxVerge);
+        mesh=pools[level].pop() ?? new T.InstancedMesh(shapes[level],grass,n*n+maxVerge);
         if(!mesh.parent)scene.add(mesh);
         tiles.set(key,mesh);
       }
