@@ -170,3 +170,4 @@ Before marking any rendering, asset, mechanical, or audio PR/milestone complete:
 | `RB-005` | Locomotion & Gear | Arcade movement (`7.4`/`13.0 m/s`, jumping) and zero Compass magnetic declination (`0°` vs `~13.0°E`) | Mechanical Gate | 2026-12-27 | **Open** |
 | `RB-006` | Wildlife & Audio | Primitive cone/box wildlife meshes, missing Dish grazing cattle, and procedural-only soundscape without CC0 recordings or live GPS Aircraft Doppler | Authenticity & Audio Gate | 2026-12-27 | **Open** |
 | `RB-007` | Other 11 Trails | Remaining 11 Trails still use procedural terrain/flora/landmarks (gated behind Stanford Dish vertical slice pass) | Milestone 6 Rollout Gate | 2026-12-27 | **Gated** |
+| `RB-008` | Mobile preview | Guided Stanford Dish walk uses fixed daylight, reduced vegetation and generated wind and birdsong. Matched reference photos, owner review, physical phone profiling and recorded ambience remain outstanding. | Preview only | 2026-12-28 | **Open** |

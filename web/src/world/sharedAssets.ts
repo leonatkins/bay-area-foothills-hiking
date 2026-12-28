@@ -9,6 +9,12 @@ export const SHARED_ASSET_BASE: string =
   (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_ASSET_BASE_URL ||
   '/shared';
 
+// The standalone build embeds just the assets required for the guided walk.
+function sharedURL(relPath: string): string {
+  const files = (window as Window & { hikeAssets?: Record<string,string> }).hikeAssets;
+  return files?.[relPath] ?? `${SHARED_ASSET_BASE}/${relPath}`;
+}
+
 export interface VerificationShotSpec {
   id: string;
   label: string;
@@ -90,7 +96,7 @@ export function getSharedTexture(
     existing.anisotropy = anisotropy;
     return existing;
   }
-  const tex = texLoader.load(`${SHARED_ASSET_BASE}/${relPath}`);
+  const tex = texLoader.load(sharedURL(relPath));
   tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   tex.wrapS = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   tex.wrapT = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
@@ -112,7 +118,7 @@ export function loadSharedModel(relPath: string): Promise<THREE.Group> {
   if (existing) return existing;
   const p = new Promise<THREE.Group>((resolve, reject) => {
     gltfLoader.load(
-      `${SHARED_ASSET_BASE}/${relPath}`,
+      sharedURL(relPath),
       (gltf) => resolve(gltf.scene),
       undefined,
       (err) => reject(err)
@@ -126,9 +132,9 @@ export function loadDishBundle(): Promise<SharedDishBundleData> {
   if (cachedDishBundle) return cachedDishBundle;
   cachedDishBundle = (async () => {
     const [manifestRes, heightRes, instRes] = await Promise.all([
-      fetch(`${SHARED_ASSET_BASE}/dish/dish_manifest.json`),
-      fetch(`${SHARED_ASSET_BASE}/dish/height_513.bin`),
-      fetch(`${SHARED_ASSET_BASE}/dish/dish_instances.bin`),
+      fetch(sharedURL('dish/dish_manifest.json')),
+      fetch(sharedURL('dish/height_513.bin')),
+      fetch(sharedURL('dish/dish_instances.bin')),
     ]);
     if (!manifestRes.ok || !heightRes.ok || !instRes.ok) {
       throw new Error('Failed to load Stanford Dish shared bundle');

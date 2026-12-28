@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bay Area Foothills</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=EB+Garamond:ital,wght@0,500;0,700;1,400&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <div id="viewport"></div>
+
+      <!-- Physical Binoculars optical eyepiece mask (only shown when looking through Binoculars) -->
+      <div id="binoculars-vignette" class="binoculars-vignette hidden" aria-hidden="true"></div>
+
+      <!-- Brief mechanical shutter blink when snapping a photograph -->
+      <div id="camera-shutter-flash" class="camera-shutter-flash hidden" aria-hidden="true"></div>
+
+      <!-- Personalized Start -> End Fast Travel transition veil -->
+      <div id="cutscene-veil" class="cutscene-veil hidden" aria-hidden="true">
+        <div class="cutscene-text-wrap">
+          <div id="cutscene-route" class="cutscene-route"></div>
+          <div id="cutscene-caption" class="cutscene-caption"></div>
+        </div>
+      </div>
+
+      <!-- Sole screen-space affordance: quiet bottom-right contextual Action Prompt -->
+      <div class="action-corner">
+        <div id="action-note" class="action-note hidden" role="status" aria-live="polite"></div>
+        <div id="action-prompt" class="action-prompt" aria-live="polite"></div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

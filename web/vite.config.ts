@@ -6,6 +6,7 @@ export default defineConfig({
     host: true,
   },
   build: {
+    rollupOptions: { input: ["index.html", "full.html"] },
     target: 'es2022',
   },
 });
