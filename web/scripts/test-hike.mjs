@@ -29,7 +29,33 @@ try {
   assert.equal(new Set(ids).size, ids.length);
   assert.deepEqual(terrain.landmarks.map(l => l.def.t), manifest.landmarks.map(l => l.t));
   assert.deepEqual(trail.landmarks.map(l => l.t), manifest.landmarks.map(l => l.t));
+  const { trailDistances, DISTANCE_RANGE_M } = await load('world/trailDistance');
+  const mask = trailDistances(terrain.samples, manifest.worldSizeM);
+  const { width, data } = mask.image;
+  const texel = n => Math.floor(width * (n / manifest.worldSizeM + 0.5));
+  for (const { x, z } of terrain.samples) {
+    const distance = data[texel(z) * width + texel(x)] * DISTANCE_RANGE_M / 255;
+    assert.ok(distance < 0.8, 'Paving disconnected from Trail');
+  }
+  assert.equal(data[0], 255, 'Outside terrain marked as paved');
+  mask.dispose();
+  console.log('PASS • Trail paving follows all route samples');
+
   const progress = new ProgressionManager();
+  const { WildlifeSystem } = await load('world/wildlife');
+  const wildlife = new WildlifeSystem(terrain);
+  wildlife.update(0.01, 1, 0, 0, 0);
+  const view = new PerspectiveCamera();
+  const target = wildlife.group.children[0].position;
+  view.position.copy(target);
+  view.position.z += 10;
+  view.lookAt(target);
+  const sighting = wildlife.findSpottedInView(view);
+  assert.equal(sighting?.species, 'red-tailed-hawk');
+  assert.equal(progress.recordWildlife(sighting.species, trail.shortName), true);
+  assert.equal(new ProgressionManager().getData().wildlife[sighting.species].sightings, 1);
+  wildlife.dispose();
+  console.log('PASS • Binoculars target and saved Wildlife sighting');
   progress.onTrailLoaded(trail, ids[0]);
   assert.equal(progress.recordLandmark(trail.id, terrain.landmarks[0]), 'visited');
   progress.onFastTravel(ids[1]);

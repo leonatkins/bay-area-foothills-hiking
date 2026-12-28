@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SurfaceKind, TrailDefinition } from '../types';
+import { DISTANCE_RANGE_M, trailDistances } from './trailDistance';
 import { TrailTerrain } from './terrain';
 import { SharedDishBundleData, getSharedTexture } from './sharedAssets';
 import { getLiveBayAreaSeason } from '../weather/season';
@@ -93,7 +94,7 @@ export class RealHeightmapTerrain extends TrailTerrain {
 
   public override getSurfaceAt(x: number, z: number): SurfaceKind {
     const q = this.queryTrail(x, z);
-    if (q.dist <= 3.0) return 'paved';
+    if (q.dist <= this.trail.biome.trailWidth / 2) return 'paved';
     if (q.dist <= 5.5) return 'dirt';
     return 'grass';
   }
@@ -148,7 +149,12 @@ export class RealHeightmapTerrain extends TrailTerrain {
       flatShading: false,
     });
 
+    // The geological masks are too coarse for the edges of a narrow paved Trail.
+    const distances = trailDistances(this.samples, size);
+    this.realMat.addEventListener('dispose', () => distances.dispose());
     this.realMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uRoute = { value: distances };
+      shader.uniforms.uPavedHalfWidth = { value: this.trail.biome.trailWidth / 2 };
       shader.uniforms.uSplat = { value: splatTex };
       shader.uniforms.uAsph = { value: asphAlb };
       shader.uniforms.uDirt = { value: dirtAlb };
@@ -176,6 +182,8 @@ export class RealHeightmapTerrain extends TrailTerrain {
       shader.fragmentShader =
         `
         uniform sampler2D uSplat;
+        uniform sampler2D uRoute;
+        uniform float uPavedHalfWidth;
         uniform sampler2D uAsph;
         uniform sampler2D uDirt;
         uniform sampler2D uMead;
@@ -206,6 +214,9 @@ export class RealHeightmapTerrain extends TrailTerrain {
         vec2 mUV = clamp((vWorldPos.xz + uHalfSize) / (uHalfSize * 2.0), 0.0, 1.0);
         // Flip V because WebP top row (y=0) is North (z = -uHalfSize)
         vec4 sp = texture2D(uSplat, vec2(mUV.x, 1.0 - mUV.y));
+        float distToPath = texture2D(uRoute, mUV).r * ${DISTANCE_RANGE_M.toFixed(1)};
+        float softEdge = clamp(0.12 + fwidth(distToPath) * 0.5, 0.12, 2.0);
+        float paving = 1.0 - smoothstep(-softEdge, softEdge, distToPath - uPavedHalfWidth);
         float wAsph = sp.r;
         float wDirt = sp.g;
         float wBed  = max(sp.b, clamp((0.86 - abs(vWorldNorm.y)) * 4.5, 0.0, 1.0));
@@ -237,6 +248,7 @@ export class RealHeightmapTerrain extends TrailTerrain {
         float macro = 0.89 + 0.11 * sin(vWorldPos.x * 0.019 + vWorldPos.z * 0.007) * cos(vWorldPos.z * 0.023);
         vec3 col = (cAsph * wAsph + cDirt * wDirt + cRock * wBed + cSilt * wSed + cMead * wMead) * mix(macro, 1.0, wAsph);
 
+        col = mix(col, cAsph, paving);
         float wet = clamp(uWetness + wSed * 0.22, 0.0, 1.0);
         col = mix(col, pow(max(col, vec3(0.001)), vec3(1.55)) * 0.72, wet * 0.82);
         diffuseColor.rgb = col;
@@ -247,7 +259,7 @@ export class RealHeightmapTerrain extends TrailTerrain {
         '#include <normal_fragment_maps>',
         `
         vec2 mUVn = clamp((vWorldPos.xz + uHalfSize) / (uHalfSize * 2.0), 0.0, 1.0);
-        float isA = texture2D(uSplat, vec2(mUVn.x, 1.0 - mUVn.y)).r;
+        float isA = max(paving, texture2D(uSplat, vec2(mUVn.x, 1.0 - mUVn.y)).r);
         vec3 nD = texture2D(uDirtNrm, vWorldPos.xz * 0.22).xyz * 2.0 - 1.0;
         vec3 nA = texture2D(uAsphNrm, vWorldPos.xz * 0.28).xyz * 2.0 - 1.0;
         vec3 nMix = mix(nD, nA, isA);

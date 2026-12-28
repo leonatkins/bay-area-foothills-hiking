@@ -351,6 +351,10 @@ export class AtmosphereSystem {
     this.fog.density = this.trail.biome.fogDensity + weatherFogBoost;
     this.scene.background = this.fog.color;
 
+    // The sky probe also contains the solar disk. Keep it as indirect fill
+    // alongside the explicit sun and hemisphere lights to avoid clipping detail.
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(0.28, 0.06, this.isNightFactor);
+
     // Tone mapping exposure (slightly darker at starry night so Headlamp really shines!)
     this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.02, 0.52, this.isNightFactor);
 

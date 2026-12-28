@@ -346,6 +346,33 @@ export function qualityGrassMultiplier(q: GraphicsQuality): number {
   }
 }
 
+// The boulder scans contain positions and indices only. Project the same
+// Franciscan rock samples as the terrain with continuous scale across instances.
+function applyRockSurface(material: THREE.MeshStandardMaterial) {
+  const albedo = getSharedTexture('common/textures/T_FranciscanRock_Albedo.webp', true, 8);
+  material.roughness = 0.93;
+  material.metalness = 0;
+  material.flatShading = false;
+  material.onBeforeCompile = shader => {
+    shader.uniforms.uRockColor = { value: albedo };
+    const varyings = 'varying vec3 vRockPos; varying vec3 vRockNormal;\n';
+    shader.vertexShader = varyings + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      vRockPos = (instanceMatrix * vec4(position, 1.0)).xyz;
+      vRockNormal = normalize(mat3(instanceMatrix) * normal);
+    `);
+    shader.fragmentShader = varyings + 'uniform sampler2D uRockColor;\n' +
+      shader.fragmentShader.replace('#include <map_fragment>', `
+        vec3 weights = pow(abs(normalize(vRockNormal)), vec3(4.0));
+        weights /= max(0.0001, dot(weights, vec3(1.0)));
+        vec3 p = vRockPos * 0.14;
+        diffuseColor.rgb = texture2D(uRockColor, p.yz).rgb * weights.x
+                         + texture2D(uRockColor, p.xz).rgb * weights.y
+                         + texture2D(uRockColor, p.xy).rgb * weights.z;
+      `);
+  };
+}
+
 // Give static scans local bounds so both the player and the sun can cull whole
 // groups. Keep original placement, geometry and shadow casters at every distance.
 function staticCells(instances: ParsedInstance[]): ParsedInstance[][] {
@@ -527,6 +554,10 @@ export async function buildSharedDishObjectsAndVista(
           ? obj.material[0].clone()
           : (obj.material as THREE.Material).clone();
         if (clonedMat instanceof THREE.MeshStandardMaterial) {
+          if (isBoulder && !clonedMat.map) {
+            if (!obj.geometry.hasAttribute('normal')) obj.geometry.computeVertexNormals();
+            applyRockSurface(clonedMat);
+          }
           if (isGrass || name.includes('Leaf') || clonedMat.alphaTest > 0 || clonedMat.transparent) {
             clonedMat.alphaTest = Math.max(clonedMat.alphaTest || 0.35, 0.35);
             clonedMat.transparent = false;

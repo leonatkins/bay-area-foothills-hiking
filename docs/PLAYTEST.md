@@ -41,3 +41,15 @@ Progress lives in browser storage where available. Changing browsers, file paths
 
 - Replaced sprint-like defaults with 1.5 m/s walking and 3.2 m/s jogging on dry, level pavement. Applied Tobler's grade curve relative to flat ground, provisional loose/wet surface factors and a gentler head motion. Removed jumping. Preserve seated height when looking around on a bench.
 - Extended the regression test with measured one-second walks and jogs, gentle and steep slopes, wet gravel and Space while walking. Tests and production build passed. Steep-slope blocking, small obstacle handling and field calibration remain open under RB-005.
+
+### Browser playthrough
+
+- In a fresh Chromium profile, served just the portable HTML over loopback HTTP. Used a controlled clear-weather response, midday, F1 and manually advanced animation frames for the software renderer. Confirmed the Dish manifest loaded, with no procedural fallback or page exceptions.
+- Recorded the starting gate, moved forward, toggled prompts, opened the Backpack, flipped the Trail Map, raised Binoculars and Compass, paged through the Journal and downloaded a PNG with the Camera. Reloading preserved the gate entry and nonzero distance. This checks the control flow. It does not measure animation smoothness, live weather, or physical audio output.
+- The browser control run started on the Journal build. Subsequent changes to speed and surfaces have dedicated tests. The final rendering review uses the rebuilt portable file.
+
+### Route and materials
+
+- The first blind review covered all seven F5 views. White rocks, washed-out Dish highlights, angular foliage, uniform soils, repetitive buildings and low-contrast signage were visible. No field photos are available for a matched comparison.
+- Use the existing path samples to calculate distance to pavement in a 2048 × 2048 single-channel texture. Use the same configured width for footwear and visual edges. Release terrain resources when leaving Stanford Dish. The geometry-only boulder scans now receive vertex normals and three-axis projection of the existing Franciscan rock material. Reduced indirect sky fill alongside the sun and ambient light. These material and lighting choices still require field calibration.
+- Expanded `npm test` to check all 321 route samples, a distant unpaved location, a centered simulated hawk and persistence of its sighting. All regression checks passed. Rebuilt with `npm run playtest`. This is still WebGL with F1–F5.

@@ -134,6 +134,12 @@ export async function buildTrailWorld(
         },
         dispose() {
           sharedProps.dispose();
+          terrainGroup.traverse(obj => {
+            if (obj instanceof THREE.Mesh) {
+              obj.geometry.dispose();
+              obj.material.dispose();
+            }
+          });
           atmosphere.dispose();
           wildlife.dispose();
           scene.remove(root);
