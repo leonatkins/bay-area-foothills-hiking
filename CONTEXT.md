@@ -122,14 +122,14 @@ _Avoid_: Ambient plane prop, skybox plane
 
 ### Editions & Fidelity
 
-**Desktop Edition**:
-The flagship, uncompromised photorealistic standalone release targeting Windows PC and macOS Apple Silicon, carrying the full physics and visual simulation.
-_Avoid_: UE5 version, PC build, main version
-
 **Web Edition**:
-The lightweight browser-playable companion release built from the same real-world Trails, terrain, and 3D assets as the Desktop Edition so anyone can play via a shared link, without mirroring Desktop-only physics or rendering simulations.
+The primary, cloud-native flagship release running in modern browsers (WebGPU / WebGL2) with AAA photorealistic visual quality, real-world USGS LiDAR Trails, photogrammetry, botanical 3D flora, binocular-grade Distant Vistas, and full diegetic gameplay playable via a shared link.
 _Avoid_: Web version, lite port, front end
 
+**Desktop Edition**:
+The archived Unreal Engine 5.3 standalone release preserved on the `desktop` Git branch (Milestones 1–2).
+_Avoid_: UE5 version, PC build, main version
+
 **Quality Preset**:
-A selectable visual fidelity tier (at least five tiers across both Editions) balancing frame rate against rendering realism without changing Trail layout or gameplay.
+A selectable visual fidelity tier (`F1`–`F5`, scaling from portable laptops/mobile up to uncompromised AAA photorealistic rendering) balancing frame rate against rendering realism without changing Trail layout or gameplay.
 _Avoid_: Graphics mode, quality setting, detail level

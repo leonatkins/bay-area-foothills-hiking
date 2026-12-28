@@ -1,14 +1,16 @@
 # Bay Area Foothills
 
-Realistic, 100% diegetic first-person hiking game across 12 iconic San Francisco Bay Area foothill **Trails**, built as a single **monorepo** sharing one terrain, photogrammetry, and 3D asset pipeline across **Desktop Edition** and **Web Edition**.
+AAA photorealistic, 100% diegetic first-person hiking game across 12 iconic San Francisco Bay Area foothill **Trails**, built and deployed **100% in the cloud** for modern browsers (**Web Edition**), using real USGS 3DEP LiDAR terrain, 4K CC0 photogrammetry, botanical 3D flora, and binocular-grade OpenStreetMap **Distant Vistas**.
 
 ## Repository Layout
 
-- [`desktop/`](desktop/) — **Desktop Edition** (Unreal Engine 5.3 for Windows DX12 PC & macOS Apple Silicon Metal 3) + Shared Asset Pipeline tools (`desktop/Tools/`).
-- [`web/`](web/) — **Web Edition** (Vite + TypeScript + Three.js, deployed via Vercel with Root Directory set to `web`).
+- [`web/`](web/) — **Web Edition** flagship (Vite + TypeScript + Three.js, deployed via Vercel with Root Directory set to `web`).
+- [`tools/`](tools/) — **Cloud-Native Asset Pipeline** (cross-platform Python + C++20 for USGS LiDAR, hydraulic/thermal erosion, Poly Haven photogrammetry, 3D flora/landmark GLBs, and real 3D Distant Vistas).
 - [`CONTEXT.md`](CONTEXT.md) — Canonical domain glossary and terminology.
-- [`roadmap.md`](roadmap.md) — Completed milestones and upcoming roadmap (Milestones 2–6).
-- [`docs/adr/`](docs/adr/) — Architecture Decision Records (`0001`–`0008`).
+- [`roadmap.md`](roadmap.md) — Completed milestones and upcoming AAA Web roadmap.
+- [`docs/adr/`](docs/adr/) — Architecture Decision Records (`0001`–`0012`).
+
+> **Archived Desktop Edition (UE 5.3):** The Unreal Engine 5.3 Desktop Edition (Milestones 1–2) is preserved on the [`desktop`](../../tree/desktop) branch (see [ADR 0012](docs/adr/0012-cloud-native-web-flagship-aaa-visuals-and-parked-desktop.md)).
 
 ## Quick Start
 
@@ -19,5 +21,5 @@ npm install
 npm run dev
 ```
 
-### Desktop Edition (UE 5.3)
-See [`desktop/README.md`](desktop/README.md) for Unreal Engine 5.3 requirements, presets (`F1`–`F6`), and pipeline scripts.
+### Cloud Asset Pipeline
+See [`tools/README.md`](tools/README.md) to run the Linux/cloud-native terrain, photogrammetry, flora, and Distant Vista generators.

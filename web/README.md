@@ -1,15 +1,21 @@
-# Bay Area Foothills — First-Person Hiking Game
+# Bay Area Foothills — Web Edition
 
-Simple first-person 3D web hiking game built with Vite, TypeScript, and Three.js, featuring 12 Bay Area foothill trails with procedurally generated low-poly foliage and landmarks.
+AAA photorealistic, 100% diegetic first-person hiking game built with Vite, TypeScript, and Three.js, featuring 12 iconic San Francisco Bay Area foothill **Trails** with real USGS LiDAR terrain, CC0 photogrammetry, botanical 3D flora, binocular-grade OpenStreetMap **Distant Vistas**, and live-synced Bay Area weather and Pacific time.
 
 ## Features
-- **12 Bay Area Foothill Trailheads** (`T` teleport menu): Stanford Dish Loop (default), Windy Hill Open Space, Mission Peak, Rancho San Antonio, Arastradero Preserve, Edgewood Park, Pulgas Ridge, Russian Ridge, Foothills Nature Preserve, Black Mountain, Purisima Creek Redwoods, and Almaden Quicksilver.
-- **Interactive Trail Maps** (`M`): Per-trail topographic contour maps, elevation profiles, live player position & heading cone, and one-click landmark teleportation (6 landmarks per trail).
-- **Procedural Low-Poly World**: Graded trail paths, distant foothill horizon, and instanced Coast Live Oaks, Blue Oaks, Coast Redwoods, chaparral, swaying golden grass, wildflowers, boulders, and iconic 3D landmarks (including The Stanford Dish and Mission Peak Pole).
-- **First-Person Controls**: `WASD` / Arrows to move, Mouse (Pointer Lock or click-drag) to look, `Shift` to jog, `Space` to jump, `Q`/`E` to turn.
+- **12 Bay Area Foothill Trails**: Stanford Dish Loop (default, upgraded with real eroded USGS LiDAR, 46 m radio telescope, hybrid CC0/botanical flora, and 13,997-building real 3D Distant Vista), plus Windy Hill, Mission Peak, Rancho San Antonio, Arastradero, Edgewood, Pulgas Ridge, Russian Ridge, Foothills Nature Preserve, Black Mountain, Purisima Creek Redwoods, and Almaden Quicksilver.
+- **100% Diegetic Zero-HUD Interface**: Only a minimal bottom-right **Action Prompt** — open your **Backpack** (`G`), pull out the paper **Trail Map** (`M`) or **Regional Map** for finger-pointed **Fast Travel**, read your **Watch** (`T`), check static printed **Weather Forecasts** (`F`) from **Trail Bulletins**, use **Compass**, **Binoculars**, **Camera**, and **Headlamp** (`L`), and track `Visited` / `Hiked` / `Completed` **Entries** in your **Journal**.
+- **Scalable Quality Presets (`F1`–`F5`)**: Five tiers (plus ink checkboxes inside the **Journal** back cover) scaling smoothly from mobile/laptops up to AAA photorealistic rendering.
 
-## Run Locally
+## Run Locally / in Cloud
 ```bash
 npm install
 npm run dev
 ```
+
+## Build
+```bash
+npm run build
+```
+
+Asset generation scripts live in [`../tools/`](../tools/). See [`../roadmap.md`](../roadmap.md) and [`../CONTEXT.md`](../CONTEXT.md) for the full project vision and domain language.
