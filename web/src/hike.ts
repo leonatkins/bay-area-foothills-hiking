@@ -133,7 +133,7 @@ async function hike() {
       anchor.set(Infinity,0,0);
     }
     sky.position.copy(camera.position);
-    breeze.update(menu.hidden?0:dt,meters);
+    breeze.update(menu.hidden?0:dt,meters,camera);
     view.render(scene);
   }
   function resize(){
