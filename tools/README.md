@@ -35,3 +35,22 @@ g++ -O3 -std=c++20 tools/terrain_gen/erode_terrain.cpp -o .cache/erode_terrain
    ```bash
    python3 tools/pipeline/export_dish_bundle.py
    ```
+
+## Web playtest checks
+
+From the repository root with web dependencies installed, build and run the GPU-independent tests.
+
+```bash
+cd web
+npm test
+npm run playtest
+cd ..
+```
+
+The optional [browser test](qa/playtest.py) uses Python Playwright and Chromium. Install them if needed with `python3 -m pip install playwright` and `python3 -m playwright install chromium`. An existing system Chromium is preferred when available.
+
+```bash
+python3 tools/qa/playtest.py
+```
+
+The test serves the isolated portable HTML on an ephemeral loopback port, uses an empty profile, provides controlled weather and advances one frame at a time. It checks that the real Stanford Dish bundle loaded, records the gate, walks, takes a PNG photograph, reloads the game and verifies the stored Journal. It requires WebGL2 and can take several minutes under software rendering. Use separate continuous hardware tests for frame rate.

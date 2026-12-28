@@ -72,3 +72,8 @@ Progress lives in browser storage where available. Changing browsers, file paths
 - Added a local meadow to Stanford Dish. Nearby 8 m cells grow repeatable clumps of curved, tapered wild oats. The hiker bends nearby blades, wind drives gusts and the current Season sets the balance of green and straw. Sample the exact rendered ground triangles for root height and the Trail distance texture to keep new roots clear of pavement. Existing distant vegetation stays in place.
 - Use a 9–32 m radius across five Quality Presets. Each departing cell releases its instancing buffers. The distribution, colors and density are inferred. Expect a visible transition to the older ground layer at distance. There is no per-blade collision or lasting grass disturbance yet.
 - Seven automated test groups pass in `web/` via `npm test`. New checks cover soil contact, pavement clearance, deterministic return visits, preset changes, cleanup, shader integration, wind bearing and cloud cover. The production build passes with the existing bundle size advisory.
+
+### Saved stopping point • Meadow build 4370b47
+
+- Rebuilt the portable HTML and verified its ZIP against the build. The [browser test](../tools/qa/playtest.py) passed on loopback HTTP in Chromium, including PNG export and Journal persistence. Direct file launch and RTX performance remain unverified.
+- Captured all seven F5 views at 800 × 450 with 44% test cloud cover. No runtime or shader errors. The independent review found no visible play blockers. The grass transition, repeated clumps, speckled edges, terrain stripes and jagged tree foliage remain visible. Matched field photographs remain unavailable.
