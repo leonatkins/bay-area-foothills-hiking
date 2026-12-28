@@ -1,57 +1,27 @@
 import * as T from 'three';
 import { SeededRandom } from '../utils/prng';
 
-// A tuft of wild oats with individual tapered stalks and nodding seed heads.
-// Rasterize once, then reuse across the middle distance.
-function oats(palette: T.Color[]) {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-  const rng = new SeededRandom(640);
-  const tint = ctx.createLinearGradient(0, 126, 0, 14);
-  for (const step of [0, .45, 1]) {
-    const sample = palette[Math.floor((.28 + step*.69) * palette.length)];
-    tint.addColorStop(step, sample.getStyle());
-  }
-  ctx.fillStyle = tint;
-  for (let i = 0; i < 240; i++) {
-    const x = rng.range(25,231), y = rng.range(107,128);
-    const h = rng.range(29,109) * (1 - Math.abs(x - 128) / 295);
-    const dx = rng.range(-25,29), w = rng.range(.5,2.2);
-    ctx.globalAlpha = rng.range(.72,1);
-    ctx.beginPath();
-    ctx.moveTo(x-w,y);
-    ctx.quadraticCurveTo(x,y-h*.72,x+dx,y-h);
-    ctx.quadraticCurveTo(x+w,y-h*.68,x+w,y);
-    ctx.fill();
-    if(h > 65) {
-      ctx.beginPath();
-      ctx.ellipse(x+dx, y-h, 1.35, 7, dx*.04, 0, Math.PI*2);
-      ctx.fill();
-    }
-  }
-  const texture = new T.CanvasTexture(canvas);
-  texture.colorSpace = T.SRGBColorSpace;
-  return texture;
-}
+import { leaf, noiseGLSL } from './goldenHour';
 
 export function addMeadow(scene: T.Scene, size: number, pathMask: Uint8Array,
-  height: (x: number, z: number) => number, palette: T.Color[]) {
-  const material = new T.MeshLambertMaterial({
-    map: oats(palette), alphaTest: .42, alphaToCoverage: true, side: T.DoubleSide
-  });
+  height: (x: number, z: number) => number) {
+  const material = new T.MeshLambertMaterial({side: T.DoubleSide});
   material.onBeforeCompile = shader => {
-    // Both sides of a thin grass blade transmit sunlight.
-    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', `
+    shader.vertexShader = 'varying vec2 tuftUV;\n'+shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      tuftUV=uv;
+      float d=distance(cameraPosition.xz, instanceMatrix[3].xz);
+      transformed.y-=smoothstep(115.,165.,d)*1.2;
+    `);
+    shader.fragmentShader = noiseGLSL+'\nvarying vec2 tuftUV;\n'+shader.fragmentShader.replace('#include <map_fragment>', `
+      float y=tuftUV.y;
+      float blade=tuftUV.x*68.-y*y*3.-grain(vec2(tuftUV.x*20.,y*1.2))*3.;
+      float h=(.32+.68*hash21(vec2(floor(blade),2.)))*sin(tuftUV.x*3.14159);
+      if(y>h || abs(fract(blade)-.5)>.54-.5*y/max(.01,h)) discard;
+      diffuseColor.rgb*=.36+1.32*y;
+    `).replace('#include <normal_fragment_begin>', `
       #include <normal_fragment_begin>
       normal *= faceDirection;
-    `);
-    // Lower the outermost tufts into the field before recycling the tile.
-    shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `
-      #include <begin_vertex>
-      float d = distance(cameraPosition.xz, instanceMatrix[3].xz);
-      transformed.y -= smoothstep(115., 165., d) * 1.2;
     `);
   };
   const geometry = new T.PlaneGeometry(1, 1).translate(0,.5,0);
@@ -62,7 +32,7 @@ export function addMeadow(scene: T.Scene, size: number, pathMask: Uint8Array,
   const pool: T.InstancedMesh[] = [];
   const edge = 32;
   const dummy = new T.Object3D();
-  const color = new T.Color();
+
   let prevX = Infinity, prevZ = Infinity;
   return (p: T.Vector3) => {
     const cx = Math.floor(p.x/edge), cz = Math.floor(p.z/edge);
@@ -97,11 +67,11 @@ export function addMeadow(scene: T.Scene, size: number, pathMask: Uint8Array,
         const wave = Math.sin(x*.31+z*.1) * Math.cos(z*.46-x*.12);
         dummy.position.set(x,height(x,z)-.13,z);
         dummy.rotation.y = rng.range(0,Math.PI*2);
-        dummy.scale.set(rng.range(1.2,2.65),rng.range(.49,.84)+wave*.16,1);
+        dummy.scale.set(rng.range(1.2,2.65),rng.range(.56,.97)+wave*.16,1);
         dummy.updateMatrix();
         mesh.setMatrixAt(count,dummy.matrix);
-        const warmth = rng.range(.66,1.04)+wave*.13;
-        mesh.setColorAt(count++,color.setScalar(warmth*1.8));
+        const maturity = rng.next()**2*.75 + .12*(1+wave);
+        mesh.setColorAt(count++,leaf(maturity));
       }
       mesh.count = count;
       mesh.computeBoundingSphere();

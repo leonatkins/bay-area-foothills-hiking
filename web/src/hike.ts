@@ -1,8 +1,8 @@
-import { goldenHour } from './world/goldenHour';
+import { goldenHour, leaf, surface } from './world/goldenHour';
 import { addMeadow } from './world/meadow';
 import { hillsideBrush } from './world/hillsideBrush';
 import * as T from 'three';
-import { loadDishBundle, loadSharedModel, getSharedTexture } from './world/sharedAssets';
+import { loadDishBundle, loadSharedModel } from './world/sharedAssets';
 import { RealHeightmapTerrain } from './world/realTerrain';
 import { BAY_AREA_TRAILS } from './trails/trailData';
 import { Noise2D, SeededRandom } from './utils/prng';
@@ -17,17 +17,14 @@ async function hike() {
   const renderer = new T.WebGLRenderer({canvas, antialias:true, powerPreference:"high-performance"});
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(65,1,.16,22000);
-  const [bundle, lighting] = await Promise.all([loadDishBundle(), goldenHour()]);
+  const lighting = goldenHour();
+  const bundle = await loadDishBundle();
   const terrain = new RealHeightmapTerrain(BAY_AREA_TRAILS[0],bundle);
   const route = new T.CatmullRomCurve3(bundle.manifest.loopWaypointsEN.map(([x,n])=>new T.Vector3(x,0,-n)).reverse(),true);
   route.arcLengthDivisions = 3000;
   const length = route.getLength();
   const point = (m:number)=>route.getPointAt(T.MathUtils.euclideanModulo(m,length)/length);
   const random = new SeededRandom(106);
-  const texture = (name:string)=>getSharedTexture('common/textures/T_'+name+'.webp',true,4);
-  const { meadow, blades: palette } = lighting;
-  const asphalt = texture('DishAsphalt_Albedo');
-  const soil = texture('FoothillDirt_Albedo');
   const grid = bundle.manifest.heightGridSize-1;
   const size = bundle.manifest.worldSizeM;
   const ground = new T.PlaneGeometry(size,size,grid,grid).rotateX(-Math.PI/2);
@@ -46,28 +43,7 @@ async function hike() {
     normal.normalize();
     normals.setXYZ(i, normal.x, normal.y, normal.z);
   }
-  meadow.repeat.set(580,580);
-  const field = new T.MeshLambertMaterial({map:meadow});
-  field.onBeforeCompile = shader=>{
-    shader.uniforms.leafTint = { value: lighting.leafTint };
-    shader.uniforms.meanReflectance = { value: lighting.ground.g };
-    shader.uniforms.brushShade = { value: brush.shadeMap };
-    shader.fragmentShader = 'uniform vec3 leafTint; uniform float meanReflectance; uniform sampler2D brushShade;\n' + shader.fragmentShader.replace('#include <map_fragment>',`
-      #include <map_fragment>
-      vec3 fine = texture2D(map, vMapUv*1.73 + .37).rgb;
-      vec3 drift = texture2D(map, vMapUv*.063).rgb;
-      diffuseColor.rgb = mix(diffuseColor.rgb,fine,.32) * (1.1 + drift*4.1);
-      float growth = smoothstep(-meanReflectance, meanReflectance, drift.g - drift.r);
-      diffuseColor.rgb *= mix(vec3(1.), leafTint, growth);
-      vec2 uvField = vMapUv / 580.;
-      diffuseColor.rgb *= texture2D(brushShade, vec2(uvField.x, 1.-uvField.y)).r;
-    `);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', `
-      #include <normal_fragment_begin>
-      vec2 slope = vec2(drift.g, fine.g) - meanReflectance;
-      normal = normalize(normal + mat3(viewMatrix)*vec3(slope.x,0.,slope.y)*.8);
-    `);
-  };
+  const field = surface(false);
   // Keep the full elevation grid underfoot and cull tiles behind the walker.
 
   for(let row=0;row<grid;row+=64)for(let col=0;col<grid;col+=64){
@@ -115,45 +91,28 @@ async function hike() {
     }
   }
   road.computeVertexNormals();
-  const pavement=new T.MeshLambertMaterial({map:asphalt,side:T.DoubleSide});
-  pavement.onBeforeCompile=shader=>{
-    shader.uniforms.soil={value:soil};
-    shader.fragmentShader='uniform sampler2D soil;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
-      vec3 dirt=texture2D(soil,vMapUv*1.6).rgb;
-      float edge=smoothstep(.32,.46,abs(vMapUv.x-.5)+.17*(dirt.r-.4));
-      diffuseColor.rgb=mix(texture2D(map,vMapUv).rgb*.62,dirt,edge);
-    `);
-  };
+  const pavement = surface(true);
   const path=new T.Mesh(road,pavement);
   path.receiveShadow=true;
   scene.add(path);
 
-  // Fixed late-afternoon direction. Only the shadow coverage follows the hiker.
+  // The direction stays fixed when the camera moves.
   const { sky, direction: sunDirection, sun: light, fill, fog } = lighting;
-  light.castShadow=true;
-  Object.assign(light.shadow.camera,{left:-29,right:29,bottom:-29,top:29,near:1,far:145});
-  light.shadow.mapSize.set(1024,1024);
-  light.shadow.normalBias=.035;
-  light.shadow.bias=-.00025;
-  renderer.shadowMap.enabled=true;
-  renderer.shadowMap.type=T.PCFSoftShadowMap;
-  renderer.shadowMap.autoUpdate=false;
   scene.add(light, light.target, fill, sky);
   scene.fog = fog;
 
   // Refill nearby instance buffers only after moving several metres.
-  const brush = await hillsideBrush(renderer, scene, bundle, road.attributes.position, height, light, fill);
-  const batches:Array<(p:T.Vector3)=>void>=[brush.update,addMeadow(scene,size,brush.mask,height,lighting.foliage)];
+  const mask = hillsideBrush(scene, bundle, road.attributes.position, height);
+  const batches:Array<(p:T.Vector3)=>void>=[addMeadow(scene,size,mask,height)];
   const dummy=new T.Object3D();
-  const names=['oak_live_0','oak_blue_1','wild_oat_0',...bundle.manifest.assetTypes.filter(n=>n.startsWith('landmark_'))];
+  const names=['wild_oat_0',...bundle.manifest.assetTypes.filter(n=>n.startsWith('landmark_'))];
   await Promise.all(names.map(async name=>{
     const template=await loadSharedModel('common/models/'+name+'.glb');
     const grass=name==='wild_oat_0';
-    const oak=name.startsWith('oak');
-    const radius=grass?45:oak?500:2500;
+    const radius=grass?45:2500;
     const points=grass?edgePoints:bundle.instances.filter(o=>{
       const id=bundle.manifest.assetTypes[o.typeId];
-      return id===name||(oak&&id.startsWith(name.slice(0,-1)));
+      return id===name;
     }).map(o=>new T.Vector3(o.east,height(o.east,-o.north),-o.north));
     const matrices=points.map(q=>{
       dummy.position.copy(q);
@@ -182,10 +141,7 @@ async function hike() {
         }
         obj.geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
         obj.material.vertexColors=true;
-        mesh.userData.shades = points.map(() => {
-          const hues = random.next() < .7 ? lighting.foliage : palette;
-          return hues[random.int(Math.floor(hues.length*.52), hues.length-1)];
-        });
+        mesh.userData.shades = points.map(() => leaf(random.next()**2));
       }
       scene.add(mesh);
       batches.push(p=>{
@@ -215,7 +171,6 @@ async function hike() {
       for(const update of batches)update(p);
       light.position.copy(p).addScaledVector(sunDirection, 74);
       light.target.position.copy(p);
-      renderer.shadowMap.needsUpdate=true;
     }
     camera.position.copy(p);
     camera.rotation.set(pitch+Math.atan((height(ahead.x,ahead.z)-p.y+1.69)/8)-.09,yaw+Math.atan2(p.x-ahead.x,p.z-ahead.z),0,'YXZ');

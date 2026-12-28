@@ -1,47 +1,55 @@
 import * as T from 'three';
 import { SeededRandom } from '../utils/prng';
-import { loadSharedModel, SharedDishBundleData } from './sharedAssets';
+import { SharedDishBundleData } from './sharedAssets';
+import { leaf, noiseGLSL } from './goldenHour';
 
-// Bake a dense coyote brush clump once. The distant hills can then share a
-// single texture and draw just two triangles per plant, at any distance.
-function brushTexture(renderer: T.WebGLRenderer, model: T.Group, light: T.DirectionalLight, fill: T.HemisphereLight) {
-  const target = new T.WebGLRenderTarget(256, 160, {
-    generateMipmaps: true, minFilter: T.LinearMipMapLinearFilter
+// Build oak crowns around the existing surveyed instance locations.
+function oaks(scene:T.Scene, bundle:SharedDishBundleData, height:(x:number,z:number)=>number) {
+  const trees=bundle.instances.filter(o=>bundle.manifest.assetTypes[o.typeId].startsWith('oak_'));
+  const wood = new T.MeshLambertMaterial({color:leaf(.9).multiplyScalar(.15)});
+  const trunk = new T.InstancedMesh(new T.CylinderGeometry(.23,.55,5.7,7),wood,trees.length);
+  const canopy = new T.MeshLambertMaterial();
+  canopy.onBeforeCompile = shader => {
+    shader.vertexShader = 'varying vec3 branch;\n'+shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      branch=(instanceMatrix*vec4(position,1.)).xyz;
+    `);
+    shader.fragmentShader = noiseGLSL+'\nvarying vec3 branch;\n'+shader.fragmentShader.replace('#include <map_fragment>', `
+      vec2 patchPos=branch.xy+branch.zy*.71;
+      float foliage=.56*grain(patchPos*2.3)+.44*grain(patchPos*12.);
+      if(foliage<.35)discard;
+      diffuseColor.rgb*=.2+2.*foliage;
+    `);
+  };
+  const crown = new T.InstancedMesh(new T.IcosahedronGeometry(1,1),canopy,trees.length*12);
+  const rng=new SeededRandom(6785), transform=new T.Object3D();
+  trees.forEach((o,i)=>{
+    const x=o.east, z=-o.north, y=height(x,z), size=o.scale;
+    trunk.setMatrixAt(i,new T.Matrix4().makeScale(size,size,size).setPosition(x,y+2.5*size,z));
+    for(let j=0;j<12;j++){
+      const a=j*2.4, r=4*Math.sqrt(j/12);
+      transform.position.set(x+Math.sin(a)*r*size,y+(7-.48*r+rng.range(-.6,.6))*size,z+Math.cos(a)*r*size);
+      transform.rotation.set(0,a,rng.range(-.45,.45));
+      transform.scale.set(2.45,2,2.15).multiplyScalar(size*rng.range(.8,1.22));
+      transform.updateMatrix();
+      crown.setMatrixAt(i*12+j,transform.matrix);
+      crown.setColorAt(i*12+j,leaf(rng.range(0,.2)).multiplyScalar(rng.range(.29,.72)));
+    }
   });
-  const studio = new T.Scene();
-  const sun = new T.DirectionalLight(light.color, light.intensity * .55);
-  sun.position.set(-2, 4, 1);
-  studio.add(sun, fill.clone());
-  for (let i = 0; i < 7; i++) {
-    const plant = model.clone();
-    plant.rotation.y = i * 2.4;
-    plant.scale.setScalar(i === 0 ? 1 : .58 + .13 * Math.sin(i));
-    plant.position.set(i ? Math.cos(i * 2.4) * .89 : 0, -.18, i ? Math.sin(i * 2.4) * .76 : 0);
-    studio.add(plant);
-  }
-  const camera = new T.OrthographicCamera(-2.25, 2.25, 2.3, -.51, .1, 15);
-  camera.position.set(0, 1.55, 6);
-  camera.lookAt(0, 0, 0);
-  const alpha = renderer.getClearAlpha();
-  renderer.setClearAlpha(0);
-  renderer.setRenderTarget(target);
-  renderer.render(studio, camera);
-  renderer.setRenderTarget(null);
-  renderer.setClearAlpha(alpha);
-  return target.texture;
+  scene.add(trunk,crown);
 }
 
-export async function hillsideBrush(
-  renderer: T.WebGLRenderer, scene: T.Scene, bundle: SharedDishBundleData,
+export function hillsideBrush(
+  scene: T.Scene, bundle: SharedDishBundleData,
   road: T.BufferAttribute | T.InterleavedBufferAttribute,
-  height: (x: number, z: number) => number, light: T.DirectionalLight, fill: T.HemisphereLight
+  height: (x: number, z: number) => number
 ) {
-  const model = await loadSharedModel('common/models/coyote_brush_0.glb');
+  oaks(scene,bundle,height);
   const rng = new SeededRandom(483);
   const size = bundle.manifest.worldSizeM;
   const half = size / 2;
   const mask = new Uint8Array(size * size);
-  const shade = new Uint8Array(size * size).fill(255);
+
   // One cell per metre. Use the actual path centreline, including the loop seam.
   for (let i = 5; i < road.count; i += 11) {
     const u = Math.floor(road.getX(i) + half), v = Math.floor(road.getZ(i) + half);
@@ -49,7 +57,7 @@ export async function hillsideBrush(
   }
   const shrubs: T.Matrix4[] = [];
   const colors: T.Color[] = [];
-  const close: T.Matrix4[] = [];
+
   function plant(x: number, z: number, scale: number) {
     if (Math.abs(x) >= half - 6 || Math.abs(z) >= half - 6) return;
     const u = Math.floor(x + half), v = Math.floor(z + half);
@@ -57,16 +65,7 @@ export async function hillsideBrush(
     const y = height(x, z);
     const width = scale * rng.range(.88, 1.28);
     shrubs.push(new T.Matrix4().makeScale(width, scale, 1).setPosition(x, y - .08, z));
-    colors.push(new T.Color().setScalar(rng.range(.75, 1.18)));
-    close.push(new T.Matrix4().makeRotationY(rng.range(0, Math.PI * 2))
-      .scale(new T.Vector3(width, scale, width)).setPosition(x, y - .1, z));
-    // Soft contact shade stays under the foliage beyond the moving shadow map.
-    const radius = 1.1 + width * 1.65;
-    for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) {
-      const index = (v + j) * size + u + i;
-      const d = Math.hypot(i + .5 - (x + half - u), j + .5 - (z + half - v));
-      shade[index] = Math.min(shade[index], 255 - 179 * Math.max(0, 1 - d / radius));
-    }
+    colors.push(leaf(rng.range(.04,.34)).multiplyScalar(rng.range(.43,.81)));
   }
   function patch(x: number, z: number) {
     const n = rng.int(4, 13);
@@ -95,56 +94,36 @@ export async function hillsideBrush(
   for (let i = 0; i < 17000; i++) {
     plant(rng.range(-half, half), rng.range(-half, half), rng.range(.47, 1.14));
   }
-  const shadeMap = new T.DataTexture(shade, size, size, T.RedFormat);
-  shadeMap.magFilter = T.LinearFilter;
-  shadeMap.minFilter = T.LinearMipMapLinearFilter;
-  shadeMap.generateMipmaps = true;
-  shadeMap.needsUpdate = true;
-
-  const material = new T.MeshBasicMaterial({ map: brushTexture(renderer, model, light, fill), alphaTest: .25 });
+  // Procedural bush silhouettes and rounded normals from local coordinates.
+  // No offscreen renders, image maps or shadow buffers are needed.
+  const material = new T.MeshLambertMaterial();
   material.onBeforeCompile = shader => {
-    shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
+    shader.vertexShader = 'varying vec3 shrub;\n'+shader.vertexShader.replace('#include <project_vertex>', `
       vec3 base = instanceMatrix[3].xyz;
+      shrub=vec3(uv*2.-1.,base.x+base.z);
       vec3 right = normalize(vec3(viewMatrix[0][0], 0., viewMatrix[2][0]));
       vec3 world = base + right * position.x * instanceMatrix[0][0];
       world.y += position.y * instanceMatrix[1][1];
       vec4 mvPosition = viewMatrix * vec4(world, 1.);
       gl_Position = projectionMatrix * mvPosition;
     `);
-    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>', `
-      #include <map_fragment>
-      diffuseColor.rgb *= mix(.4, 1.18, vMapUv.y);
+    shader.fragmentShader = noiseGLSL+'\nvarying vec3 shrub;\n'+shader.fragmentShader.replace('#include <map_fragment>', `
+      vec2 p=shrub.xy;
+      float roll=grain(p*4.+shrub.z);
+      float leaves=grain(p*31.+shrub.z);
+      float d=length(p)+.43*(roll-.5)+.25*(leaves-.5);
+      if(d>.85) discard;
+      diffuseColor.rgb*=(.5+.45*p.y)*(.6+.75*roll+leaves);
+    `).replace('#include <normal_fragment_begin>', `
+      #include <normal_fragment_begin>
+      normal=normalize(vec3(p.x, p.y+.48, .7)+vec3(roll-.5,leaves-.5,0.)*1.5);
     `);
   };
-  const cards = new T.InstancedMesh(new T.PlaneGeometry(4.5, 2.81).translate(0, .895, 0), material, shrubs.length);
+  const cards = new T.InstancedMesh(new T.PlaneGeometry(3.5, 2.25).translate(0, .79, 0), material, shrubs.length);
   shrubs.forEach((matrix, i) => {
     cards.setMatrixAt(i, matrix);
     cards.setColorAt(i, colors[i]);
   });
   scene.add(cards);
-
-  // Add branches and leaves in the foreground without removing the distant layer.
-  const nearby: T.InstancedMesh[] = [];
-  model.traverse(obj => {
-    if (!(obj instanceof T.Mesh)) return;
-    const mesh = new T.InstancedMesh(obj.geometry, obj.material, 256);
-    mesh.castShadow = mesh.receiveShadow = true;
-    mesh.frustumCulled = false;
-    nearby.push(mesh);
-    scene.add(mesh);
-  });
-  function update(p: T.Vector3) {
-    let count = 0;
-    for (const matrix of close) {
-      const e = matrix.elements;
-      if ((e[12] - p.x) ** 2 + (e[14] - p.z) ** 2 > 34 ** 2) continue;
-      for (const mesh of nearby) mesh.setMatrixAt(count, matrix);
-      if (++count === 256) break;
-    }
-    for (const mesh of nearby) {
-      mesh.count = count;
-      mesh.instanceMatrix.needsUpdate = true;
-    }
-  }
-  return { shadeMap, update, mask };
+  return mask;
 }
