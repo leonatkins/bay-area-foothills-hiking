@@ -158,13 +158,29 @@ export const cloudGLSL = `
       float sunDepth=cloudDensity(location+sunDirection*profile.y*.18,false,shadowProfile);
       sunDepth+=.55*cloudDensity(location+sunDirection*profile.y*.47,false,shadowProfile);
       float sunlit=exp(-sunDepth*profile.w*.56);
-      float underside=vaporNoise(vec3((location.xz+observer.xz-drift)*1.37,altitude));
-      float thickness=.66*underside+.34*vaporNoise(vec3((location.xz+observer.xz-drift)*5.2,altitude));
+      // Wind-sheared condensation along the underside. Keep the
+      // kilometre-scale satellite footprint intact while resolving much
+      // smaller scallops close to the observer. Filter near the horizon.
+      vec2 airCell=location.xz+observer.xz-drift;
+      vec2 flow=mat2(.89,.456,-.456,.89)*airCell;
+      flow.x/=sqrt(profile.z);
+      float broad=vaporNoise(vec3(flow*1.4,altitude));
+      float folds=grain(flow*4.1+vec2(broad,-broad)*.64);
+      vec2 curl=flow*12.+vec2(broad+folds,folds-broad)*1.12;
+      float detail=1.-smoothstep(3.,18.,distanceKm);
+      float ridges=.5;
+      if(detail>0.){
+        float swirls=grain(curl);
+        float mist=grain(mat2(1.91,1.53,-1.53,1.91)*curl+swirls*.91);
+        ridges=mix(.5,.63*swirls+.37*mist,detail);
+      }
+      float turbulence=.37*broad+.29*folds+.34*ridges;
+      float thickness=smoothstep(.14,.86,turbulence);
       float lightThrough=1./(1.+.045*profile.w);
       vec3 scattering=skyLight*(.16+.26*t)*lightThrough+direct*sunlit*(.48+.74*glow)*(.6+.4*air.x);
       float contrast=mapSize>0.?1.:smoothstep(.6,.96,form.y);
-      float structure=vaporNoise(location*vec3(5.,3.,5.)+vec3(-drift.x*5.,0.,-drift.y*5.));
-      scattering*=mix(1.,.33+1.12*thickness+.24*structure,contrast);
+      scattering*=mix(1.,1.47-.97*thickness,contrast);
+      density*=mix(.7,1.3,thickness);
       float opacity=1.-exp(-density*stride*profile.w/layer.y);
       radiance+=transmission*opacity*scattering;
       transmission*=1.-opacity;
