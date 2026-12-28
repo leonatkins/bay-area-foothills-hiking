@@ -41,7 +41,7 @@ async function airport(){
   const rows=await (await request('https://aviationweather.gov/api/data/metar?ids=KPAO,KNUQ,KSQL,KSFO&format=json')).json();
   for(const id of ['KPAO','KNUQ','KSQL','KSFO']){
     const m=rows.find(r=>r.icaoId===id&&Math.abs(Date.now()/1000-r.obsTime)<5400&&r.clouds?.length);
-    if(m)return {id,time:m.obsTime,layers:m.clouds.map(c=>({cover:c.cover,feet:c.base,type:c.type}))};
+    if(m)return {id,time:m.obsTime,rain:/RA|DZ/.test(m.wxString??''),thunder:/TS/.test(m.wxString??''),layers:m.clouds.map(c=>({cover:c.cover,feet:c.base,type:c.type}))};
   }
   throw Error('No recent METAR');
 }
@@ -101,13 +101,18 @@ async function scan({key,time},kind){
     const scale=Number(ds.attrs.scale_factor?.value??1);
     const offset=Number(ds.attrs.add_offset?.value??0);
     const missing=Number(ds.attrs._FillValue?.value);
+    const quality=(kind==='phase'||kind==='optical')?file.get('DQF')?.slice([[top,bottom],[left,right]]):null;
     const mask=points.map(([x,y])=>{
-      const v=region[(y-top)*(right-left)+x-left];
-      if(kind==='phase')return v===missing||v<0||v>5?255:v;
+      const pixel=(y-top)*(right-left)+x-left;
+      const v=region[pixel];
+      // Retain good and conditionally usable retrievals. Treat fill and
+      // failed retrievals as unknown so height/IR remain available.
+      const rejected=quality&&quality[pixel]>1;
+      if(kind==='phase')return rejected||v===missing||v<0||v>5?255:v;
       if(kind==='optical'){
         const depth=v*scale+offset;
         // Logarithmic encoding preserves thin cirrus as well as opaque anvils.
-        return v===missing||depth<0||depth>200?0:1+Math.round(Math.log1p(depth)*45);
+        return rejected||v===missing||depth<0||depth>200?0:1+Math.round(Math.log1p(depth)*45);
       }
       if(kind==='height'){
         const metres=v*scale+offset;
@@ -125,8 +130,7 @@ async function scan({key,time},kind){
     });
     if((kind==='mask'||infrared)&&valid<mask.length*.8)throw Error('Incomplete mask');
     const mid=Date.parse(file.attrs.time_coverage_start?.value)/2000+Date.parse(file.attrs.time_coverage_end?.value)/2000;
-    return {time:Number.isFinite(mid)?Math.round(mid):time,mask,
-      metadata:{flags:ds.attrs.flag_meanings?.value,keys:file.keys().filter(k=>/type|phase/i.test(k)),scale,offset}};
+    return {time:Number.isFinite(mid)?Math.round(mid):time,mask};
   }finally{ file?.close();unlinkSync(path); }
 }
 
@@ -171,7 +175,10 @@ async function satellite(){
   ]);
   // ACHA can arrive slightly later than the mask. Allow one extra scan
   // interval to get an actual paired height instead of an infrared estimate.
-  const last=masks.find(m=>masks[0].time-m.time<330&&heights.some(h=>Math.abs(m.time-h.time)<90))??masks[0];
+  const recent=masks.filter(m=>masks[0].time-m.time<330&&now/1000-m.time<1200);
+  const score=m=>[heights,phases,depths,temps].reduce((sum,list,i)=>
+    sum+(list.some(s=>Math.abs(s.time-m.time)<90)?[5,2,2,1][i]:0),0);
+  const last=recent.sort((a,b)=>score(b)-score(a))[0];
   if(!last||now/1000-last.time>1200)throw Error('No recent scans');
   const prior=masks.find(s=>last.time-s.time>=540&&last.time-s.time<=930);
   // Only co-register products from the same acquisition.
@@ -197,7 +204,7 @@ async function satellite(){
     flow.push(edge&&(!temp||edge.corr>=temp.corr-.05)?edge:temp);
   }
   const encode=values=>values?Buffer.from(values).toString('base64'):null;
-  return {time:current.time,width,spacing,origin:[lat,lon],products:{phase:phase?.metadata,optical:optical?.metadata,mask:current.metadata,height:top?.metadata},
+  return {time:current.time,width,spacing,origin:[lat,lon],
     phaseTime:phase?.time,opticalTime:optical?.time,latestPhase:phases[0]?.time,latestDepth:depths[0]?.time,
     unavailable,motion:flow[24],flow,flowSpacing:12*spacing,
     lastHeight:heights[0]?.time,topTime:top?.time,topCount:top?.mask.filter(Boolean).length,
