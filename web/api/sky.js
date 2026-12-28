@@ -123,7 +123,7 @@ async function scan({key,time},kind){
   }finally{ file?.close();unlinkSync(path); }
 }
 
-// Find the translation of cloud boundaries over the central ~60 km.
+// Find the translation of cloud boundaries over each 50 km window.
 // Reject uninformative clear/overcast scenes and low-correlation matches.
 function motion(before,now,infrared=false,cx=centerCell,cy=centerCell){
   const dt=now.time-before.time;
@@ -160,12 +160,18 @@ async function satellite(){
     return scans.filter(s=>Math.abs(now/1000-s.time)<2400).sort((a,b)=>b.time-a.time);
   }
   const [masks,temps,heights]=await Promise.all([available('mask'),available('ir').catch(()=>[]),available('height').catch(()=>[])]);
-  const last=masks[0];
+  // ACHA can arrive slightly later than the mask. Allow one extra scan
+  // interval to get an actual paired height instead of an infrared estimate.
+  const last=masks.find(m=>masks[0].time-m.time<330&&heights.some(h=>Math.abs(m.time-h.time)<90))??masks[0];
   if(!last||now/1000-last.time>1200)throw Error('No recent scans');
   const prior=masks.find(s=>last.time-s.time>=540&&last.time-s.time<=930);
   // Only co-register products from the same acquisition.
   const paired=(list,frame)=>frame&&list.find(s=>Math.abs(s.time-frame.time)<90);
-  const optional=(frame,kind)=>frame?scan(frame,kind).catch(()=>null):null;
+  const unavailable={};
+  const optional=(frame,kind)=>frame?scan(frame,kind).catch(e=>{
+    unavailable[kind]=e.message.slice(0,80);
+    return null;
+  }):null;
   const [current,previous,ir,olderIR,top]=await Promise.all([
     scan(last,'mask'),optional(prior,'mask'),optional(paired(temps,last),'ir'),
     optional(paired(temps,prior),'ir'),optional(paired(heights,last),'height')
@@ -182,7 +188,7 @@ async function satellite(){
   }
   const encode=values=>values?Buffer.from(values).toString('base64'):null;
   return {time:current.time,width,spacing,origin:[lat,lon],motion:flow[24],flow,flowSpacing:12*spacing,
-    topTime:top?.time,topCount:top?.mask.filter(Boolean).length,
+    unavailable,lastHeight:heights[0]?.time,topTime:top?.time,topCount:top?.mask.filter(Boolean).length,
     height:encode(top?.mask),thermal:encode(thermal),mask:current.mask.join('')};
 }
 
