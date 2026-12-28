@@ -75,6 +75,25 @@ class Plant {
     this.indices.push(a,b,d,a,d,c,b,tip,d,d,tip,c);
   }
 
+  oakLeaf(base:T.Vector3,a:number,slope:number,size:number,tint:T.Color){
+    // Fold each serrated blade along a raised midrib, taper to both ends.
+    const side=radial(a+Math.PI/2,size*.24,0);
+    const axis=radial(a,size,slope*size);
+    let last=this.vertex(base,tint,.58);
+    for(let i=1;i<=3;i++){
+      const p=base.clone().addScaledVector(axis,i*.25);
+      const width=i===2?.81:1;
+      const l=this.vertex(p.clone().addScaledVector(side,width),tint,.85);
+      this.vertex(p.clone().addScaledVector(up,size*.08),tint,1.2);
+      this.vertex(p.clone().addScaledVector(side,-width),tint,.96);
+      if(i===1)this.indices.push(last,l,l+1,last,l+1,l+2);
+      else for(const j of [last,last+1])this.indices.push(j,j+3,j+1,j+1,j+3,j+4);
+      last=l;
+    }
+    const end=this.vertex(base.clone().add(axis),tint,1.1);
+    this.indices.push(last,end,last+1,last+1,end,last+2);
+  }
+
   finish() {
     const geo=new T.BufferGeometry();
     geo.setAttribute('position',new T.Float32BufferAttribute(this.positions,3));
@@ -126,7 +145,7 @@ export function grassGeometry(level:number) {
   return mesh.finish();
 }
 
-export function woodyGeometry(oak:boolean, level:number, variant:number) {
+export function woodyGeometry(oak:boolean, level:number, variant:number, sockets?:T.Vector3[]) {
   const rng=new SeededRandom(1342+variant*321+(oak?700:0));
   const mesh=new Plant();
   const base=new V(0,-.25,0);
@@ -161,7 +180,22 @@ export function woodyGeometry(oak:boolean, level:number, variant:number) {
       if(level===0) mesh.stem(end,tip,wood*.24,wood*.08,3);
       const size=spreadRadius*detail.range(.34,.67);
       mesh.whorl(tip,size,size*.88,oak?6:5,tint,detail);
-      if(level===0) for(let k=0;k<9;k++) {
+      if(level===0 && oak){
+        const buds=new SeededRandom(401+variant*97+i*107+j);
+        for(let k=0;k<15;k++){
+          const b=k*2.4+a;
+          const slope=buds.range(-.82,.93);
+          const twig=radial(b,size*buds.range(.92,1.23),size*slope);
+          const bud=tip.clone().add(twig);
+          mesh.stem(tip,bud,.014,.004,3);
+          if(k%3===0)sockets?.push(bud);
+          for(let n=0;n<6;n++){
+            const start=bud.clone().addScaledVector(twig,-n*.058);
+            const color=leaf(buds.range(.04,.46)).multiplyScalar(buds.range(.72,1.28));
+            mesh.oakLeaf(start,b+n*2.4,buds.range(-.72,.77),buds.range(.105,.225),color);
+          }
+        }
+      } else if(level===0) for(let k=0;k<9;k++) {
         const b=k*2.4+a;
         const root=tip.clone().add(radial(b,size*.68,size*detail.range(-.6,.62)));
         mesh.blade(root,b,size*detail.range(.24,.73),size*detail.range(-.31,.55),size*.13,tint);

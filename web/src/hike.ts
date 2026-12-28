@@ -92,8 +92,8 @@ async function hike() {
   for(const mat of [plantMaterial,soil.path,soil.field])featherShadow(mat);
 
   // Refill nearby instance buffers only after moving several metres.
-  const {mask,trees,shrubs} = hillsideBrush(scene, bundle, road.attributes.position, height);
-  const breeze=wind(scene,lighting,road,height,point);
+  const {mask,trees,shrubs,sources} = hillsideBrush(scene, bundle, road.attributes.position, height);
+  const breeze=wind(scene,lighting,road,height,point,sources);
   const batches=[terrainVisibility,trees, shrubs, addMeadow(scene,size,mask,height,edgePoints,breeze.grass)];
   const landmarks=bundle.instances.filter(o=>bundle.manifest.assetTypes[o.typeId].startsWith('landmark_'));
   await Promise.all(landmarks.map(async inst=>{

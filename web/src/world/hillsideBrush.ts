@@ -7,7 +7,7 @@ type PlantSite = { x:number; y:number; z:number; scale:number; yaw:number; tone:
 
 // Each cell holds fixed world positions. Select a mesh by range, keeping the
 // same orientation and dimensions at every level and when turning around.
-function grove(scene:T.Scene, sites:PlantSite[], oak:boolean) {
+function grove(scene:T.Scene, sites:PlantSite[], oak:boolean, sources?:T.Vector3[]) {
   const cells = new Map<number,PlantSite[]>();
   const edge=oak?128:64;
   for (const plant of sites) {
@@ -16,8 +16,10 @@ function grove(scene:T.Scene, sites:PlantSite[], oak:boolean) {
     cells.get(key)!.push(plant);
   }
   const variants=3;
+  const sockets:T.Vector3[][]=[[],[],[]];
+  const up=new T.Vector3(0,1,0);
   const shapes=Array.from({length:3},(_,level)=>
-    Array.from({length:variants},(_,i)=>woodyGeometry(oak,level,i)));
+    Array.from({length:variants},(_,i)=>woodyGeometry(oak,level,i,sockets[i])));
   const transform=new T.Object3D();
   const color=new T.Color();
   const ranges=oak?[84,245,1050]:[25,89,640];
@@ -25,6 +27,7 @@ function grove(scene:T.Scene, sites:PlantSite[], oak:boolean) {
     geometry, list:[] as PlantSite[], mesh:null as T.InstancedMesh|null
   })));
   return (p:T.Vector3)=>{
+    if(sources)sources.length=0;
     for (const g of groups) g.list.length=0;
     for (const cell of cells.values()) {
       if (Math.hypot(cell[0].x-p.x,cell[0].z-p.z)>ranges[2]+edge*1.42) continue;
@@ -33,6 +36,12 @@ function grove(scene:T.Scene, sites:PlantSite[], oak:boolean) {
         if (d>ranges[2]**2) continue;
         const level=d<ranges[0]**2?0:d<ranges[1]**2?1:2;
         const variant=Math.floor(Math.abs(site.x*17+site.z*13))%variants;
+        if(sources && d<38**2){
+          const offset=new T.Vector3(site.x,site.y,site.z);
+          for(const bud of sockets[variant]){
+            sources.push(bud.clone().multiplyScalar(site.scale).applyAxisAngle(up,site.yaw).add(offset));
+          }
+        }
         groups[level*variants+variant].list.push(site);
       }
     }
@@ -126,5 +135,6 @@ export function hillsideBrush(
   for (let i = 0; i < 17000; i++) {
     plant(rng.range(-half, half), rng.range(-half, half), rng.range(.47, 1.14));
   }
-  return {mask, trees:grove(scene,trees,true), shrubs:grove(scene,shrubs,false)};
+  const sources:T.Vector3[]=[];
+  return {mask,sources, trees:grove(scene,trees,true,sources), shrubs:grove(scene,shrubs,false)};
 }

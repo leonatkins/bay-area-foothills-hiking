@@ -59,7 +59,7 @@ function fallenLeaf(){
 }
 
 export function wind(scene:T.Scene,rig:ReturnType<typeof goldenHour>,road:T.PlaneGeometry,
-  height:(x:number,z:number)=>number,point:(m:number)=>T.Vector3){
+  height:(x:number,z:number)=>number,point:(m:number)=>T.Vector3,sources:T.Vector3[]){
   const ground=surface(road,height);
   const rng=new SeededRandom(701);
   const sway={value:0};
@@ -137,8 +137,9 @@ export function wind(scene:T.Scene,rig:ReturnType<typeof goldenHour>,road:T.Plan
   }
   const particles=Array.from({length:leafCount+grainCount},(_,i)=>{
     const size=rng.range(.76,1.32);
+    if(i<leafCount)contact.setColorAt(i,new T.Color(0));
     if(i<leafCount)leaves.setColorAt(i,leaf(rng.range(.73,1)).multiplyScalar(rng.range(.74,1.54)));
-    return {p:new T.Vector3(),size,phase:rng.range(0,6.28),rest:false,age:0,normal:new T.Quaternion()};
+    return {p:new T.Vector3(),size,phase:rng.range(0,6.28),rest:false,age:0,wait:0,active:false,normal:new T.Quaternion()};
   });
   const up=new T.Vector3(0,1,0),normal=new T.Vector3(),transform=new T.Object3D();
   const shade=new T.Color();
@@ -154,22 +155,42 @@ export function wind(scene:T.Scene,rig:ReturnType<typeof goldenHour>,road:T.Plan
       const {p,size,phase}=item;
       const large=i<leafCount;
       let d2=(origin.x-p.x)**2+(origin.z-p.z)**2;
-      if(initial||d2>19**2){
+      if(large && (!item.active || d2>52**2 || (item.rest && item.age>44))){
+        // Keep the exact same folded mesh on a real twig until it breaks free.
+        // With no local oaks there is no leaf emitter.
+        if(!sources.length){
+          item.active=false;
+          transform.scale.setScalar(0);
+          transform.updateMatrix();
+          leaves.setMatrixAt(i,transform.matrix);
+          contact.setMatrixAt(i,transform.matrix);
+          return;
+        }
+        const bud=rng.pick(sources);
+        p.copy(bud);
+        item.wait=rng.range(.2,initial?36:15);
+        item.rest=false;
+        item.active=true;
+        item.age=0;
+        item.normal.identity();
+        d2=origin.distanceToSquared(p);
+      } else if(!large && (initial||d2>19**2)){
         const m=meters+(initial?rng.range(-3,14):rng.range(3,16));
         p.copy(point(m));
         const forward=point(m+.45).sub(p).normalize();
-        const side=rng.range(-1,1)*(large?3.2:4.5);
+        const side=rng.range(-1,1)*4.5;
         p.x+=side*forward.z;
         p.z-=side*forward.x;
         d2=(origin.x-p.x)**2+(origin.z-p.z)**2;
         item.age=initial?2:0;
         item.rest=false;
-        const raised=initial?rng.next()<(large?.42:.8):true;
-        p.y=ground(p.x,p.z)+(raised?rng.range(.12,large?3.6:2.3):0);
+        const raised=!initial||rng.next()<.8;
+        p.y=ground(p.x,p.z)+(raised?rng.range(.12,2.3):0);
       }
       item.age+=dt;
       const flutter=time*(large?4:2)+phase;
-      if(!item.rest){
+      item.wait=Math.max(0,item.wait-dt);
+      if(!item.rest && !item.wait){
         p.x+=dt*(gust*.73+.31*Math.sin(flutter));
         p.z+=dt*(gust*.33+.38*Math.cos(flutter));
         p.y+=dt*((large?-.69:-.23)*size+(large?.5:.28)*Math.sin(flutter*1.41));
@@ -185,7 +206,7 @@ export function wind(scene:T.Scene,rig:ReturnType<typeof goldenHour>,road:T.Plan
           item.normal.setFromUnitVectors(up,normal);
         }
       }
-      const fade=Math.min(1,item.age)* (1-T.MathUtils.smoothstep(d2,16**2,19**2));
+      const fade=large?(1-T.MathUtils.smoothstep(d2,43**2,52**2))*(1-T.MathUtils.smoothstep(item.age,40,44)):Math.min(1,item.age)* (1-T.MathUtils.smoothstep(d2,16**2,19**2));
       if(!large){
         coords.setXYZ(i-leafCount,p.x,p.y,p.z);
         sizes.setXY(i-leafCount,size*(item.rest?.007:.013),fade*(item.rest?.44:.42));
@@ -196,10 +217,12 @@ export function wind(scene:T.Scene,rig:ReturnType<typeof goldenHour>,road:T.Plan
       transform.quaternion.copy(item.normal);
       transform.rotateY(phase);
       if(!item.rest){
-        const tilt=Math.min(1,gap*4);
+        const tilt=item.wait?.24:Math.min(1,gap*4);
         transform.rotateX(tilt*Math.sin(flutter)*1.05);
         transform.rotateZ(tilt*Math.cos(flutter*.72));
       }
+      // Geometry is centred on its midrib, with its petiole at z = -.073.
+      if(item.wait)transform.translateZ(.073*size*fade);
       transform.updateMatrix();
       leaves.setMatrixAt(i,transform.matrix);
       const radius=size*(1+gap*6);
