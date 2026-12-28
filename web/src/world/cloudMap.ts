@@ -4,6 +4,7 @@ export type Motion={source:string,wind:number[],corr:number,dt:number};
 export type Satellite={
   width:number,spacing:number,time:number,origin:[number,number],mask:string,
   height:string|null,thermal:string|null,flow:(Motion|null)[],flowSpacing:number,
+  phase?:string|null,optical?:string|null,phaseTime?:number,opticalTime?:number,
   motion:Motion|null
 };
 
@@ -36,11 +37,82 @@ function localWind(s:Satellite,x:number,z:number,fallback:number[]){
   return total>0?[east/total,south/total]:fallback;
 }
 
-export function cloudMap(s:Satellite,temperature:number,fallback:number[],defaultTop:number){
+// Indices into the 12 procedural profiles in clouds.ts. ACTP gives the
+// physical phase of the cloud top. The genus is inferred, not observed.
+export const kind={
+  altocumulus:0,stratus:1,stratocumulus:2,cumulus:3,congestus:4,cumulonimbus:5,
+  nimbostratus:6,altostratus:7,lenticular:8,cirrus:9,cirrostratus:10,cirrocumulus:11
+} as const;
+// Representative values only for the two censored COD categories.
+export function opticalDepth(code:number){
+  if(code===253)return 1.8;
+  if(code===254)return 36;
+  return code>0&&code<=230?Math.expm1((code-1)/45):null;
+}
+type Evidence={rain?:boolean,thunder?:boolean,cape?:number,wave?:boolean,towering?:boolean};
+type Cell=Evidence & {top:number,phase:number,depth:number|null,coverage:number,relief:number,kelvin:number};
+export function cloudKind(c:Cell){
+  const {top,phase,depth,coverage,relief,kelvin}=c;
+  const sheet=coverage>.76;
+  const ice=phase===4||(phase!==1&&phase!==2&&kelvin>0&&kelvin<235);
+  const thick=depth!==null?depth>23:!!c.rain;
+  const thin=depth!==null&&depth<3.6;
+  const lifting=!!c.towering||(c.cape??0)>450;
+  if(!thin&&top>6.4&&ice&&(c.thunder||(thick&&lifting&&top>9&&relief>1.2)))return kind.cumulonimbus;
+  if(!thin&&top>3&&thick&&lifting&&(!sheet||relief>.95))return kind.congestus;
+  if(top>2&&sheet&&thick&&(c.rain||(depth??0)>55))return kind.nimbostratus;
+  if(top>=6.4||(ice&&thin&&top>=4)){
+    if(!sheet&&relief>.4&&!thin)return kind.cirrocumulus;
+    if(thick&&sheet)return kind.altostratus;
+    return sheet&&(depth===null||depth>1.4)?kind.cirrostratus:kind.cirrus;
+  }
+  if(top>=2.7){
+    if(c.wave&&!sheet&&relief<.4)return kind.lenticular;
+    return sheet&&relief<.85?kind.altostratus:kind.altocumulus;
+  }
+  if(sheet&&relief<.19&&top<1.55)return kind.stratus;
+  return coverage>.5?kind.stratocumulus:kind.cumulus;
+}
+
+// Compare each parallax-corrected column with the surrounding 10 km.
+// Keep the categorical result separate from the interpolated coverage map.
+function classify(w:number,cover:Uint8Array,motion:Uint8Array,types:Uint8Array,signals:Evidence){
+  for(let i=0;i<w*w;i++){
+    const k=i*4;
+    if(!cover[k+3])continue;
+    const x=i%w,z=Math.floor(i/w);
+    let count=0,total=0,sum=0,sum2=0;
+    for(let r=Math.max(0,z-2);r<=Math.min(w-1,z+2);r++){
+      for(let c=Math.max(0,x-2);c<=Math.min(w-1,x+2);c++){
+        const j=4*(r*w+c);
+        if(!motion[j+3])continue;
+        total++;
+        const h=cover[j+3]*.08;
+        if(!h)continue;
+        count++;sum+=h;sum2+=h*h;
+      }
+    }
+    const relief=Math.sqrt(Math.max(0,sum2/count-(sum/count)**2));
+    const bt=motion[k+2],tau=types[k+1];
+    const local=Math.hypot(x-(w-1)/2,z-(w-1)/2)<15;
+    const code=cloudKind({
+      ...(local?signals:{}),top:cover[k+3]*.08,phase:types[k+2],
+      depth:opticalDepth(tau),coverage:count/total,relief,
+      kelvin:bt?140+bt/1.3:0
+    });
+    types[k]=code+1;
+    types[k+3]=255;
+  }
+}
+
+export function cloudMap(s:Satellite,temperature:number,fallback:number[],defaultTop:number,signals:Evidence={}){
   const w=s.width,n=w*w,center=(w-1)/2,spacing=s.spacing;
   if(s.mask.length!==n||!(spacing>0)||s.flow.length!==49)throw Error('Invalid satellite grid');
   const tops=s.height?atob(s.height):'',thermal=s.thermal?atob(s.thermal):'';
+  const phases=s.phase&&s.phaseTime===s.time?atob(s.phase):'';
+  const depths=s.optical&&s.opticalTime===s.time?atob(s.optical):'';
   const [lat,lon]=s.origin;
+  const types=new Uint8Array(n*4),strength=new Float32Array(n);
   const cover=new Uint8Array(n*4),motion=new Uint8Array(n*4);
   const accum=new Float32Array(n*6);
   const totals=[0,0,0],heights=[0,0,0],low=[20,20,20],high=[0,0,0];
@@ -67,9 +139,17 @@ export function cloudMap(s:Satellite,temperature:number,fallback:number[],defaul
       if(c<0||c>=w||r<0||r>=w)continue;
       const j=(r*w+c)*6;
       const a=(1-Math.abs(c-u))*(1-Math.abs(r-v));
+      // Never interpolate a phase ID. Keep the strongest contributor.
+      const target=r*w+c;
+      if(a>strength[target]){
+        strength[target]=a;
+        const phase=phases.charCodeAt(i);
+        types[target*4+2]=phase>=1&&phase<=4?phase:0;
+        types[target*4+1]=depths.charCodeAt(i)||0;
+      }
       accum[j+band]+=a;
       accum[j+3]+=a*top;
-      accum[j+4]+=a*(bt||128);
+      accum[j+4]+=a*(bt||0);
       accum[j+5]+=a;
     }
   }
@@ -86,5 +166,6 @@ export function cloudMap(s:Satellite,temperature:number,fallback:number[],defaul
       local+=Math.min(1,area);count++;
     }
   }
-  return {cover,motion,low,high,local:local/count,tops:heights.map((sum,i)=>totals[i]?sum/totals[i]:0)};
+  classify(w,cover,motion,types,signals);
+  return {cover,motion,types,low,high,local:local/count,tops:heights.map((sum,i)=>totals[i]?sum/totals[i]:0)};
 }

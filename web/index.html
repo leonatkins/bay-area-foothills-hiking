@@ -18,6 +18,8 @@ h1{font:normal clamp(40px,min(12vw,12vh),88px) Georgia,serif;letter-spacing:-.04
 button{pointer-events:auto;border:none;cursor:pointer;background:#fff8e4;color:#24392f;border-radius:40px;font:bold 16px system-ui;min-height:48px;padding:0 26px}
 #pause{position:fixed;bottom:max(18px,env(safe-area-inset-bottom));right:max(18px,env(safe-area-inset-right));background:#13242273;color:white;backdrop-filter:blur(8px);padding:0 18px;border:1px solid #ffffff55}
 p{margin:0 0 18px;line-height:1.55;text-shadow:0 1px 4px #000}
+#formation{display:block;font-size:14px;font-weight:600;text-shadow:0 1px 4px #000;margin:0 auto 4px}
+#formation:empty{display:none}
 #weather{display:block;font-size:13px;margin:0 auto 14px;text-shadow:0 1px 3px black}
 @media(max-height:480px){main{padding:12px 8px}h1{font-size:34px}p,#weather{margin-bottom:8px}p{font-size:13px}}
 @media(max-height:320px){small,p{display:none}}
@@ -28,6 +30,7 @@ p{margin:0 0 18px;line-height:1.55;text-shadow:0 1px 4px #000}
 <main>
 <header><small>Bay Area Foothills</small><h1>Stanford Dish</h1></header>
 <section><p>Drag down to look up · Tap to recenter<br>Walk hands-free with ambient sound</p>
+<output id="formation"></output>
 <output id="weather">Checking local sky…</output>
 <button id="start" disabled>Loading Trail…</button></section>
 </main>

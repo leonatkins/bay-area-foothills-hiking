@@ -49,40 +49,53 @@ export function goldenHour(elevationM:number) {
   const direction = new T.Vector3(-.86, 0, .51).normalize();
   direction.y = Math.tan(elevation);
   direction.normalize();
-  const airMass = 1 / Math.max(.04,direction.y);
-  const depth = (nm: number) => .085*(550/nm)**4;
-  const sunlight = normalize(spectrum(nm => Math.exp(-depth(nm)*airMass)));
-  const scattered = normalize(spectrum(nm => 1-Math.exp(-depth(nm)*2.6)));
-  const grazing = normalize(spectrum(nm => Math.exp(-depth(nm)*airMass*2.6)));
-  const haze = scattered.clone().lerp(grazing,.58);
+  // Kasten–Young relative air mass at the fixed solar elevation.
+  const airMass=1/(direction.y+.50572*(6.07995+T.MathUtils.radToDeg(elevation))**-1.6364);
+  const depth=(nm:number)=>.085*(550/nm)**4;
+  const sunlight=normalize(spectrum(nm=>Math.exp(-depth(nm)*airMass)));
+  const rayleigh=normalize(spectrum(nm=>1-Math.exp(-depth(nm)*2.6)));
+  const sunset=normalize(spectrum(nm=>Math.exp(-depth(nm)*airMass*2.6)));
+  const horizon=rayleigh.clone().lerp(sunset,.58);
   const weather=weatherSky(elevationM);
-  const cloudCover=.54;
-  const ambient = scattered.clone().lerp(haze,cloudCover*.8);
-  const sun = new T.DirectionalLight(sunlight, 8.5*Math.exp(-.024*airMass));
-  const fill = new T.HemisphereLight(ambient, haze.clone().lerp(normalize(leaf(.62).multiply(ambient)),.13), 1.62);
-  const fog = new T.FogExp2(haze.clone().multiplyScalar(.68), .00135);
+  const sun=new T.DirectionalLight(sunlight,0);
+  const ground=normalize(leaf(.62));
+  const fill=new T.HemisphereLight(rayleigh,horizon,1);
+  const scattered=rayleigh.clone(), haze=horizon.clone(), grazing=sunset.clone();
+  const broadband=new T.Color();
+  // Solar transmission, local extinction per metre, inverse aerosol scale
+  // height and scattering asymmetry, shared with the depth composition pass.
+  const air=new T.Vector4();
   const sky = new T.Mesh(new T.SphereGeometry(16000,48,24),new T.ShaderMaterial({
     side:T.BackSide, depthWrite:false,
     uniforms:{
-      sunDirection:{value:direction}, sunlight:{value:sunlight},
+      sunDirection:{value:direction}, sunlight:{value:sunlight}, air:{value:air},
       scattered:{value:scattered}, haze:{value:haze}, ...weather.uniforms, grazing:{value:grazing}
     },
     vertexShader:`varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader: `
       varying vec3 dir;
       uniform vec3 sunDirection, sunlight, scattered, haze, grazing;
+      uniform vec4 air;
 
       ${noiseGLSL}
       ${cloudGLSL}
       void main(){
         vec3 v=normalize(dir);
-        float mu=max(0.,dot(v,sunDirection));
+        float cosine=dot(v,sunDirection);
+        float mu=max(0.,cosine);
         float glow=pow(mu,6.);
         float altitude=max(v.y,0.);
-        float trans=exp(-altitude*5.);
-        vec3 sky=mix(scattered*.31,mix(haze,grazing,.25+.41*glow)*.69,trans);
-        sky+=sunlight*(.27*glow+1.35*pow(mu,95.));
-        sky+=sunlight*smoothstep(.99993,.99997,mu)*3.;
+        float horizon=exp(-altitude*5.);
+        float molecular=.75*(1.+cosine*cosine);
+        // Henyey–Greenstein lobe for the solar aureole.
+        float g=air.w;
+        float aerosol=(1.-g*g)/pow(1.+g*g-2.*g*cosine,1.5);
+        vec3 sky=mix(scattered*(.23+.09*molecular),mix(haze,grazing,.25+.41*glow)*.69,horizon);
+        sky+=sunlight*air.x*(.16*glow+.054*aerosol);
+        // The sun subtends about 0.53 degrees. Soften its edge by a pixel.
+        float angle=length(v-sunDirection);
+        float aa=max(fwidth(angle)*.5,.0001);
+        sky+=sunlight*air.x*(1.-smoothstep(.00465-aa,.00465+aa,angle))*4.;
         gl_FragColor=vec4(volume(v,sky,glow),1.);
         #include <colorspace_fragment>
       }`
@@ -91,11 +104,30 @@ export function goldenHour(elevationM:number) {
   sky.renderOrder=100;
   function update(camera:T.Camera){
     const shade=weather.update(camera);
-    sun.intensity=8.5*Math.exp(-.024*airMass)*(1-.86*shade*shade);
-    fill.color.copy(scattered).lerp(haze,.26+.56*shade);
-    fill.intensity=1.76-.54*shade;
-    fog.density=.00118+shade*shade*.0014;
+    const {cover,depth:tau,ice,low}=weather.optics;
+    // Estimate direct beam loss from the covered fraction. The uncovered
+    // fraction still receives sunlight even with optically thick patches.
+    const through=Math.exp(-Math.max(0,tau)*airMass);
+    const blocked=T.MathUtils.clamp(.84*cover*(1-through)+.16*shade,0,1);
+    const transmission=1-blocked;
+    const opaque=blocked*tau/(tau+8);
+    const wet=low*(1-.5*ice);
+    const altitudeM=camera.position.y+elevationM;
+    const invHeight=1/(230-110*wet);
+    const extinction=(.00082+.00042*blocked+.0018*wet)*Math.exp((100-altitudeM)*invHeight);
+    air.set(transmission,extinction,invHeight,.72+.055*wet-.04*ice);
+
+    // Multiple scattering through water and ice shifts skylight toward
+    // broadband diffuse illumination. Keep light and shadow colors coupled.
+    scattered.copy(rayleigh).lerp(broadband,blocked*(.57-.12*ice));
+    haze.copy(horizon).lerp(broadband,.72*blocked);
+    grazing.copy(sunset).lerp(haze,.84*blocked);
+    sun.intensity=8.5*Math.exp(-.024*airMass)*transmission;
+    fill.color.copy(scattered).lerp(haze,.28+.38*blocked);
+    fill.groundColor.copy(fill.color).multiply(ground).lerp(haze,.78).multiplyScalar(.72);
+    fill.intensity=1.8+.44*blocked-.68*opaque;
   }
 
-  return {sky,direction,sun,fill,fog,update,connect:weather.connect};
+  // Apply distance and height extinction once, using the scene depth buffer.
+  return {sky,direction,sun,fill,fog:null,air,haze,update,connect:weather.connect};
 }

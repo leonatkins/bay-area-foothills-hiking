@@ -48,3 +48,38 @@ test('local translations interpolate in physical units and fall back in blank ar
   assert.equal(motion[idx(12,0)],109);
   assert.equal(motion[idx(-30,0)],138);
 });
+
+test('one cloud deck can hold different types at the same height and drift',()=>{
+  const patches=[];
+  for(let z=-6;z<=6;z++)for(let x=-15;x<=15;x++)patches.push([x,z,8]);
+  const s=grid(patches);
+  s.time=s.phaseTime=s.opticalTime=100;
+  s.phase=Buffer.alloc(s.mask.length,4).toString('base64');
+  const depths=Buffer.alloc(s.mask.length);
+  for(let i=0;i<depths.length;i++){
+    const tau=i%129<64?.5:45;
+    depths[i]=1+Math.round(Math.log1p(tau)*45);
+  }
+  s.optical=depths.toString('base64');
+  const {types}=render(s);
+  assert.equal(types[idx(-7,4)]-1,9); // thin ice, cirrus
+  assert.equal(types[idx(7,4)]-1,7); // thicker sheet, altostratus
+  assert.equal(types[idx(7,4)+2],4);
+  assert.equal(types[idx(28,4)],0);
+  s.opticalTime=10;
+  assert.equal(render(s).types[idx(-7,4)+1],0);
+});
+
+test('phase and optical measurements affect estimates independently',async()=>{
+  const {cloudKind,kind,opticalDepth}=await import('../src/world/cloudMap.ts');
+  const layer={top:5,phase:1,depth:1,coverage:.95,relief:.1,kelvin:258};
+  assert.equal(cloudKind(layer),kind.altostratus);
+  assert.equal(cloudKind({...layer,phase:4}),kind.cirrus);
+  assert.equal(cloudKind({...layer,rain:true,depth:42}),kind.nimbostratus);
+  assert.equal(cloudKind({...layer,top:10,phase:4,thunder:true,depth:30}),kind.cumulonimbus);
+  assert.equal(cloudKind({...layer,top:.88}),kind.stratus);
+  assert.equal(cloudKind({...layer,top:1.4,coverage:.3}),kind.cumulus);
+  assert.equal(opticalDepth(0),null);
+  assert.equal(opticalDepth(255),null);
+  assert.ok(opticalDepth(253)<3.6 && opticalDepth(254)>23);
+});

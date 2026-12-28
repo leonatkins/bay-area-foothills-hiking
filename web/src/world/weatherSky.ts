@@ -1,12 +1,12 @@
 import * as T from 'three';
-import { cloudMap,type Satellite } from './cloudMap';
+import { cloudMap,opticalDepth,type Satellite } from './cloudMap';
 import { clouds } from './clouds';
 
 type Level={wind:number[],cover:number,height:number,humidity:number};
 type Weather={
   time:number;
   profile?:{time:number,levels:Level[],lcl:number,rain:number,code:number,cape:number,temperature:number};
-  airport?:{time:number,id:string,layers:{feet:number,cover:string,type?:string}[]};
+  airport?:{time:number,id:string,rain?:boolean,thunder?:boolean,layers:{feet:number,cover:string,type?:string}[]};
   satellite?:Satellite;
 };
 
@@ -24,11 +24,54 @@ export function weatherSky(elevation:number){
   const winds=layers.map(()=>new T.Vector2());
   const shifts=layers.map(()=>new T.Vector2());
   const map=gridTexture(),motion=gridTexture();
-  const uniforms={bounds:{value:bounds},decks:{value:layers},forms:{value:forms},shifts:{value:shifts},coverageMap:{value:map},
+  const typeMap=gridTexture();
+  // Numeric profile IDs must not interpolate into unrelated cloud types.
+  typeMap.magFilter=typeMap.minFilter=T.NearestFilter;
+  const profiles=clouds.map(([,family,,,scale,stretch,,extinction])=>new T.Vector4(family,scale,stretch,extinction));
+  const optics={cover:0,ice:0,depth:0,low:0};
+  let nearby:ReturnType<typeof cloudMap>|null=null;
+  let nextSample=0;
+  const label=document.querySelector<HTMLElement>('#formation')!;
+  const uniforms={typeMap:{value:typeMap},profiles:{value:profiles},bounds:{value:bounds},decks:{value:layers},forms:{value:forms},shifts:{value:shifts},coverageMap:{value:map},
     motionMap:{value:motion},mapSize:{value:0},elapsed:{value:0},observer:{value:new T.Vector3()},
     lowerDeck:{value:0}};
   let scanClock=0;
   let last=performance.now(),shade=.35;
+  function sampleLocal(field:ReturnType<typeof cloudMap>){
+    const {cover,motion,types}=field;
+    const width=Math.sqrt(types.length/4),center=(width-1)/2;
+    const spacing=uniforms.mapSize.value/width;
+    const weights=new Float32Array(clouds.length);
+    let count=0,ice=0,depth=0,low=0,area=0;
+    for(let y=-4;y<=4;y++)for(let x=-4;x<=4;x++){
+      const start=4*((center+y)*width+center+x);
+      const drift=(channel:number)=>(motion[start+channel]-128)/1.9*uniforms.elapsed.value*.001;
+      const u=center+x+Math.round((uniforms.observer.value.x-drift(0))/spacing);
+      const v=center+y+Math.round((uniforms.observer.value.z-drift(1))/spacing);
+      if(u<0||u>=width||v<0||v>=width)continue;
+      const i=4*(v*width+u);
+      if(!motion[i+3])continue;
+      count++;
+      const id=types[i]-1;
+      if(id<0)continue;
+      const amount=Math.min(1,(cover[i]+cover[i+1]+cover[i+2])/255);
+      area+=amount;
+      low+=cover[i]/255;
+      weights[id]+=amount;
+      depth+=amount*(opticalDepth(types[i+1])??clouds[id][7]);
+      ice+=amount*(types[i+2]===4?1:types[i+2]===3?.5:0);
+    }
+    if(!count)return;
+    optics.cover=area/count;
+    optics.low=Math.max(low/count,uniforms.lowerDeck.value*optics.cover);
+    optics.depth=area?depth/area:0;
+    optics.ice=area?ice/area:0;
+    const names=clouds.map(([name],i)=>({name:name.split(' ')[0],weight:weights[i]}))
+      .filter(t=>t.weight>area*.12).sort((a,b)=>b.weight-a.weight);
+    const summary=Array.from(new Set(names.map(t=>t.name))).slice(0,2);
+    const text=summary.length?'Likely nearby · '+summary.join(' and '):'Clear nearby';
+    if(label.textContent!==text)label.textContent=text;
+  }
   function update(camera:T.Camera){
     const now=performance.now(),dt=(now-last)/1000;
     last=now;
@@ -36,6 +79,10 @@ export function weatherSky(elevation:number){
     uniforms.elapsed.value=Math.max(0,(now-scanClock)/1000);
     uniforms.observer.value.copy(camera.position).multiplyScalar(.001);
     uniforms.observer.value.y+=elevation*.001;
+    if(nearby&&now>=nextSample){
+      sampleLocal(nearby);
+      nextSample=now+2000;
+    }
     return shade;
   }
   function apply(data?:Weather){
@@ -43,17 +90,22 @@ export function weatherSky(elevation:number){
     const ceiling=report?.layers.find(l=>l.feet>0&&['BKN','OVC','VV'].includes(l.cover));
     const lowest=ceiling??report?.layers.find(l=>l.feet>0);
     const low=lowest?Math.max(.16,lowest.feet*.0003048):elevation*.001+(p?.lcl??850)/1000;
-    const thunder=(p?.code??0)>=95||report?.layers.some(l=>l.type==='CB');
+    const thunder=report?.thunder||(p?.code??0)>=95||report?.layers.some(l=>l.type==='CB');
     const levels=p?.levels??[.35,.49,.19].map((cover,i)=>({cover,wind:[0,0],height:[850,3500,9000][i],humidity:50}));
     const codes=[
-      thunder?5:p&&p.rain>.15?6:p&&p.cape>450?4:low<.5?1:levels[0].cover>.55?2:3,
+      thunder?5:report?.rain||(p?.rain??0)>.15?6:p&&p.cape>450?4:low<.5?1:levels[0].cover>.55?2:3,
       levels[1].cover>.68?7:levels[1].wind[0]>14&&levels[1].humidity>65?8:0,
       levels[2].cover>.65?10:levels[2].humidity>70?11:9
     ];
     const dominant=levels.reduce((best,l,i)=>l.cover>levels[best].cover?i:best,0);
-    const field=sat?cloudMap(sat,p?.temperature??15,levels[dominant].wind,[low+.55,4.2,9][dominant]):null;
+    const field=sat?cloudMap(sat,p?.temperature??15,levels[dominant].wind,[low+.55,4.2,9][dominant],{
+      thunder,rain:report?.rain||(p?.rain??0)>.15,cape:p?.cape,
+      towering:report?.layers.some(l=>l.type==='TCU'),wave:codes[1]===8
+    }):null;
+    nearby=field;
+    nextSample=0;
     if(sat&&field){
-      for(const [tex,bytes] of [[map,field.cover],[motion,field.motion]] as const){
+      for(const [tex,bytes] of [[map,field.cover],[motion,field.motion],[typeMap,field.types]] as const){
         tex.dispose();
         tex.image={data:bytes,width:sat.width,height:sat.width};
         tex.needsUpdate=true;
@@ -89,6 +141,13 @@ export function weatherSky(elevation:number){
       winds[i].fromArray(measured&&(i===moving||!p)?measured.wind:level.wind);
       transmission*=1-cover*(1-Math.exp(-extinction*.52));
     });
+    if(!field){
+      label.textContent='';
+      optics.cover=1-transmission;
+      optics.depth=clouds[codes[dominant]][7];
+      optics.low=levels[0].cover;
+      optics.ice=levels[2].cover;
+    }
     shade=field?(.8*field.local+.2*(1-transmission)):1-transmission;
   }
   apply();
@@ -130,5 +189,5 @@ export function weatherSky(elevation:number){
     if(location.protocol==='file:')label.textContent='Offline sky';
     else void refresh();
   }
-  return {uniforms,update,connect};
+  return {uniforms,update,connect,optics};
 }

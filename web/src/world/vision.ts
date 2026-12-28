@@ -88,32 +88,50 @@ export function vision(renderer:T.WebGLRenderer, camera:T.PerspectiveCamera, rig
     #include <packing>
     uniform sampler2D source,depthMap,bloom,occluders;
     uniform mat4 world,invProjection,lightMatrix;
-    uniform vec3 sunDir,direct,ambient;
+    uniform vec3 sunDir,direct,ambient,haze;
+    uniform vec4 air;
+
+    // Exact integral of exp(-height / scaleHeight) along a straight ray.
+    // A first-order expansion avoids cancellation close to the horizon.
+    float airColumn(float distanceM,float vertical){
+      float h=vertical*distanceM*air.z;
+      return distanceM*(abs(h)<.001?1.-.5*h:(1.-exp(-h))/h);
+    }
     void main(){
-      vec4 eye=invProjection*vec4(st*2.-1.,texture2D(depthMap,st).r*2.-1.,1.);
+      float depth=texture2D(depthMap,st).r;
+      vec4 eye=invProjection*vec4(st*2.-1.,depth*2.-1.,1.);
       vec3 offset=mat3(world)*(eye.xyz/eye.w);
       vec3 ray=normalize(offset);
-      float distanceM=min(58.,length(offset));
-      vec3 start=(lightMatrix*world[3]).xyz;
-      vec3 segment=mat3(lightMatrix)*ray*distanceM;
-      float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
-      float lit=0.,mass=0.;
-      // Integrate light lost to real occluders along the visible ray only.
-      for(int i=0;i<12;i++){
-        float t=(float(i)+jitter)/12.;
-        vec3 q=start+segment*t;
-        float density=exp(-max(-.6,ray.y*t*distanceM*.086));
-        vec3 border=abs(q*2.-1.);
-        float outside=smoothstep(.72,1.,max(border.x,max(border.y,border.z)));
-        float visibility=step(q.z-.0002,unpackRGBAToDepth(texture2D(occluders,q.xy)));
-        lit+=density*mix(visibility,1.,outside);
-        mass+=density;
+      // The sky already integrates the atmosphere aloft. Blend only its
+      // near-ground boundary layer, with a longer path along the horizon.
+      float distanceM=depth>=1.?60.+520.*exp(-max(0.,ray.y)*15.):length(offset);
+      float nearM=min(58.,distanceM);
+      float transmission=exp(-air.y*airColumn(distanceM,ray.y));
+      float nearLoss=1.-exp(-air.y*airColumn(nearM,ray.y));
+      float blocked=0.;
+      if(air.x>.025){
+        vec3 start=(lightMatrix*world[3]).xyz;
+        vec3 segment=mat3(lightMatrix)*ray*nearM;
+        float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+        // Preserve shafts in the filtered shadow region. Beyond it only
+        // the analytically integrated atmosphere contributes.
+        for(int i=0;i<10;i++){
+          vec3 q=start+segment*((float(i)+jitter)*.1);
+          vec3 border=abs(q*2.-1.);
+          float outside=smoothstep(.72,1.,max(border.x,max(border.y,border.z)));
+          float shadow=step(unpackRGBAToDepth(texture2D(occluders,q.xy)),q.z-.0002);
+          blocked+=shadow*(1.-outside)*.1;
+        }
       }
-      float mu=max(0.,dot(ray,sunDir));
-      float phase=.46+.78*pow(mu,5.)+2.8*pow(mu,36.);
-      float opacity=1.-exp(-.00225*distanceM*mass/12.);
-      vec3 air=ambient*.22+direct*phase*lit/mass;
-      vec3 c=mix(texture2D(source,st).rgb,air,opacity)+.095*texture2D(bloom,st).rgb;
+      float mu=dot(ray,sunDir);
+      float g=air.w;
+      float phase=(1.-g*g)/pow(1.+g*g-2.*g*mu,1.5);
+      vec3 diffuse=mix(ambient,haze,.7)*(.34+.11*air.x);
+      vec3 beam=direct*(.12+.084*phase);
+      vec3 sourceColor=texture2D(source,st).rgb;
+      vec3 c=sourceColor*transmission+diffuse*(1.-transmission);
+      c+=beam*max(0.,1.-transmission-nearLoss*blocked);
+      c+=(.048+.043*air.x)*texture2D(bloom,st).rgb;
       // Smooth shoulder for bright clouds, preserving the darker foliage.
       vec3 excess=max(c-.62,0.);
       c=min(c,vec3(.62))+.38*(1.-exp(-excess/.38));
@@ -122,7 +140,8 @@ export function vision(renderer:T.WebGLRenderer, camera:T.PerspectiveCamera, rig
     }`,{
     source:{value:frame.texture},depthMap:{value:frame.depthTexture},bloom:{value:blurred.texture},
     occluders:shadowTex,world:{value:camera.matrixWorld},invProjection:{value:camera.projectionMatrixInverse},
-    lightMatrix:{value:shadow.matrix},sunDir:{value:direction},direct,ambient:{value:fill.color}
+    lightMatrix:{value:shadow.matrix},sunDir:{value:direction},direct,ambient:{value:fill.color},
+    air:{value:rig.air},haze:{value:rig.haze}
   });
   function render(scene:T.Scene){
     renderer.getDrawingBufferSize(resolution);

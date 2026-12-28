@@ -3,7 +3,7 @@ import { SeededRandom } from '../utils/prng';
 import { SharedDishBundleData } from './sharedAssets';
 import { woodyGeometry, plantMaterial } from './plantGeometry';
 
-type PlantSite = { x:number; y:number; z:number; scale:number; yaw:number; tone:number };
+type PlantSite = { x:number; y:number; z:number; scale:number; yaw:number; tone:number; variant:number };
 
 // Each cell holds fixed world positions. Select a mesh by range, keeping the
 // same orientation and dimensions at every level and when turning around.
@@ -15,38 +15,54 @@ function grove(scene:T.Scene, sites:PlantSite[], oak:boolean, sources?:T.Vector3
     if (!cells.has(key)) cells.set(key,[]);
     cells.get(key)!.push(plant);
   }
-  const variants=3;
-  const sockets:T.Vector3[][]=[[],[],[]];
+  const variants=oak?7:4;
+  const sockets=Array.from({length:variants},()=>[] as T.Vector3[]);
   const up=new T.Vector3(0,1,0);
-  const shapes=Array.from({length:3},(_,level)=>
-    Array.from({length:variants},(_,i)=>woodyGeometry(oak,level,i,sockets[i])));
   const transform=new T.Object3D();
   const color=new T.Color();
-  const ranges=oak?[84,245,1050]:[25,89,640];
-  const groups=shapes.flatMap(row=>row.map(geometry=>({
-    geometry, list:[] as PlantSite[], mesh:null as T.InstancedMesh|null
-  })));
+  const ranges=oak?[43,158,385,1050]:[22,86,640];
+  const far=ranges[ranges.length-1];
+  // An all-around instance buffer intersects every camera frustum. Batch
+  // separately by azimuth so Three can cull entire swaths behind the viewer
+  // on every turn, including a distinct culling pass for the sun camera.
+  const sectors=6;
+  const shapes=ranges.map((_,level)=>Array.from({length:variants},(_,i)=>
+    woodyGeometry(oak,level,i,level===0?sockets[i]:undefined)));
+  const groups=shapes.flatMap((row,level)=>row.flatMap(geometry=>
+    Array.from({length:sectors},()=>({
+      geometry,level,list:[] as PlantSite[],mesh:null as T.InstancedMesh|null
+    }))));
   return (p:T.Vector3)=>{
     if(sources)sources.length=0;
     for (const g of groups) g.list.length=0;
     for (const cell of cells.values()) {
-      if (Math.hypot(cell[0].x-p.x,cell[0].z-p.z)>ranges[2]+edge*1.42) continue;
+      if (Math.hypot(cell[0].x-p.x,cell[0].z-p.z)>far+edge*1.42) continue;
       for (const site of cell) {
-        const d=(site.x-p.x)**2+(site.z-p.z)**2;
-        if (d>ranges[2]**2) continue;
-        const level=d<ranges[0]**2?0:d<ranges[1]**2?1:2;
-        const variant=Math.floor(Math.abs(site.x*17+site.z*13))%variants;
+        const dx=site.x-p.x,dz=site.z-p.z;
+        const d=dx*dx+dz*dz;
+        if(d>far*far)continue;
+        // Approximate angular size. Always retain the exact twigs inside
+        // the 38 m wind emitter radius, even on the smallest oak.
+        const scale=oak?Math.max(.94,site.scale):Math.max(.58,site.scale);
+        const range=d/(scale*scale);
+        const level=range<ranges[0]**2?0:range<ranges[1]**2?1:oak&&range>ranges[2]**2?3:2;
+        const sector=Math.floor((Math.atan2(dz,dx)+Math.PI)*sectors/(Math.PI*2))%sectors;
+        const variant=site.variant;
         if(sources && d<38**2){
           const offset=new T.Vector3(site.x,site.y,site.z);
           for(const bud of sockets[variant]){
             sources.push(bud.clone().multiplyScalar(site.scale).applyAxisAngle(up,site.yaw).add(offset));
           }
         }
-        groups[level*variants+variant].list.push(site);
+        groups[(level*variants+variant)*sectors+sector].list.push(site);
       }
     }
     for (const group of groups) {
       const count=group.list.length;
+      if(!count){
+        if(group.mesh)group.mesh.visible=false;
+        continue;
+      }
       if (!group.mesh || group.mesh.instanceMatrix.count<count) {
         if(group.mesh) {
           scene.remove(group.mesh);
@@ -54,13 +70,13 @@ function grove(scene:T.Scene, sites:PlantSite[], oak:boolean, sources?:T.Vector3
         }
         const capacity=2**Math.ceil(Math.log2(Math.max(16,count)));
         group.mesh=new T.InstancedMesh(group.geometry,plantMaterial,capacity);
-        group.mesh.castShadow=!shapes[2].includes(group.geometry);
+        group.mesh.castShadow=group.level<2;
         group.mesh.receiveShadow=true;
         scene.add(group.mesh);
       }
       const mesh=group.mesh;
       mesh.count=count;
-      mesh.visible=count>0;
+      mesh.visible=true;
       for(let i=0;i<count;i++){
         const site=group.list[i];
         transform.position.set(site.x,site.y,site.z);
@@ -102,7 +118,8 @@ export function hillsideBrush(
     if (mask[v * size + u] || Math.hypot(x - 10, z - 140) < 29) return;
     const y = height(x, z);
     const yaw=rng.range(0,Math.PI*2);
-    shrubs.push({x,y:y-.075,z,scale,yaw,tone:rng.range(.51,.92)});
+    const variant=Math.floor(Math.abs(x*17+z*13))%4;
+    shrubs.push({x,y:y-.075,z,scale,yaw,tone:rng.range(.51,.92),variant});
   }
   function patch(x: number, z: number) {
     const n = rng.int(4, 13);
@@ -113,9 +130,12 @@ export function hillsideBrush(
     }
   }
   for (const inst of bundle.instances) {
-    if(bundle.manifest.assetTypes[inst.typeId].startsWith('oak_')){
+    const oak=/^oak_(live|blue)_(\d+)$/.exec(bundle.manifest.assetTypes[inst.typeId]);
+    if(oak){
       const x=inst.east,z=-inst.north;
-      trees.push({x,y:height(x,z),z,scale:inst.scale,yaw:-inst.yawRad,tone:.61});
+      const variant=oak[1]==='live'?Number(oak[2])%4:4+Number(oak[2])%3;
+      const tone=.67+.14*Math.sin(x*.13+z*.31);
+      trees.push({x,y:height(x,z),z,scale:inst.scale,yaw:-inst.yawRad,tone,variant});
     }
     if (/^(coyote_brush|shrub_)/.test(bundle.manifest.assetTypes[inst.typeId])) {
       patch(inst.east, -inst.north);
