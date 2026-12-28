@@ -17,7 +17,7 @@ try {
   const { BAY_AREA_TRAILS } = await load('trails/trailData');
   const { ProgressionManager } = await load('game/progression');
   const { RealHeightmapTerrain } = await load('world/realTerrain');
-  const { FirstPersonController } = await load('player/firstPersonController');
+  const { FirstPersonController, hikingPace } = await load('player/firstPersonController');
   const { CollisionWorld } = await load('world/colliders');
   const manifest = JSON.parse(await readFile('public/shared/dish/dish_manifest.json', 'utf8'));
   const heights = await readFile('public/shared/dish/height_513.bin');
@@ -53,6 +53,24 @@ try {
   assert.ok(player.getSnapshot().distanceWalkedMiles > 0);
   restored.flush();
   assert.ok(new ProgressionManager().getData().totalMilesHiked > 0.02, 'Short walk was lost on save');
+  assert.equal(hikingPace(1.5, 0, 'paved', false), 1.5);
+  assert.ok(hikingPace(1.5, -0.05, 'paved', false) > 1.5);
+  for (const slope of [-0.25, 0.25]) assert.ok(hikingPace(1.5, slope, 'paved', false) < 1.5);
+  assert.ok(hikingPace(1.5, 0, 'gravel', true) < hikingPace(1.5, 0, 'gravel', false));
+  const flat = Object.assign(Object.create(terrain), {
+    getHeight: () => 0, getSurfaceAt: () => 'paved', isInsideWater: () => false,
+  });
+  player.setTerrain(flat, new CollisionWorld());
+  player.teleportToPoint(0, 0, 0, -1);
+  input('keydown', 'KeyW');
+  input('keydown', 'Space');
+  for (let i = 0; i < 20; i++) player.update(0.05);
+  assert.equal(player.getSnapshot().y, 0);
+  assert.ok(Math.abs(player.getSnapshot().z + 1.5) < 0.001);
+  input('keydown', 'ShiftLeft');
+  for (let i = 0; i < 20; i++) player.update(0.05);
+  assert.ok(Math.abs(player.getSnapshot().z + 4.7) < 0.001);
+  console.log('PASS • Pace, grade, wet footing and grounded movement');
   console.log('PASS • Stanford Dish landmarks, Fast Travel, Journal completion, walking and reload');
 } finally {
   await vite.close();

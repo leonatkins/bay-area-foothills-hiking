@@ -865,7 +865,9 @@ class BayAreaHikingApp {
     const pacificTime = this.weatherClock.getPacificTime();
     const cutscenePose = this.cutscene.update(dt);
 
-    this.controller.update(dt, cutscenePose);
+    const wet = this.currentWeather.condition === 'rain' ||
+      this.currentWeather.condition === 'drizzle' || this.currentWeather.precipMm > 0.1;
+    this.controller.update(dt, cutscenePose, wet);
     const snap = this.controller.getSnapshot();
 
     if (this.activeWorld) {

@@ -36,3 +36,8 @@ Progress lives in browser storage where available. Changing browsers, file paths
 - Fixed a mismatch between the six Stanford Dish Landmark identifiers used by terrain and the list checked by the Journal. Match both benches by ID, preserve the correct route fractions and keep stored records intact. Walking after Fast Travel to another Landmark no longer awards the starting gate.
 - Save partial walks when the tab hides or unloads. Use elapsed walking time for autosaves. Checking the Watch while seated now returns to the bench. Added direct gear shortcuts, a prompt toggle and key-repeat protection.
 - Added `npm test` in `web/`. It reads the real Dish manifest and height data, checks Landmark alignment and completion, simulates Fast Travel and a short walk, and reloads the Journal. This test and TypeScript/Vite passed.
+
+### Walking pass
+
+- Replaced sprint-like defaults with 1.5 m/s walking and 3.2 m/s jogging on dry, level pavement. Applied Tobler's grade curve relative to flat ground, provisional loose/wet surface factors and a gentler head motion. Removed jumping. Preserve seated height when looking around on a bench.
+- Extended the regression test with measured one-second walks and jogs, gentle and steep slopes, wet gravel and Space while walking. Tests and production build passed. Steep-slope blocking, small obstacle handling and field calibration remain open under RB-005.
