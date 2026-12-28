@@ -70,13 +70,25 @@ try {
   const player = new FirstPersonController(new PerspectiveCamera(), new EventTarget(), {
     onWalkStep: (...args) => restored.onWalkStep(...args),
   });
-  player.setTerrain(terrain, new CollisionWorld());
-  player.teleportToLandmark(terrain.landmarks[0]);
+  const gate = terrain.landmarks[0];
+  const colliders = new CollisionWorld();
+  const yaw = -Math.atan2(gate.tangent.x, -gate.tangent.z);
+  for (const x of [-2.6, 2.6]) {
+    colliders.addLocalCircle(gate.teleportPos.x, gate.teleportPos.z, yaw, x, 0, 0.35);
+  }
+  player.setTerrain(terrain, colliders);
   const input = (type, code) => window.dispatchEvent(Object.assign(new Event(type), { code }));
+  player.teleportToPoint(gate.teleportPos.x - gate.tangent.x, gate.teleportPos.z - gate.tangent.z,
+    gate.tangent.x, gate.tangent.z);
   input('keydown', 'KeyW');
   for (let i = 0; i < 20; i++) player.update(0.05);
   input('keyup', 'KeyW');
-  assert.ok(player.getSnapshot().distanceWalkedMiles > 0);
+  const position = player.getSnapshot();
+  assert.ok(position.distanceWalkedMiles > 0);
+  const forward = (position.x - gate.teleportPos.x) * gate.tangent.x +
+    (position.z - gate.teleportPos.z) * gate.tangent.z;
+  assert.ok(forward > 0, 'Starting gate blocks the center of the Trail');
+  console.log('PASS • Walk between the Trailhead gate posts');
   restored.flush();
   assert.ok(new ProgressionManager().getData().totalMilesHiked > 0.02, 'Short walk was lost on save');
   assert.equal(hikingPace(1.5, 0, 'paved', false), 1.5);

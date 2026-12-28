@@ -53,3 +53,10 @@ Progress lives in browser storage where available. Changing browsers, file paths
 - The first blind review covered all seven F5 views. White rocks, washed-out Dish highlights, angular foliage, uniform soils, repetitive buildings and low-contrast signage were visible. No field photos are available for a matched comparison.
 - Use the existing path samples to calculate distance to pavement in a 2048 × 2048 single-channel texture. Use the same configured width for footwear and visual edges. Release terrain resources when leaving Stanford Dish. The geometry-only boulder scans now receive vertex normals and three-axis projection of the existing Franciscan rock material. Reduced indirect sky fill alongside the sun and ambient light. These material and lighting choices still require field calibration.
 - Expanded `npm test` to check all 321 route samples, a distant unpaved location, a centered simulated hawk and persistence of its sighting. All regression checks passed. Rebuilt with `npm run playtest`. This is still WebGL with F1–F5.
+
+### Final playtest checks for build `0c5fda6`
+
+- Captured all seven Stanford Dish shot IDs again in Chromium at F5, 800 × 450, with clear-weather test data. All seven completed without shader or page errors. Software WebGL reported readback stalls. Shots 06 and 07 share a pose.
+- A second independent blind reviewer found no obvious blocker in the stills. The gate appeared to cross the path. Confirmed only the posts have colliders and added a test that walks through the center. All five test groups passed.
+- Remaining issues include oval clouds, low Dish contrast, partial occlusion by a tree, angular vegetation, repeated buildings and grass, stretched hillside textures and flat foreground structures. Track these under RB-002 and RB-003. No verified photo pairs or hardware performance results yet.
+- The handoff ZIP contains the standalone HTML and a short controls guide. Verified ZIP integrity and byte equality with the portable build. Rebuild from this branch with `npm run playtest`. Generated copies stay outside version control.
