@@ -22,6 +22,13 @@ export class ProgressionManager {
     this.data = loadJournalData();
   }
 
+  public flush(): void {
+    if (this.saveTimer > 0) {
+      saveJournalData(this.data);
+      this.saveTimer = 0;
+    }
+  }
+
   public getData(): JournalData {
     return this.data;
   }
@@ -49,7 +56,12 @@ export class ProgressionManager {
     this.lastElevationFt = null;
   }
 
-  public onFastTravel(_destinationLandmarkId: string | null): void {
+  public onFastTravel(destinationLandmarkId: string | null): void {
+    if (destinationLandmarkId !== this.activeTrail?.landmarks[0]?.id) {
+      this.spawnedTrailheadLandmarkId = null;
+    } else {
+      this.spawnedTrailheadLandmarkId = destinationLandmarkId;
+    }
     this.metersWalkedSinceFastTravel = 0;
     this.lastElevationFt = null;
   }

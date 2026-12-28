@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createServer } from 'vite';
+import { PerspectiveCamera } from 'three';
+
+// Exercise the production TypeScript against the actual Dish bundle, without a GPU.
+const vite = await createServer({ server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+try {
+  const store = new Map();
+  Object.defineProperty(globalThis, 'localStorage', { value: {
+    getItem: key => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, value),
+  }, configurable: true });
+  globalThis.window = new EventTarget();
+  globalThis.document = new EventTarget();
+  const load = path => vite.ssrLoadModule('/src/' + path + '.ts');
+  const { BAY_AREA_TRAILS } = await load('trails/trailData');
+  const { ProgressionManager } = await load('game/progression');
+  const { RealHeightmapTerrain } = await load('world/realTerrain');
+  const { FirstPersonController } = await load('player/firstPersonController');
+  const { CollisionWorld } = await load('world/colliders');
+  const manifest = JSON.parse(await readFile('public/shared/dish/dish_manifest.json', 'utf8'));
+  const heights = await readFile('public/shared/dish/height_513.bin');
+  const heightU16 = new Uint16Array(heights.buffer, heights.byteOffset, heights.length / 2);
+  const trail = BAY_AREA_TRAILS.find(t => t.id === manifest.trailId);
+  const terrain = new RealHeightmapTerrain(trail, { manifest, heightU16, instances: [] });
+  const ids = manifest.landmarks.map(l => l.id);
+  assert.deepEqual(trail.landmarks.map(l => l.id), ids);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.deepEqual(terrain.landmarks.map(l => l.def.t), manifest.landmarks.map(l => l.t));
+  assert.deepEqual(trail.landmarks.map(l => l.t), manifest.landmarks.map(l => l.t));
+  const progress = new ProgressionManager();
+  progress.onTrailLoaded(trail, ids[0]);
+  assert.equal(progress.recordLandmark(trail.id, terrain.landmarks[0]), 'visited');
+  progress.onFastTravel(ids[1]);
+  progress.onWalkStep(41, 0.02, 300, 0.05);
+  assert.equal(progress.getData().entries[ids[0]].tier, 'visited', 'Walking elsewhere credited the Trailhead');
+  for (const lm of terrain.landmarks) {
+    assert.equal(progress.recordLandmark(trail.id, lm), 'hiked');
+  }
+  const restored = new ProgressionManager();
+  assert.equal(restored.isTrailCompleted(trail), true);
+  assert.equal(restored.getTrailStats(trail).hiked, ids.length);
+  const player = new FirstPersonController(new PerspectiveCamera(), new EventTarget(), {
+    onWalkStep: (...args) => restored.onWalkStep(...args),
+  });
+  player.setTerrain(terrain, new CollisionWorld());
+  player.teleportToLandmark(terrain.landmarks[0]);
+  const input = (type, code) => window.dispatchEvent(Object.assign(new Event(type), { code }));
+  input('keydown', 'KeyW');
+  for (let i = 0; i < 20; i++) player.update(0.05);
+  input('keyup', 'KeyW');
+  assert.ok(player.getSnapshot().distanceWalkedMiles > 0);
+  restored.flush();
+  assert.ok(new ProgressionManager().getData().totalMilesHiked > 0.02, 'Short walk was lost on save');
+  console.log('PASS • Stanford Dish landmarks, Fast Travel, Journal completion, walking and reload');
+} finally {
+  await vite.close();
+}

@@ -8,6 +8,8 @@ Open `Bay-Area-Foothills.html` in a WebGL2 browser with hardware acceleration. F
 
 Click to look around or hold and drag. Use **WASD** to walk, **Shift** to jog, **E** to interact, **G** for the Backpack, **M** for the Trail Map and **R** to flip to the Regional Map. **T** raises the Watch, **F** opens the Weather Forecast and **L** switches the Headlamp. **Esc** stows gear or releases the pointer. Use **F1–F5** to change quality.
 
+Press **J** to read the Journal and **A/D** to turn pages. **B** raises Binoculars, **K** raises the Compass and **C** raises the Camera. Click or press **E** with the Camera raised to download a PNG. Repeat a gear shortcut to stow that item. **H** hides or restores the corner prompts for an uninterrupted view.
+
 Progress lives in browser storage where available. Changing browsers, file paths or origins can start a separate Journal. A portable copy contains game assets only. It does not carry personal progress.
 
 ## Development log
@@ -28,3 +30,9 @@ Progress lives in browser storage where available. Changing browsers, file paths
 
 - Partitioned scanned shrubs and boulders into 128 m cells. Three.js can now skip entire cells outside the viewing and shadow frustums. Placements, collision geometry and materials are unchanged. Release instancing buffers when leaving the Trail.
 - Rebuilt the portable file and captured the same two Trailhead frames at F1 in software Chromium. The second frame plus screenshot took about 6.8 seconds versus 11.6 seconds in the previous run. These single samples include readback and are diagnostic only. Software rendering remains too slow for interactive use here. Hardware FPS is unmeasured.
+
+### Trail records and controls
+
+- Fixed a mismatch between the six Stanford Dish Landmark identifiers used by terrain and the list checked by the Journal. Match both benches by ID, preserve the correct route fractions and keep stored records intact. Walking after Fast Travel to another Landmark no longer awards the starting gate.
+- Save partial walks when the tab hides or unloads. Use elapsed walking time for autosaves. Checking the Watch while seated now returns to the bench. Added direct gear shortcuts, a prompt toggle and key-repeat protection.
+- Added `npm test` in `web/`. It reads the real Dish manifest and height data, checks Landmark alignment and completion, simulates Fast Travel and a short walk, and reloads the Journal. This test and TypeScript/Vite passed.

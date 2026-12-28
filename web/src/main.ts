@@ -66,6 +66,7 @@ class BayAreaHikingApp {
   private recordableLandmark: ResolvedLandmark | null = null;
   private spottedWildlife: SpottedWildlifeTarget | null = null;
   private isRestingOnBench = false;
+  private checkingWatchOnBench = false;
 
   private readonly clock = new THREE.Clock();
   private readonly frustum = new THREE.Frustum();
@@ -102,8 +103,8 @@ class BayAreaHikingApp {
       onFootstep: (surface, isJogging) => {
         this.audio.playFootstep(surface, isJogging);
       },
-      onWalkStep: (deltaMeters, deltaMiles, elevFt) => {
-        this.progression.onWalkStep(deltaMeters, deltaMiles, elevFt, 0.016);
+      onWalkStep: (deltaMeters, deltaMiles, elevFt, dt) => {
+        this.progression.onWalkStep(deltaMeters, deltaMiles, elevFt, dt);
       },
     });
     this.controller.setSensitivity(prefs.mouseSensitivity, prefs.invertY);
@@ -285,7 +286,10 @@ class BayAreaHikingApp {
 
   private setMode(next: DiegeticMode): void {
     if (this.mode === 'cutscene' && next !== 'hiking') return;
-    if (this.mode === 'bench' && next !== 'bench' && next !== 'watch') {
+    if (this.checkingWatchOnBench && next === 'hiking') next = 'bench';
+    const seated = this.mode === 'bench' || this.checkingWatchOnBench;
+    this.checkingWatchOnBench = seated && next === 'watch';
+    if (seated && next !== 'bench' && next !== 'watch') {
       this.controller.standUpFromBench();
       this.isRestingOnBench = false;
     }
@@ -316,7 +320,7 @@ class BayAreaHikingApp {
       next === 'backpack' || next === 'trail-map' || next === 'regional-map' || next === 'journal';
     if (usesFingerPointer) {
       this.controller.setControlMode(false, false);
-    } else if (next === 'bench') {
+    } else if (next === 'bench' || this.checkingWatchOnBench) {
       this.controller.setControlMode(false, true);
     } else if (next === 'cutscene') {
       this.controller.setControlMode(false, false);
@@ -476,6 +480,11 @@ class BayAreaHikingApp {
 
   private bindInputs(): void {
     const unlockAudio = () => this.audio.unlock();
+    window.addEventListener('pagehide', () => this.progression.flush());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.progression.flush();
+    });
+    window.addEventListener('blur', () => { this.isRestingOnBench = false; });
 
     window.addEventListener('mousemove', (e) => {
       this.pointerNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
@@ -527,9 +536,24 @@ class BayAreaHikingApp {
       this.controller.requestPointerLock();
     });
 
+    const gearKeys: Partial<Record<string, DiegeticMode>> = {
+      KeyB: 'binoculars', KeyC: 'camera', KeyJ: 'journal', KeyK: 'compass',
+    };
     window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
       unlockAudio();
       if (this.mode === 'cutscene') return;
+
+      const gear = gearKeys[e.code];
+      if (gear) {
+        e.preventDefault();
+        this.setMode(this.mode === gear ? 'hiking' : gear);
+        return;
+      }
+      if (e.code === 'KeyH') {
+        document.querySelector('.action-corner')?.classList.toggle('hidden');
+        return;
+      }
 
       // 5 Quality Presets via F1-F5 (matching Desktop Edition!)
       const presetMap: Record<string, [GraphicsQuality, string]> = {
@@ -751,7 +775,7 @@ class BayAreaHikingApp {
         }
         if (info.current > 1) actions.push({ key: 'A', label: 'Previous Page' });
         if (info.current < info.total) actions.push({ key: 'D', label: 'Next Page' });
-        actions.push({ key: 'G', label: 'Close Journal' });
+        actions.push({ key: 'J', label: 'Close Journal' });
         break;
       }
 

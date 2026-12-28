@@ -48,7 +48,7 @@ export class RealHeightmapTerrain extends TrailTerrain {
     }
     this.landmarks.length = 0;
     for (const lm of bundle.manifest.landmarks) {
-      const def = trail.landmarks.find((d) => d.kind === lm.kind) ?? {
+      const def = trail.landmarks.find((d) => d.id === lm.id) ?? {
         id: lm.id,
         name: lm.name,
         kind: lm.kind as TrailDefinition['landmarks'][number]['kind'],
@@ -57,7 +57,7 @@ export class RealHeightmapTerrain extends TrailTerrain {
         hasBulletin: lm.hasBulletin,
       };
       this.landmarks.push({
-        def: { ...def, id: lm.id, name: lm.name, hasBulletin: lm.hasBulletin },
+        def: { ...def, t: lm.t, name: lm.name, hasBulletin: lm.hasBulletin },
         teleportPos: { x: lm.roadEast, y: lm.roadZ, z: -lm.roadNorth },
         propPos: { x: lm.propEast, y: lm.propZ, z: -lm.propNorth },
         tangent: { x: lm.tanEast, z: -lm.tanNorth },

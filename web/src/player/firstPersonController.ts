@@ -6,7 +6,7 @@ import { CollisionWorld } from '../world/colliders';
 export interface ControllerCallbacks {
   onPointerLockChange?: (locked: boolean) => void;
   onFootstep?: (surface: SurfaceKind, isJogging: boolean) => void;
-  onWalkStep?: (deltaMeters: number, deltaMilesDisplay: number, elevationFt: number) => void;
+  onWalkStep?: (deltaMeters: number, deltaMilesDisplay: number, elevationFt: number, dt: number) => void;
 }
 
 export class FirstPersonController {
@@ -297,7 +297,7 @@ export class FirstPersonController {
           if (moving) {
             const milesDelta = this.terrain.metersToDisplayMiles(moved);
             const elev = this.terrain.heightToElevationFt(this.pos.y);
-            this.callbacks.onWalkStep?.(moved, milesDelta, elev);
+            this.callbacks.onWalkStep?.(moved, milesDelta, elev, clampedDt);
           }
         }
       }
