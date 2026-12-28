@@ -13,7 +13,7 @@ Bay Area Foothills must feel indistinguishable from standing on a real San Franc
 | Dimension | Pass Bar |
 | :--- | :--- |
 | **Visual Realism** | Side-by-side comparison of live browser renders against **real-life Bay Area Trail photographs** of the exact same scene (matched GPS, heading, FOV, time of day, and season). A scene passes only when it fools a **fresh blinded AI vision-judge subagent** and receives **final human sign-off** from the project owner. |
-| **Performance** | Every hardware-recommended (**green**) **Quality Preset** — explicitly including **`F6 Uncompromised Max`** on the owner's **RTX 5080** — must remain smoothly playable at **`>= 60 FPS`** during live gameplay. |
+| **Performance** | Every hardware-recommended (**green**) **Quality Preset** — explicitly including **`F6 Photorealistic Max`** at 3840 × 2160 output on the owner's **RTX 5080** — must remain smoothly playable at **`>= 60 FPS`** during live gameplay. |
 | **Mechanical & Sensory Realism** | High physical authenticity without tedium: real human pace and slope physics, surface/wetness footing, natural step-over, true magnetic declination, physical optics, and real CC0 field recordings with 3D spatialization/Doppler — strictly **zero HUD** and **zero survival/stamina bars**. |
 | **Real-World Authenticity** | **100% real Bay Area sources** for terrain, path geometry, **Landmarks**, native botanical species, sun/moon/star ephemeris, magnetic declination (`~13.0°E`), live weather, and the 40 km **Distant Vista**. Zero generic biomes or invented landmarks. |
 
@@ -129,7 +129,7 @@ Keep the game contemplative and frictionless (**zero HUD**, **zero stamina/hunge
 ### 6.1 "Stanford Dish First" Vertical Slice Gate
 No remaining Trail (`11` others) may begin full production migration until **Stanford Dish** clears **all four gates**:
 1. **Visual Gate**: All 7 canonical Stanford Dish verification cameras (`dish_manifest.json`) pass the **fresh blinded AI vision-judge** against matched real Stanford Dish photographs **and** receive **final owner sign-off**.
-2. **Performance Gate**: **`F6 Uncompromised Max`** sustains **`>= 60 FPS`** on the owner's **RTX 5080**; hardware probe accurately highlights green/red presets inside the **Journal** back cover with working progressive tiered downloads.
+2. **Performance Gate**: **`F6 Photorealistic Max`** sustains **≥60 rendered FPS** at **3840 × 2160 output** on the owner's **RTX 5080**. Lock adaptive quality and internal resolution for the [benchmark](MILESTONE_3.md#how-a-pass-works). High-quality upscaling is permitted. Exclude generated frames. Verify green/red recommendations in the **Journal** and progressive tiered downloads.
 3. **Mechanical Gate**: True-to-life pace + Tobler slope physics + step-over, `~13.0°E` Compass declination, optical Binoculars sway/focus, and working diegetic Camera/Prints verified.
 4. **Audio Gate**: Real CC0 Bay Area birdsong, footsteps, wind/rain, and live 3D GPS Aircraft Doppler/delay verified.
 
@@ -163,7 +163,7 @@ Before marking any rendering, asset, mechanical, or audio PR/milestone complete:
 
 | ID | Area | Blocker Description | Impacted Preset / Gate | Opened | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `RB-001` | Visual / Benchmark | No curated real-life Stanford Dish reference photographs yet in `docs/references/dish/` | Stanford Dish Visual Gate | 2026-12-27 | **Open** |
+| `RB-001` | Visual / Benchmark | No matched photographs yet for the [Stanford Dish shots](references/dish/COVERAGE.md) | Stanford Dish Visual Gate | 2026-12-27 | **Open** |
 | `RB-002` | Renderer | Current `WebGLRenderer` lacks WebGPU backend, HDR post-processing (AgX, bloom, TAA), GTAO, CSM, and raymarched clouds/marine fog | `F4`–`F6` Visual Gate | 2026-12-27 | **Open** |
 | `RB-003` | Terrain & Assets | Terrain uses `256×256` mesh + `1K` WebP without POM/triplanar/KTX2; flora uses single `LOD2` GLB tier without progressive streaming | `F4`–`F6` Visual Gate | 2026-12-27 | **Open** |
 | `RB-004` | Presets / UX | App has 5 presets (`F1`–`F5`), no `F6 Photorealistic Max`, and no GPU hardware probe (green/red Journal indicators) | Performance & UX Gate | 2026-12-27 | **Open** |

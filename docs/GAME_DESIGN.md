@@ -106,7 +106,7 @@ Build reusable systems across all twelve Trails. Start with Stanford Dish. Impro
 
 Work in focused passes such as bark, insect anatomy or bird behavior. For each pass, record the evidence, reusable improvement, test results, remaining defects and next question. Revisit subjects as knowledge improves. Aim for frequent substantial updates without promising a fixed cadence.
 
-The [Web Edition remains primary](adr/0012-cloud-native-web-flagship-aaa-visuals-and-parked-desktop.md). Milestone 3 remains the rendering priority. Preserve WebGPU-first rendering, WebGL2 fallback, progressive streaming, six Quality Presets and the F6 Photorealistic Max target of at least 60 FPS on RTX 5080. Apply the existing matched-photo review, owner sign-off, performance, mechanical and audio gates before expanding the Stanford Dish pipeline.
+The [Web Edition remains primary](adr/0012-cloud-native-web-flagship-aaa-visuals-and-parked-desktop.md). [Milestone 3](MILESTONE_3.md) remains the rendering priority. Preserve WebGPU-first rendering, WebGL2 fallback, progressive streaming, six Quality Presets and the F6 Photorealistic Max target of at least 60 FPS on RTX 5080. Apply the existing matched-photo review, owner sign-off, performance, mechanical and audio gates before expanding the Stanford Dish pipeline.
 
 The current Action Prompt and bench-only time offsets describe the existing baseline. Future work should retire the prompt and extend personal time controls while preserving the live baseline. Fictional campsites are clearly identified exceptions to geographic reconstruction. Keep them separate from real Landmark records and reference comparisons.
 
