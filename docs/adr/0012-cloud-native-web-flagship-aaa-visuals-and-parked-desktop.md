@@ -7,7 +7,7 @@ We pivot `main` to a **100% cloud-native, Web-first flagship** (`web/` + cross-p
 ## Why
 
 - **Zero local workstation dependency**: Developing, building, running the USGS LiDAR / CC0 photogrammetry / 3D flora / OSM Distant Vista asset pipeline, visually verifying renders, and deploying to Vercel can all happen 100% in the cloud on Linux — eliminating friction from UE 5.3 installs, Windows/Mac local builds, and manual hardware transfers.
-- **Uncompromised AAA visual quality as the flagship goal**: Rather than treating **Web Edition** as a "lightweight compromised companion" to UE 5.3, all rendering investment now concentrates on pushing modern browser graphics (WebGPU / WebGL2 via Three.js) to true AAA photorealism on high-tier **Quality Presets** (`F4 Ultra`, `F5 Photorealistic`), while preserving smooth scalability on `F1`–`F3`.
+- **Uncompromised AAA visual quality as the flagship goal**: Rather than treating **Web Edition** as a "lightweight compromised companion" to UE 5.3, all rendering investment now concentrates on pushing modern browser graphics (WebGPU / WebGL2 via Three.js) to photo-indistinguishable AAA realism across 6 playable **Quality Presets** (`F1`–`F6`), with **`F6 Photorealistic Max`** engineered to sustain `>= 60 FPS` on an RTX 5080 while `F1`–`F5` scale smoothly across hardware (see [`docs/REALISM_ASSURANCE.md`](../REALISM_ASSURANCE.md)).
 - **Clean repository without losing Desktop history**: Parking `desktop/` (UE 5.3 `.uproject`, `Config/`, `Content/`, UE scripts, and 35 MB of UE verification screenshots) on `origin/desktop` preserves all Milestone 1–2 Desktop work intact while keeping `main` lean, searchable, and focused.
 
 ## Technical Direction for AAA Browser Visuals

@@ -113,7 +113,7 @@ The live Bay Area calendar phase synced to the real-world date, driving foothill
 _Avoid_: Biome skin, summer/winter mode, palette preset
 
 **Wildlife**:
-Native Bay Area foothill fauna (such as Red-Tailed Hawks, Mule Deer, Wild Turkeys, and Monarch Butterflies) inhabiting Trails and reacting to hikers.
+Native Bay Area foothill fauna (such as Red-Tailed Hawks, Mule Deer, Wild Turkeys, and Monarch Butterflies) plus authentic Stanford Dish pasture grazing cattle inhabiting Trails and reacting to hikers; Trails remain solitary with no human NPCs.
 _Avoid_: NPCs, mobs, animals, critters
 
 **Aircraft**:
@@ -131,5 +131,5 @@ The archived Unreal Engine 5.3 standalone release preserved on the `desktop` Git
 _Avoid_: UE5 version, PC build, main version
 
 **Quality Preset**:
-A selectable visual fidelity tier (`F1`–`F5`, scaling from portable laptops/mobile up to uncompromised AAA photorealistic rendering) balancing frame rate against rendering realism without changing Trail layout or gameplay.
+One of six playable visual fidelity tiers (`F1`–`F6`, from mobile Battery up to **`F6 Photorealistic Max`** targeting `>= 60 FPS` on RTX 5080) with startup GPU probing highlighting recommended presets **green** and unrecommended presets **red** in the Journal back cover, progressively streaming tier-matched assets without changing Trail layout or gameplay.
 _Avoid_: Graphics mode, quality setting, detail level
