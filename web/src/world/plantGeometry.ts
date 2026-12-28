@@ -152,7 +152,8 @@ export function woodyGeometry(oak:boolean, level:number, variant:number) {
       mesh.whorl(tip,size,size*.88,oak?6:5,tint,detail);
       if(level===0) for(let k=0;k<9;k++) {
         const b=k*2.4+a;
-        mesh.blade(tip,b,size*detail.range(.7,1.54),size*detail.range(-.36,1.25),size*.24,tint);
+        const root=tip.clone().add(radial(b,size*.68,size*detail.range(-.6,.62)));
+        mesh.blade(root,b,size*detail.range(.24,.73),size*detail.range(-.31,.55),size*.13,tint);
       }
     }
   }

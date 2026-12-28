@@ -99,6 +99,11 @@ export async function soilMaterials() {
         `)
         .replace('#include <normal_fragment_maps>',T.ShaderChunk.normal_fragment_maps.replace('texture2D( normalMap, vNormalMapUv )','textureGrad(normalMap,soilUV,uvX,uvY)'))
         .replace('#include <roughnessmap_fragment>',T.ShaderChunk.roughnessmap_fragment.replace('texture2D( roughnessMap, vRoughnessMapUv )','textureGrad(roughnessMap,soilUV,uvX,uvY)')+'\nroughnessFactor = .78 + .22*roughnessFactor;');
+      // Above the soil, blades occlude grazing-angle reflections.
+      if (!path) shader.fragmentShader=shader.fragmentShader.replace('#include <aomap_fragment>', `
+        #include <aomap_fragment>
+        reflectedLight.directSpecular *= .025 * (1. - cover);
+      `);
     };
     return material;
   }
