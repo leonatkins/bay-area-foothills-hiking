@@ -6,7 +6,11 @@ Open `/` in a WebGL2 browser. Tap **Begin hike** to start the guided walk and am
 
 The guided walk uses procedural 3D vegetation and a procedural sky. Soil uses the Foothill Dirt PBR maps with parallax relief. Both the sky and the hillside lighting use the same approximate atmospheric scattering model. The sun stays six degrees above the horizon. The mobile preview uses a dirt path for this study. The real Stanford Dish route is paved.
 
-Use **Sky** before starting or while paused to select one of 12 volumetric cloud formations that occur in California. The default is Altocumulus stratiformis. The cloud density field stays fixed and the selection adjusts the lighting and haze. A link with `?cloud=0` through `?cloud=11` starts with the corresponding menu option. These are illustrative profiles, not current weather.
+The Vercel deployment refreshes `/api/sky` every five minutes. The server samples NOAA GOES-West ABI cloud masks and channel 13 infrared imagery over a 96 km area centred on Stanford Dish. It estimates regional motion by correlating two scans and uses local airport METAR ceilings when available. [Open-Meteo](https://open-meteo.com/) supplies modelled weather and winds at 925, 700 and 300 hPa. A scan timestamp in the start and pause menu is shown in Pacific time.
+
+Up to three procedural layers use the 12 California formation profiles. Layer types, thickness and small-scale structure are estimates. One regional translation cannot resolve individual clouds or all winds at once. Uniform scenes fall back to the model winds when motion cannot be measured. The standalone file and plain Vite preview use the offline sky without the Vercel function. Run `vercel dev` with network access for live data.
+
+Near oaks, leaves detach from procedural twig tips. Dust and leaves use growable buffers. A landed leaf becomes eligible for removal after 45 seconds and needs four continuous seconds outside the camera frustum to disappear.
 
 Run `npm ci` and `npm run build` to produce the static site in `dist/`. Run `npm run standalone` afterward for a self-contained `dist/Stanford-Dish.html`. Some phone file viewers disable JavaScript. Serve the HTML over HTTP or HTTPS in that case.
 

@@ -16,11 +16,17 @@ export const clouds = [
   ['Cirrocumulus stratiformis',0,7.5,.32,1.1,1.15,.46,2.2],
 ] as const;
 
-// Ray march in kilometres through a stationary slab. Sample towards the sun
+// Ray march in kilometres through each advected deck. Sample towards the sun
 // inside the volume to distinguish sunlit edges from dense cloud interiors.
 export const cloudGLSL = `
-  uniform vec4 layer; // base, thickness, scale, stretch
-  uniform vec3 form;  // family, coverage, extinction
+  uniform vec4 decks[3];
+  uniform vec3 forms[3];
+  uniform vec2 shifts[3],observer,mapOffset;
+  uniform sampler2D coverageMap;
+  uniform float mapSize;
+  vec2 drift;
+  vec4 layer; // base, thickness, scale, stretch
+  vec3 form;  // family, coverage, extinction
 
   vec4 random4(vec4 p) {
     p=fract(p*.1031);
@@ -38,18 +44,27 @@ export const cloudGLSL = `
   float cloudDensity(vec3 location, bool detail) {
     float t=(location.y-layer.x)/layer.y;
     if(t<=0. || t>=1.)return 0.;
-    vec2 uv=location.xz/layer.z;
+    vec2 world=location.xz+observer;
+    vec2 uv=(world-drift)/layer.z;
     uv=mat2(.8,-.6,.6,.8)*uv;
     uv.x/=layer.w;
     float shape=4.*t*(1.-t);
     float cover=form.y;
     float family=form.x;
+    if(mapSize>0.){
+      vec2 coord=(world-mapOffset)/mapSize;
+      vec3 sampleData=texture2D(coverageMap,coord+.5).rgb;
+      float weight=sampleData.b*(1.-smoothstep(.38,.5,max(abs(coord.x),abs(coord.y))));
+      float thermal=.14*(.5-sampleData.g);
+      cover=mix(cover,mix(0.,min(1.,cover*1.16+.09+thermal),sampleData.r),weight);
+      if(cover<.01)return 0.;
+    }
     if(family==4.){
       // Smooth mountain-wave lenses with stacked condensation bands.
       vec2 cell=fract(uv*.51+.5)-.5;
       float lens=1.-dot(cell,cell)*7.8;
       float bands=abs(fract(t*3.+lens*.34)-.5);
-      return smoothstep(.1,.24,lens-abs(t-.5)*1.7)*smoothstep(.11,.25,bands);
+      return min(1.,cover*2.)*smoothstep(.1,.24,lens-abs(t-.5)*1.7)*smoothstep(.11,.25,bands);
     }
     if(family==5.){
       uv.y+=sin(uv.x*4.)*.24+t*.7;
@@ -69,21 +84,23 @@ export const cloudGLSL = `
       shape=smoothstep(0.,.11,t)*(1.-smoothstep(.64,1.,t));
     }
     if(family==1.)n=.5+(n-.5)*.56;
-    float threshold=.5+(.5-cover)*.9+(1.-shape)*.29;
+    // Overcast still has a turbulent underside, with ragged scud
+    // below a continuous layer. Preserve variation at full coverage.
+    float threshold=.5+(.5-min(.85,cover))*.9+(1.-shape)*.36;
     return smoothstep(threshold-.11,threshold+.14,n)*shape;
   }
 
-  vec3 volume(vec3 ray,vec3 background,float glow) {
+  vec3 deck(vec3 ray,vec3 background,float glow) {
     if(ray.y<=.015)return background;
     float vertical=max(.065,ray.y);
-    float stride=layer.y/(vertical*12.);
+    float stride=layer.y/(vertical*8.);
     float transmission=1.;
     vec3 radiance=vec3(0.);
-    float jitter=hash21(floor(ray.xz*2400.))*.55+.22;
+    float jitter=hash21(floor(ray.xz*2400.))*.08+.46;
     vec3 skyLight=mix(scattered,haze,.57);
     vec3 direct=mix(sunlight,grazing,.14+.46*glow);
-    for(int i=0;i<12;i++){
-      float t=(float(i)+jitter)/12.;
+    for(int i=0;i<8;i++){
+      float t=(float(i)+jitter)/8.;
       float altitude=layer.x+t*layer.y;
       vec3 location=vec3(ray.x*altitude/vertical,altitude,ray.z*altitude/vertical);
       float density=cloudDensity(location,true);
@@ -91,12 +108,23 @@ export const cloudGLSL = `
       float sunDepth=cloudDensity(location+sunDirection*layer.z*.18,false);
       sunDepth+=.55*cloudDensity(location+sunDirection*layer.z*.47,false);
       float sunlit=exp(-sunDepth*form.z*.56);
+      float underside=vaporNoise(vec3((location.xz+observer-drift)*1.37,altitude));
+      float thickness=.66*underside+.34*vaporNoise(vec3((location.xz+observer-drift)*5.2,altitude));
       vec3 scattering=skyLight*(.13+.28*t)+direct*sunlit*(.48+.74*glow);
+      scattering*=mix(1.,.39+1.41*thickness,smoothstep(.6,.96,form.y));
       float opacity=1.-exp(-density*stride*form.z/layer.y);
       radiance+=transmission*opacity*scattering;
       transmission*=1.-opacity;
       if(transmission<.02)break;
     }
     return mix(background,radiance+transmission*background,smoothstep(.015,.14,ray.y));
+  }
+  vec3 volume(vec3 ray,vec3 background,float glow){
+    vec3 color=background;
+    for(int i=2;i>=0;i--){
+      layer=decks[i];form=forms[i];drift=shifts[i];
+      if(form.y>.005)color=deck(ray,color,glow);
+    }
+    return color;
   }
 `;

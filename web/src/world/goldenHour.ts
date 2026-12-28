@@ -1,4 +1,5 @@
-import { clouds, cloudGLSL } from './clouds';
+import { weatherSky } from "./weatherSky";
+import { cloudGLSL } from './clouds';
 import * as T from 'three';
 
 // Representative wavelengths in nanometres. Lighting and pigment response
@@ -54,7 +55,8 @@ export function goldenHour() {
   const scattered = normalize(spectrum(nm => 1-Math.exp(-depth(nm)*2.6)));
   const grazing = normalize(spectrum(nm => Math.exp(-depth(nm)*airMass*2.6)));
   const haze = scattered.clone().lerp(grazing,.58);
-  const cloudCover = clouds[0][6];
+  const weather=weatherSky();
+  const cloudCover=.54;
   const ambient = scattered.clone().lerp(haze,cloudCover*.8);
   const sun = new T.DirectionalLight(sunlight, 8.5*Math.exp(-.024*airMass));
   const fill = new T.HemisphereLight(ambient, haze.clone().lerp(normalize(leaf(.62).multiply(ambient)),.13), 1.62);
@@ -63,7 +65,7 @@ export function goldenHour() {
     side:T.BackSide, depthWrite:false,
     uniforms:{
       sunDirection:{value:direction}, sunlight:{value:sunlight},
-      scattered:{value:scattered}, haze:{value:haze}, layer:{value:new T.Vector4()}, form:{value:new T.Vector3()}, grazing:{value:grazing}
+      scattered:{value:scattered}, haze:{value:haze}, ...weather.uniforms, grazing:{value:grazing}
     },
     vertexShader:`varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader: `
@@ -87,16 +89,13 @@ export function goldenHour() {
   }));
   // Draw after opaque ground and plants, so hidden sky pixels can fail depth early.
   sky.renderOrder=100;
-  function setCloud(index:number) {
-    const [,family,base,thickness,scale,stretch,cover,extinction]=clouds[index];
-    sky.material.uniforms.layer.value.set(base,thickness,scale,stretch);
-    sky.material.uniforms.form.value.set(family,cover,extinction);
-    const shade=cover*(1-Math.exp(-extinction*.52));
+  function update(camera:T.Camera){
+    const shade=weather.update(camera);
     sun.intensity=8.5*Math.exp(-.024*airMass)*(1-.86*shade*shade);
     fill.color.copy(scattered).lerp(haze,.26+.56*shade);
     fill.intensity=1.76-.54*shade;
     fog.density=.00118+shade*shade*.0014;
   }
-  setCloud(0);
-  return {sky,direction,sun,fill,fog,setCloud};
+
+  return {sky,direction,sun,fill,fog,update,connect:weather.connect};
 }
