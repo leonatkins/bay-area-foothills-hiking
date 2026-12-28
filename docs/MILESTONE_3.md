@@ -12,28 +12,31 @@ At `618269e`, the [Web Edition](../web/src/main.ts) already loads Stanford Dish,
 - [Reference coverage](references/dish/COVERAGE.md) starts with seven shot IDs, six distinct camera setups and no matched field photographs. The existing shot hook approximates daylight with two clock settings. A real comparison needs the photograph's actual conditions.
 - Start gathering references and arranging access to the owner's RTX 5080 immediately. Neither task needs to hold up renderer prototypes. Both affect final sign-off.
 
-## Delivery sequence and effort
+## Playable build first
 
-**Planning estimate only.** Assume one experienced full-time developer using AI assistance, the existing Web Edition and tools, a starting spend of $0, and timely access to evidence, hardware and owner feedback. These are rough engineering weeks, including iteration, with no measured project velocity yet. The table counts each phase once. Checkpoint estimates assume the listed order.
+**Target a playable Web Edition within days and keep it playable throughout development.** All engineering is AI-led. Use the existing renderer and Stanford Dish data while building the new systems. The owner supplies play feedback and final approval. The previous full-time human staffing estimate is retired. Forecast improvements from tested builds and observed throughput.
 
-| Phase | Deliverable to inspect | Weeks |
-| --- | --- | ---: |
-| 3.1 | Replay the existing seven shots and a walking route. Record missing references, camera settings, errors, frame times and baseline memory use. | 2–4 |
-| 3.2 | Walk the existing Trail with the WebGPU renderer, WebGL2 fallback, calibrated view, HDR pipeline, hardware probe and six presets. | 4–8 |
-| 3.3 | Generate, version, stream and cache one complete family of assets. Demonstrate an upgrade, offline use and rollback. | 5–9 |
-| 3.4 | Inspect asphalt, soil, granite, rock, erosion and grass boundaries at walking and ground level. | 5–9 |
-| 3.5 | Demonstrate the first grove with distinct oak structure, bark, roots, foliage, transmitted light and ground contact. | 4–8 |
-| 3.6 | Walk through wind-driven wild oats, shrubs and seasonal wildflowers without visible density changes. | 3–6 |
-| 3.7 | Test sunlight, indirect light, shadows, contact and reflections across shade, water and moving vegetation. | 4–8 |
-| 3.8 | Match sky, sun, moon, stars, clouds, marine fog and atmospheric perspective to recorded conditions. | 3–6 |
-| 3.9 | Inspect the 46 m Dish, hut, fences, benches, signs and material wear at close range. | 2–4 |
-| 3.10 | Resolve the 40 km Distant Vista, Bay water, buildings and recognizable Landmarks through Binoculars. | 3–6 |
-| 3.11 | Move continuously from landscape to fine surface detail. Demonstrate stable close inspection across a generator upgrade. | 5–10 |
-| 3.12 | Run cross-device, streaming, memory, offline, display and sustained performance tests. Fix regressions. | 6–12 |
-| 3.13 | Run independent visual reviews, replay held-out routes and resolve defects. Assemble evidence for owner sign-off. | 6–12 |
-| **Total** | **Stanford Dish rendering and reusable infrastructure** | **52–102** |
+The first playtest needs a reliable launch, walking and looking, Trail Map, Backpack, wildlife observation through Binoculars, a downloadable photograph and a saved Journal entry. Track results in the [development log](PLAYTEST.md). This private playtest carries the existing realism blockers. It does not waive any Milestone 3, Trail rollout or public release requirement.
 
-The first playable renderer comparison is a **6–12 week** checkpoint. The first integrated grove is **20–38 weeks** at this pace. Neither checkpoint constitutes a visual pass. The total is roughly **one to two years of full-time work**, with an open upper bound if evidence, browser capabilities or performance fall short. A slower schedule extends elapsed time. Re-estimate after 3.1 using actual capture throughput and missing evidence, after 3.2 using measured GPU costs, and after 3.5 using the cost of regenerating and validating a second grove.
+Keep engineering on the Web Edition. Document, test, commit and push small batches to the working branch. Keep the next upgrade independent of the playable build wherever possible.
+
+## Upgrade sequence
+
+| Phase | Deliverable to inspect |
+| --- | --- |
+| 3.1 | Replay the existing seven shots and a walking route. Record missing references, camera settings, errors, frame times and baseline memory use. |
+| 3.2 | Walk the existing Trail with the WebGPU renderer, WebGL2 fallback, calibrated view, HDR pipeline, hardware probe and six presets. |
+| 3.3 | Generate, version, stream and cache one complete family of assets. Demonstrate an upgrade, offline use and rollback. |
+| 3.4 | Inspect asphalt, soil, granite, rock, erosion and grass boundaries at walking and ground level. |
+| 3.5 | Demonstrate the first grove with distinct oak structure, bark, roots, foliage, transmitted light and ground contact. |
+| 3.6 | Walk through wind-driven wild oats, shrubs and seasonal wildflowers without visible density changes. |
+| 3.7 | Test sunlight, indirect light, shadows, contact and reflections across shade, water and moving vegetation. |
+| 3.8 | Match sky, sun, moon, stars, clouds, marine fog and atmospheric perspective to recorded conditions. |
+| 3.9 | Inspect the 46 m Dish, hut, fences, benches, signs and material wear at close range. |
+| 3.10 | Resolve the 40 km Distant Vista, Bay water, buildings and recognizable Landmarks through Binoculars. |
+| 3.11 | Move continuously from landscape to fine surface detail. Demonstrate stable close inspection across a generator upgrade. |
+| 3.12 | Run cross-device, streaming, memory, offline, display and sustained performance tests. Fix regressions. |
+| 3.13 | Run independent visual reviews, replay held-out routes and resolve defects. Assemble evidence for owner sign-off. |
 
 Work in focused passes. Begin tests in 3.1, use the grove as the first subject for renderer experiments, and revisit earlier work as measurements change priorities. The later test phases concentrate on integration and independent review.
 

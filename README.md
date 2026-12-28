@@ -7,8 +7,9 @@ AAA photorealistic, 100% diegetic first-person hiking game across 12 iconic San 
 - [`web/`](web/) — **Web Edition** flagship (Vite + TypeScript + Three.js, deployed via Vercel with Root Directory set to `web`).
 - [`tools/`](tools/) — **Cloud-Native Asset Pipeline** (cross-platform Python + C++20 for USGS LiDAR, hydraulic/thermal erosion, Poly Haven photogrammetry, 3D flora/landmark GLBs, and real 3D Distant Vistas).
 - [`CONTEXT.md`](CONTEXT.md) — Canonical domain glossary and terminology.
+- [Playtest and development log](docs/PLAYTEST.md) — Current Web Edition, controls and test evidence.
 - [Game design](docs/GAME_DESIGN.md) — Intended player experience, simulation, learning, community and open decisions.
-- [Milestone 3](docs/MILESTONE_3.md) — Stanford Dish rendering decisions, phase estimates and completion checklist.
+- [Milestone 3](docs/MILESTONE_3.md) — Stanford Dish rendering decisions, upgrade sequence and completion checklist.
 - [`docs/REALISM_ASSURANCE.md`](docs/REALISM_ASSURANCE.md) — Active Realism Assurance Plan (real-photo judge bar, `F1`–`F6` RTX 5080 ≥60 FPS ladder, mechanical/audio/authenticity gates, and blockers log), enforced automatically via [`.agents/rules/realism-assurance.md`](.agents/rules/realism-assurance.md) and [`AGENTS.md`](AGENTS.md).
 - [`docs/references/`](docs/references/README.md) — Ground-truth real-life Bay Area reference photographs for blind visual comparison.
 - [`roadmap.md`](roadmap.md) — Completed milestones and upcoming AAA Web roadmap.

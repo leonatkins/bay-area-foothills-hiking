@@ -48,10 +48,14 @@ References: [Game design](docs/GAME_DESIGN.md) · [CONTEXT.md](CONTEXT.md) · [R
 
 ---
 
+## Immediate priority • Playable Web Edition
+
+Deliver a [browser playtest](docs/PLAYTEST.md) within days from the existing build. AI handles engineering, verification and documentation. Keep each improvement independently playable and push tested increments to the working branch. The full Milestone 3 review applies to the upgraded renderer. Leave the Desktop Edition parked.
+
 ## Upcoming
 
 ### Milestone 3 — AAA Photorealistic Browser Rendering Overhaul *(Priority #1)*
-Follow the [13-phase delivery plan and estimates](docs/MILESTONE_3.md). Start with the [Stanford Dish evidence gaps](docs/references/dish/COVERAGE.md) and a reproducible benchmark. Use the oak grove as the first detailed environment. Apply the [Realism Assurance Plan](docs/REALISM_ASSURANCE.md) throughout.
+Follow the [13-phase upgrade plan](docs/MILESTONE_3.md). Start with the [Stanford Dish evidence gaps](docs/references/dish/COVERAGE.md) and a reproducible benchmark. Use the oak grove as the first detailed environment. Apply the [Realism Assurance Plan](docs/REALISM_ASSURANCE.md) throughout.
 
 - [ ] **Baseline and diagnostics (3.1)** — Match field photographs to the seven shot IDs, record a walking route and retain independent test views. Track provenance, coverage and performance from the first pass.
 
