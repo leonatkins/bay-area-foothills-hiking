@@ -6,6 +6,8 @@ Open `/` in a WebGL2 browser. Tap **Begin hike** to start the guided walk and am
 
 The guided walk uses procedural 3D vegetation and a procedural sky. Soil uses the Foothill Dirt PBR maps with parallax relief. Both the sky and the hillside lighting use the same approximate atmospheric scattering model. The sun stays six degrees above the horizon. The mobile preview uses a dirt path for this study. The real Stanford Dish route is paved.
 
+Use **Sky** before starting or while paused to select one of 12 volumetric cloud formations that occur in California. The default is Altocumulus stratiformis. The cloud density field stays fixed and the selection adjusts the lighting and haze. A link with `?cloud=0` through `?cloud=11` starts with the corresponding menu option. These are illustrative profiles, not current weather.
+
 Run `npm ci` and `npm run build` to produce the static site in `dist/`. Run `npm run standalone` afterward for a self-contained `dist/Stanford-Dish.html`. Some phone file viewers disable JavaScript. Serve the HTML over HTTP or HTTPS in that case.
 
 ## Full Web Edition

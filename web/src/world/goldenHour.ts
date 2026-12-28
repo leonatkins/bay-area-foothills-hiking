@@ -1,3 +1,4 @@
+import { clouds, cloudGLSL } from './clouds';
 import * as T from 'three';
 
 // Representative wavelengths in nanometres. Lighting and pigment response
@@ -53,7 +54,7 @@ export function goldenHour() {
   const scattered = normalize(spectrum(nm => 1-Math.exp(-depth(nm)*2.6)));
   const grazing = normalize(spectrum(nm => Math.exp(-depth(nm)*airMass*2.6)));
   const haze = scattered.clone().lerp(grazing,.58);
-  const cloudCover = .51;
+  const cloudCover = clouds[0][6];
   const ambient = scattered.clone().lerp(haze,cloudCover*.8);
   const sun = new T.DirectionalLight(sunlight, 8.5*Math.exp(-.024*airMass));
   const fill = new T.HemisphereLight(ambient, haze.clone().lerp(normalize(leaf(.62).multiply(ambient)),.13), 1.62);
@@ -62,14 +63,15 @@ export function goldenHour() {
     side:T.BackSide, depthWrite:false,
     uniforms:{
       sunDirection:{value:direction}, sunlight:{value:sunlight},
-      scattered:{value:scattered}, haze:{value:haze}, cover:{value:cloudCover}, grazing:{value:grazing}
+      scattered:{value:scattered}, haze:{value:haze}, layer:{value:new T.Vector4()}, form:{value:new T.Vector3()}, grazing:{value:grazing}
     },
     vertexShader:`varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader: `
       varying vec3 dir;
       uniform vec3 sunDirection, sunlight, scattered, haze, grazing;
-      uniform float cover;
+
       ${noiseGLSL}
+      ${cloudGLSL}
       void main(){
         vec3 v=normalize(dir);
         float mu=max(0.,dot(v,sunDirection));
@@ -78,19 +80,23 @@ export function goldenHour() {
         float trans=exp(-altitude*5.);
         vec3 sky=mix(scattered*.31,mix(haze,grazing,.25+.41*glow)*.69,trans);
         sky+=sunlight*(.27*glow+1.35*pow(mu,95.));
-        vec2 p=v.xz*vec2(2.3,3.1)/(.24+altitude);
-        p+=.09*grain(p*3.7);
-        float cloud=.84*layers(p)+.16*layers(p*6.3);
-        float thickness=smoothstep(1.-cover-.09,1.-cover+.17,cloud);
-        float lit=layers(p+.09*sunDirection.xz);
-        float rim=clamp((cloud-lit)*5.+.35,0.,1.);
-        vec3 shade=mix(scattered,haze,.6)*(.19+.27*(1.-thickness));
-        vec3 vapor=shade+mix(sunlight,grazing,.35+.4*glow)*(.44+.8*glow)*rim;
-        sky=mix(sky,vapor,thickness*smoothstep(.01,.13,altitude));
         sky+=sunlight*smoothstep(.99993,.99997,mu)*3.;
-        gl_FragColor=vec4(sky,1.);
+        gl_FragColor=vec4(volume(v,sky,glow),1.);
         #include <colorspace_fragment>
       }`
   }));
-  return {sky,direction,sun,fill,fog};
+  // Draw after opaque ground and plants, so hidden sky pixels can fail depth early.
+  sky.renderOrder=100;
+  function setCloud(index:number) {
+    const [,family,base,thickness,scale,stretch,cover,extinction]=clouds[index];
+    sky.material.uniforms.layer.value.set(base,thickness,scale,stretch);
+    sky.material.uniforms.form.value.set(family,cover,extinction);
+    const shade=cover*(1-Math.exp(-extinction*.52));
+    sun.intensity=8.5*Math.exp(-.024*airMass)*(1-.86*shade*shade);
+    fill.color.copy(scattered).lerp(haze,.26+.56*shade);
+    fill.intensity=1.76-.54*shade;
+    fog.density=.00118+shade*shade*.0014;
+  }
+  setCloud(0);
+  return {sky,direction,sun,fill,fog,setCloud};
 }

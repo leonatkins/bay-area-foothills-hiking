@@ -1,0 +1,102 @@
+// Cloud forms observed in California, grouped by the weather that produces
+// them. Heights in km above ground are illustrative, not a live forecast.
+// Label, family, base, depth, horizontal scale, stretch, cover, extinction.
+export const clouds = [
+  ['Altocumulus stratiformis', 0, 3.5, .53, 1.5, 1.55, .54, 3.2],
+  ['Stratus nebulosus',       1, .38, .28, 2.1, 1.1, .94, 4.8],
+  ['Stratocumulus stratiformis',0,.85,.48, 1.3, 1.7, .72, 4.1],
+  ['Cumulus humilis',         2, 1.1, .56, 1.55, 1, .39, 4.7],
+  ['Cumulus congestus',       2, 1.6, 3.3, 3.4, 1, .49, 6.2],
+  ['Cumulonimbus capillatus', 3, 1.7, 8.3, 6.2, 1, .58, 8.1],
+  ['Nimbostratus',            1, .75, 3.6, 4.1, 1.2, .99, 9.5],
+  ['Altostratus',             1, 3.1, 1.1, 5.5, 1.6, .82, 2.2],
+  ['Altocumulus lenticularis',4, 4.5, .95, 5.4, 2.1, .47, 5.4],
+  ['Cirrus fibratus',         5, 9.2, .64, 2.6, 7.6, .35, 1.6],
+  ['Cirrostratus nebulosus',  1, 8.6, .85, 8.4, 2.7, .89, .69],
+  ['Cirrocumulus stratiformis',0,7.5,.32,1.1,1.15,.46,2.2],
+] as const;
+
+// Ray march in kilometres through a stationary slab. Sample towards the sun
+// inside the volume to distinguish sunlit edges from dense cloud interiors.
+export const cloudGLSL = `
+  uniform vec4 layer; // base, thickness, scale, stretch
+  uniform vec3 form;  // family, coverage, extinction
+
+  vec4 random4(vec4 p) {
+    p=fract(p*.1031);
+    p*=p+33.33;
+    return fract(p*(p+p));
+  }
+  float vaporNoise(vec3 p) {
+    vec3 cell=floor(p), f=fract(p);
+    f=f*f*(3.-2.*f);
+    vec4 i=dot(cell,vec3(1.,157.,113.))+vec4(0.,1.,157.,158.);
+    vec4 xy=mix(random4(i),random4(i+113.),f.z);
+    vec2 row=mix(xy.xz,xy.yw,f.x);
+    return mix(row.x,row.y,f.y);
+  }
+  float cloudDensity(vec3 location, bool detail) {
+    float t=(location.y-layer.x)/layer.y;
+    if(t<=0. || t>=1.)return 0.;
+    vec2 uv=location.xz/layer.z;
+    uv=mat2(.8,-.6,.6,.8)*uv;
+    uv.x/=layer.w;
+    float shape=4.*t*(1.-t);
+    float cover=form.y;
+    float family=form.x;
+    if(family==4.){
+      // Smooth mountain-wave lenses with stacked condensation bands.
+      vec2 cell=fract(uv*.51+.5)-.5;
+      float lens=1.-dot(cell,cell)*7.8;
+      float bands=abs(fract(t*3.+lens*.34)-.5);
+      return smoothstep(.1,.24,lens-abs(t-.5)*1.7)*smoothstep(.11,.25,bands);
+    }
+    if(family==5.){
+      uv.y+=sin(uv.x*4.)*.24+t*.7;
+      uv.y*=2.4;
+    }
+    if(family==3.) {
+      uv.x-=t*t*.48;
+      cover+=smoothstep(.68,.95,t)*.24;
+    }
+    vec3 p=vec3(uv,t*.67)+vec3(13.7,31.8,1.5);
+    float mass=vaporNoise(p);
+    float n=.68*mass+.32*vaporNoise(p*2.37);
+    if(detail)n+=.16*(vaporNoise(p*5.5)-.5)+.085*(vaporNoise(p*13.)-.5);
+    if(family==2.||family==3.){
+      // Flat condensation base, vertically developed lobes.
+      n=mix(n,grain(uv+3.8),.36);
+      shape=smoothstep(0.,.11,t)*(1.-smoothstep(.64,1.,t));
+    }
+    if(family==1.)n=.5+(n-.5)*.56;
+    float threshold=.5+(.5-cover)*.9+(1.-shape)*.29;
+    return smoothstep(threshold-.11,threshold+.14,n)*shape;
+  }
+
+  vec3 volume(vec3 ray,vec3 background,float glow) {
+    if(ray.y<=.015)return background;
+    float vertical=max(.065,ray.y);
+    float stride=layer.y/(vertical*12.);
+    float transmission=1.;
+    vec3 radiance=vec3(0.);
+    float jitter=hash21(floor(ray.xz*2400.))*.55+.22;
+    vec3 skyLight=mix(scattered,haze,.57);
+    vec3 direct=mix(sunlight,grazing,.14+.46*glow);
+    for(int i=0;i<12;i++){
+      float t=(float(i)+jitter)/12.;
+      float altitude=layer.x+t*layer.y;
+      vec3 location=vec3(ray.x*altitude/vertical,altitude,ray.z*altitude/vertical);
+      float density=cloudDensity(location,true);
+      if(density<.004)continue;
+      float sunDepth=cloudDensity(location+sunDirection*layer.z*.18,false);
+      sunDepth+=.55*cloudDensity(location+sunDirection*layer.z*.47,false);
+      float sunlit=exp(-sunDepth*form.z*.56);
+      vec3 scattering=skyLight*(.13+.28*t)+direct*sunlit*(.48+.74*glow);
+      float opacity=1.-exp(-density*stride*form.z/layer.y);
+      radiance+=transmission*opacity*scattering;
+      transmission*=1.-opacity;
+      if(transmission<.02)break;
+    }
+    return mix(background,radiance+transmission*background,smoothstep(.015,.14,ray.y));
+  }
+`;

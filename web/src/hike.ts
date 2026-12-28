@@ -1,3 +1,4 @@
+import { clouds } from './world/clouds';
 import { goldenHour } from './world/goldenHour';
 import { soilMaterials, terrainTiles } from './world/soil';
 import { addMeadow } from './world/meadow';
@@ -135,6 +136,15 @@ async function hike() {
   }
   window.addEventListener('resize',resize);
   const shot=bundle.manifest.verificationShots.find(s=>s.id===new URLSearchParams(location.search).get('shot'));
+  const select=document.querySelector<HTMLSelectElement>('#cloud')!;
+  clouds.forEach(([name],i)=>select.add(new Option(name,String(i))));
+  const initial=Number(new URLSearchParams(location.search).get('cloud'));
+  if(Number.isInteger(initial)&&clouds[initial])select.selectedIndex=initial;
+  lighting.setCloud(select.selectedIndex);
+  select.onchange=()=>{
+    lighting.setCloud(select.selectedIndex);
+    draw(performance.now());
+  };
   resize();
   let frame=0;
   function tick(now:number){
