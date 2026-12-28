@@ -346,6 +346,19 @@ export function qualityGrassMultiplier(q: GraphicsQuality): number {
   }
 }
 
+// Give static scans local bounds so both the player and the sun can cull whole
+// groups. Keep original placement, geometry and shadow casters at every distance.
+function staticCells(instances: ParsedInstance[]): ParsedInstance[][] {
+  const cells = new Map<string, ParsedInstance[]>();
+  for (const instance of instances) {
+    const key = Math.floor(instance.east / 128) + ',' + Math.floor(instance.north / 128);
+    const cell = cells.get(key);
+    if (cell) cell.push(instance);
+    else cells.set(key, [instance]);
+  }
+  return [...cells.values()];
+}
+
 /**
  * Populates the real 2km Stanford Dish terrain with the EXACT shared GLB flora, boulders,
  * 46m Stanford Dish telescope, trail furniture, outer ranch perimeter fences, AND
@@ -548,35 +561,39 @@ export async function buildSharedDishObjectsAndVista(
       }
     });
 
-    for (const sub of subMeshes) {
-      const imesh = new THREE.InstancedMesh(sub.geo, sub.mat, list.length);
-      imesh.castShadow = !isGrass && !isFence;
-      imesh.receiveShadow = !isGrass;
-      imesh.frustumCulled = false;
+    const staticScan = isBoulder || name.startsWith('shrub_cc0_');
+    const batches = staticScan ? staticCells(list) : [list];
+    for (const batch of batches) {
+      for (const sub of subMeshes) {
+        const imesh = new THREE.InstancedMesh(sub.geo, sub.mat, batch.length);
+        imesh.castShadow = !isGrass && !isFence;
+        imesh.receiveShadow = !isGrass;
+        imesh.frustumCulled = staticScan;
 
-      const tmpMat = new THREE.Matrix4();
-      for (let i = 0; i < list.length; i++) {
-        const inst = list[i];
-        dummy.position.set(inst.east, inst.z, -inst.north);
-        dummy.rotation.set(0, -inst.yawRad, 0);
-        dummy.scale.setScalar(inst.scale);
-        dummy.updateMatrix();
-        tmpMat.multiplyMatrices(dummy.matrix, sub.localMat);
-        imesh.setMatrixAt(i, tmpMat);
+        const tmpMat = new THREE.Matrix4();
+        for (let i = 0; i < batch.length; i++) {
+          const inst = batch[i];
+          dummy.position.set(inst.east, inst.z, -inst.north);
+          dummy.rotation.set(0, -inst.yawRad, 0);
+          dummy.scale.setScalar(inst.scale);
+          dummy.updateMatrix();
+          tmpMat.multiplyMatrices(dummy.matrix, sub.localMat);
+          imesh.setMatrixAt(i, tmpMat);
 
-        // Subtle organic per-instance color variation so groves never look identical!
-        if (isOak || isGrass || name.startsWith('coyote_')) {
-          const jitter = 0.88 + ((i * 73) % 25) * 0.01;
-          colorTmp.setRGB(jitter, jitter * (0.98 + ((i * 31) % 7) * 0.006), jitter * 0.96);
-          imesh.setColorAt(i, colorTmp);
+          // Subtle organic per-instance color variation so groves never look identical!
+          if (isOak || isGrass || name.startsWith('coyote_')) {
+            const jitter = 0.88 + ((i * 73) % 25) * 0.01;
+            colorTmp.setRGB(jitter, jitter * (0.98 + ((i * 31) % 7) * 0.006), jitter * 0.96);
+            imesh.setColorAt(i, colorTmp);
+          }
         }
-      }
-      imesh.instanceMatrix.needsUpdate = true;
-      if (imesh.instanceColor) imesh.instanceColor.needsUpdate = true;
-      group.add(imesh);
+        imesh.instanceMatrix.needsUpdate = true;
+        if (imesh.instanceColor) imesh.instanceColor.needsUpdate = true;
+        group.add(imesh);
 
-      if (isGrass) {
-        scalableGrassMeshes.push({ mesh: imesh, fullCount: list.length });
+        if (isGrass) {
+          scalableGrassMeshes.push({ mesh: imesh, fullCount: batch.length });
+        }
       }
     }
 
@@ -617,6 +634,7 @@ export async function buildSharedDishObjectsAndVista(
     dispose() {
       group.traverse((obj) => {
         if (obj instanceof THREE.Mesh || obj instanceof THREE.InstancedMesh) {
+          if (obj instanceof THREE.InstancedMesh) obj.dispose();
           if (obj.name === 'RealOSM_BayAreaBuildings') obj.geometry.dispose();
           if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
           else obj.material?.dispose();

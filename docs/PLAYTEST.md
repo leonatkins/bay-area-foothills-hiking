@@ -23,3 +23,8 @@ Progress lives in browser storage where available. Changing browsers, file paths
 
 - Added `npm run playtest` to embed the existing production JavaScript, CSS and shared terrain, textures, buildings and models into one HTML file. The hosted build still uses its normal asset paths. The portable version uses local fallback fonts and still attempts live weather, with the existing simulated fallback.
 - Tested the isolated HTML through a loopback HTTP server with no companion assets in Chromium. Captured the Stanford Dish Trailhead and another frame after pressing W. The managed browser blocks direct file navigation. Direct double-click launch remains unverified here. The production bundle still triggers Vite's size advisory.
+
+### Static scene performance
+
+- Partitioned scanned shrubs and boulders into 128 m cells. Three.js can now skip entire cells outside the viewing and shadow frustums. Placements, collision geometry and materials are unchanged. Release instancing buffers when leaving the Trail.
+- Rebuilt the portable file and captured the same two Trailhead frames at F1 in software Chromium. The second frame plus screenshot took about 6.8 seconds versus 11.6 seconds in the previous run. These single samples include readback and are diagnostic only. Software rendering remains too slow for interactive use here. Hardware FPS is unmeasured.
