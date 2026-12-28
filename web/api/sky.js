@@ -105,14 +105,19 @@ async function scan({key,time},kind){
     const mask=points.map(([x,y])=>{
       const pixel=(y-top)*(right-left)+x-left;
       const v=region[pixel];
-      // Retain good and conditionally usable retrievals. Treat fill and
-      // failed retrievals as unknown so height/IR remain available.
-      const rejected=quality&&quality[pixel]>1;
-      if(kind==='phase')return rejected||v===missing||v<0||v>5?255:v;
+      const q=quality?.[pixel]??0;
+      if(kind==='phase')return q>1||v===missing||v<0||v>5?255:v;
       if(kind==='optical'){
+        // COD DQF is a bit field, not an ordered score. Keep the thick
+        // and thin flags as categorical bounds when retrieval fails to
+        // converge. Never present a failed inversion as a numeric depth.
+        if(q&32){
+          if(q&256)return 254;
+          if(q&512)return 253;
+          return 0;
+        }
         const depth=v*scale+offset;
-        // Logarithmic encoding preserves thin cirrus as well as opaque anvils.
-        return rejected||v===missing||depth<0||depth>200?0:1+Math.round(Math.log1p(depth)*45);
+        return v===missing||depth<0||depth>160?0:1+Math.round(Math.log1p(depth)*45);
       }
       if(kind==='height'){
         const metres=v*scale+offset;
@@ -130,9 +135,7 @@ async function scan({key,time},kind){
     });
     if((kind==='mask'||infrared)&&valid<mask.length*.8)throw Error('Incomplete mask');
     const mid=Date.parse(file.attrs.time_coverage_start?.value)/2000+Date.parse(file.attrs.time_coverage_end?.value)/2000;
-    return {time:Number.isFinite(mid)?Math.round(mid):time,mask,
-      quality:quality?{flags:file.get('DQF').attrs.flag_meanings?.value,values:Array.from(file.get('DQF').attrs.flag_values?.value??[]),
-        counts:Array.from(quality).reduce((a,v)=>(a[v]=(a[v]||0)+1,a),{}),range:Array.from(ds.attrs.valid_range?.value??[]),missing}:null};
+    return {time:Number.isFinite(mid)?Math.round(mid):time,mask};
   }finally{ file?.close();unlinkSync(path); }
 }
 
@@ -207,7 +210,7 @@ async function satellite(){
   }
   const encode=values=>values?Buffer.from(values).toString('base64'):null;
   return {time:current.time,width,spacing,origin:[lat,lon],
-    retrieval:optical?.quality,phaseTime:phase?.time,opticalTime:optical?.time,latestPhase:phases[0]?.time,latestDepth:depths[0]?.time,
+    phaseTime:phase?.time,opticalTime:optical?.time,latestPhase:phases[0]?.time,latestDepth:depths[0]?.time,
     unavailable,motion:flow[24],flow,flowSpacing:12*spacing,
     lastHeight:heights[0]?.time,topTime:top?.time,topCount:top?.mask.filter(Boolean).length,
     phase:encode(phase?.mask),optical:encode(optical?.mask),
