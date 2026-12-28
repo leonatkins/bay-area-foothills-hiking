@@ -44,7 +44,7 @@ export const noiseGLSL = `
   }
 `;
 
-export function goldenHour() {
+export function goldenHour(elevationM:number) {
   const elevation = T.MathUtils.degToRad(6);
   const direction = new T.Vector3(-.86, 0, .51).normalize();
   direction.y = Math.tan(elevation);
@@ -55,7 +55,7 @@ export function goldenHour() {
   const scattered = normalize(spectrum(nm => 1-Math.exp(-depth(nm)*2.6)));
   const grazing = normalize(spectrum(nm => Math.exp(-depth(nm)*airMass*2.6)));
   const haze = scattered.clone().lerp(grazing,.58);
-  const weather=weatherSky();
+  const weather=weatherSky(elevationM);
   const cloudCover=.54;
   const ambient = scattered.clone().lerp(haze,cloudCover*.8);
   const sun = new T.DirectionalLight(sunlight, 8.5*Math.exp(-.024*airMass));

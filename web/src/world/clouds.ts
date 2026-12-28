@@ -19,9 +19,14 @@ export const clouds = [
 // Ray march in kilometres through each advected deck. Sample towards the sun
 // inside the volume to distinguish sunlit edges from dense cloud interiors.
 export const cloudGLSL = `
+  uniform vec2 bounds[3];
   uniform vec4 decks[3];
   uniform vec3 forms[3];
-  uniform vec2 shifts[3],observer,mapOffset;
+  uniform vec2 shifts[3];
+  uniform vec3 observer;
+  uniform sampler2D motionMap;
+  uniform float elapsed,lowerDeck;
+  int band;
   uniform sampler2D coverageMap;
   uniform float mapSize;
   vec2 drift;
@@ -41,30 +46,49 @@ export const cloudGLSL = `
     vec2 row=mix(xy.xz,xy.yw,f.x);
     return mix(row.x,row.y,f.y);
   }
+  // Backtrace through the measured velocity field in east/south metres
+  // per second. Samples beyond the satellite grid use the model profile.
+  vec4 observation(vec2 world){
+    if(mapSize<=0.)return vec4(0.);
+    vec2 uv=world/mapSize+.5;
+    vec2 speed=(texture2D(motionMap,uv).rg*255.-128.)/1.9;
+    uv-=speed*(elapsed*.001/mapSize);
+    vec4 data=texture2D(coverageMap,uv);
+    vec4 weather=texture2D(motionMap,uv);
+    vec2 edge=abs(uv-.5);
+    float valid=weather.a*(1.-smoothstep(.465,.5,max(edge.x,edge.y)));
+    float extent=data[band];
+    float top=data.a*20.4;
+    if(band==0&&lowerDeck>0.&&data.g+data.b>extent){
+      extent=lowerDeck*min(1.,data.g+data.b);
+      top=layer.x+layer.y;
+    }
+    return vec4(valid,extent,weather.b,top);
+  }
+
   float cloudDensity(vec3 location, bool detail) {
-    float t=(location.y-layer.x)/layer.y;
+    vec2 world=location.xz+observer.xz;
+    vec4 obs=observation(world);
+    float top=mix(layer.x+layer.y,obs.w,obs.x);
+    float t=1.+(location.y-top)/layer.y;
     if(t<=0. || t>=1.)return 0.;
-    vec2 world=location.xz+observer;
+    float footprint=mix(1.,smoothstep(.035,.74,obs.y),obs.x);
+    if(footprint<.001)return 0.;
     vec2 uv=(world-drift)/layer.z;
     uv=mat2(.8,-.6,.6,.8)*uv;
     uv.x/=layer.w;
     float shape=4.*t*(1.-t);
-    float cover=form.y;
+    // Inside the scan, noise can sculpt edges and light but cannot
+    // generate a new cloud or erase an observed bank.
+    float cover=mix(form.y,.69+.16*obs.y,obs.x);
     float family=form.x;
-    if(mapSize>0.){
-      vec2 coord=(world-mapOffset)/mapSize;
-      vec3 sampleData=texture2D(coverageMap,coord+.5).rgb;
-      float weight=sampleData.b*(1.-smoothstep(.38,.5,max(abs(coord.x),abs(coord.y))));
-      float thermal=.14*(.5-sampleData.g);
-      cover=mix(cover,mix(0.,min(1.,cover*1.16+.09+thermal),sampleData.r),weight);
-      if(cover<.01)return 0.;
-    }
     if(family==4.){
       // Smooth mountain-wave lenses with stacked condensation bands.
       vec2 cell=fract(uv*.51+.5)-.5;
       float lens=1.-dot(cell,cell)*7.8;
       float bands=abs(fract(t*3.+lens*.34)-.5);
-      return min(1.,cover*2.)*smoothstep(.1,.24,lens-abs(t-.5)*1.7)*smoothstep(.11,.25,bands);
+      float lensDensity=smoothstep(.1,.24,lens-abs(t-.5)*1.7)*smoothstep(.11,.25,bands);
+      return footprint*max(obs.x*.25*shape,lensDensity);
     }
     if(family==5.){
       uv.y+=sin(uv.x*4.)*.24+t*.7;
@@ -87,31 +111,43 @@ export const cloudGLSL = `
     // Overcast still has a turbulent underside, with ragged scud
     // below a continuous layer. Preserve variation at full coverage.
     float threshold=.5+(.5-min(.85,cover))*.9+(1.-shape)*.36;
-    return smoothstep(threshold-.11,threshold+.14,n)*shape;
+    float density=smoothstep(threshold-.11,threshold+.14,n);
+    float thermal=clamp(1.2-obs.z,.38,1.);
+    return footprint*shape*max(density,obs.x*.48)*mix(1.,thermal,obs.x);
   }
 
   vec3 deck(vec3 ray,vec3 background,float glow) {
     if(ray.y<=.015)return background;
-    float vertical=max(.065,ray.y);
-    float stride=layer.y/(vertical*8.);
+
     float transmission=1.;
     vec3 radiance=vec3(0.);
     float jitter=hash21(floor(ray.xz*2400.))*.08+.46;
     vec3 skyLight=mix(scattered,haze,.57);
     vec3 direct=mix(sunlight,grazing,.14+.46*glow);
-    for(int i=0;i<8;i++){
-      float t=(float(i)+jitter)/8.;
-      float altitude=layer.x+t*layer.y;
-      vec3 location=vec3(ray.x*altitude/vertical,altitude,ray.z*altitude/vertical);
+    vec2 span=bounds[band];
+    float steps=mapSize>0.?12.:8.;
+    for(int i=0;i<12;i++){
+      if(float(i)>=steps)break;
+      float t=(float(i)+jitter)/steps;
+      float altitude=span.x+t*span.y;
+      // Intersect an altitude shell from the actual elevation of the
+      // walker. Near the horizon account for the Earth's curvature.
+      float rise=altitude-observer.y;
+      if(rise<=0.)continue;
+      float vertical=sqrt(ray.y*ray.y+2.*rise/6371.);
+      float distanceKm=2.*rise/(ray.y+vertical);
+      float stride=span.y/(vertical*steps);
+      vec3 location=vec3(ray.x*distanceKm,altitude,ray.z*distanceKm);
       float density=cloudDensity(location,true);
       if(density<.004)continue;
       float sunDepth=cloudDensity(location+sunDirection*layer.z*.18,false);
       sunDepth+=.55*cloudDensity(location+sunDirection*layer.z*.47,false);
       float sunlit=exp(-sunDepth*form.z*.56);
-      float underside=vaporNoise(vec3((location.xz+observer-drift)*1.37,altitude));
-      float thickness=.66*underside+.34*vaporNoise(vec3((location.xz+observer-drift)*5.2,altitude));
+      float underside=vaporNoise(vec3((location.xz+observer.xz-drift)*1.37,altitude));
+      float thickness=.66*underside+.34*vaporNoise(vec3((location.xz+observer.xz-drift)*5.2,altitude));
       vec3 scattering=skyLight*(.13+.28*t)+direct*sunlit*(.48+.74*glow);
-      scattering*=mix(1.,.39+1.41*thickness,smoothstep(.6,.96,form.y));
+      float contrast=mapSize>0.?1.:smoothstep(.6,.96,form.y);
+      scattering*=mix(1.,.32+1.46*thickness,contrast);
       float opacity=1.-exp(-density*stride*form.z/layer.y);
       radiance+=transmission*opacity*scattering;
       transmission*=1.-opacity;
@@ -122,8 +158,8 @@ export const cloudGLSL = `
   vec3 volume(vec3 ray,vec3 background,float glow){
     vec3 color=background;
     for(int i=2;i>=0;i--){
-      layer=decks[i];form=forms[i];drift=shifts[i];
-      if(form.y>.005)color=deck(ray,color,glow);
+      band=i;layer=decks[i];form=forms[i];drift=shifts[i];
+      if(mapSize>0.||form.y>.005)color=deck(ray,color,glow);
     }
     return color;
   }

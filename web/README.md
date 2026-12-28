@@ -2,13 +2,15 @@
 
 ## Stanford Dish mobile preview
 
-Open `/` in a WebGL2 browser. Tap **Begin hike** to start the guided walk and ambient audio. Drag to look around, tap the scenery to face forward and use **Pause** to stop walking and silence the audio. The walk follows the loop continuously at fixed golden hour. Wind and birdsong are generated ambience.
+Open `/` in a WebGL2 browser. Tap **Begin hike** to start the guided walk and ambient audio. Drag down to look up, tap the scenery to face forward and use **Pause** to stop walking and silence the audio. The walk follows the loop continuously at fixed golden hour. Wind and birdsong are generated ambience.
 
 The guided walk uses procedural 3D vegetation and a procedural sky. Soil uses the Foothill Dirt PBR maps with parallax relief. Both the sky and the hillside lighting use the same approximate atmospheric scattering model. The sun stays six degrees above the horizon. The mobile preview uses a dirt path for this study. The real Stanford Dish route is paved.
 
-The Vercel deployment refreshes `/api/sky` every five minutes. The server samples NOAA GOES-West ABI cloud masks and channel 13 infrared imagery over a 96 km area centred on Stanford Dish. It estimates regional motion by correlating two scans and uses local airport METAR ceilings when available. [Open-Meteo](https://open-meteo.com/) supplies modelled weather and winds at 925, 700 and 300 hPa. A scan timestamp in the start and pause menu is shown in Pacific time.
+The Vercel deployment checks `/api/sky` every two minutes. NOAA GOES-West ABI cloud masks (ACMC), channel 13 infrared imagery (CMIPC) and cloud-top heights (ACHAC) are matched by acquisition time. The 129 × 129 grid spans 256 km centred on Stanford Dish, with north at the top. The menu shows the scan midpoint in Pacific time. The satellite observes at intervals, and the local footprint of a GOES pixel can be larger than the 2 km grid spacing.
 
-Up to three procedural layers use the 12 California formation profiles. Layer types, thickness and small-scale structure are estimates. One regional translation cannot resolve individual clouds or all winds at once. Uniform scenes fall back to the model winds when motion cannot be measured. The standalone file and plain Vite preview use the offline sky without the Vercel function. Run `vercel dev` with network access for live data.
+Cloud tops are corrected for satellite parallax, then distributed by height into low, middle and high layers. The renderer traces each sightline from the walker's position and elevation through this field. Motion comes from matching cloud edges and thermal patterns across two scans in 49 overlapping windows. Nearby airport METARs can indicate an underlying ceiling. [Open-Meteo](https://open-meteo.com/) supplies model weather and winds at 925, 700 and 300 hPa.
+
+The 12 formation profiles supply estimated depth and fine structure. Infrared temperature or model heights fill missing satellite heights. Lower clouds obscured by higher ones, movements between scans and detail below the pixel size are approximate. If satellite data is unavailable, the menu indicates model or offline mode. The standalone file and plain Vite preview use the offline sky without the Vercel function. Run `vercel dev` with network access for live data. To check coordinate orientation, parallax, height and motion with Node 22.18+ run `node --test tests/cloudMap.test.mjs`.
 
 Near oaks, leaves detach from procedural twig tips. Dust and leaves use growable buffers. A landed leaf becomes eligible for removal after 45 seconds and needs four continuous seconds outside the camera frustum to disappear.
 

@@ -21,8 +21,8 @@ async function hike() {
   const renderer = new T.WebGLRenderer({canvas, antialias:true, powerPreference:"high-performance"});
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(65,1,.16,22000);
-  const lighting = goldenHour();
   const [bundle,soil] = await Promise.all([loadDishBundle(),soilMaterials()]);
+  const lighting = goldenHour(bundle.manifest.midElevM);
   const terrain = new RealHeightmapTerrain(BAY_AREA_TRAILS[0],bundle);
   const route = new T.CatmullRomCurve3(bundle.manifest.loopWaypointsEN.map(([x,n])=>new T.Vector3(x,0,-n)).reverse(),true);
   route.arcLengthDivisions = 3000;
