@@ -41,6 +41,57 @@ try {
   mask.dispose();
   console.log('PASS • Trail paving follows all route samples');
 
+  const { Meadow } = await load('world/meadow');
+  const meadow = new Meadow(terrain, 'battery');
+  const weather = { windMph: 7, windDirectionDeg: 275, cloudCoverPct: 55 };
+  const start = terrain.landmarks[0].teleportPos;
+  const visit = (x, z) => meadow.update(x, z, 3, weather);
+  const roots = () => {
+    const positions = new Set();
+    for (const cell of meadow.group.children) {
+      const matrices = cell.instanceMatrix.array;
+      for (let i = 0; i < cell.count; i++) {
+        const [x, y, z] = matrices.subarray(16 * i + 12, 16 * i + 15);
+        assert.ok(terrain.distanceToPaving(x, z) > 0.24);
+        assert.ok(Math.abs(terrain.meshHeight(x, z) - y) < 0.001);
+        positions.add(x + ',' + y + ',' + z);
+      }
+    }
+    return positions;
+  };
+  visit(start.x, start.z);
+  const first = roots();
+  assert.ok(first.size > 500);
+  visit(300, 300);
+  visit(start.x, start.z);
+  assert.deepEqual(roots(), first, 'Grass placements changed after a return visit');
+  meadow.setQuality('high');
+  visit(start.x, start.z);
+  const high = roots();
+  assert.ok(high.size > first.size);
+  for (const root of first) assert.ok(high.has(root));
+  meadow.dispose();
+  assert.equal(meadow.group.children.length, 0);
+  console.log('PASS • Meadow grounding, pavement clearance, repeat visits and quality changes');
+
+  const { Sky } = await import('three/examples/jsm/objects/Sky.js');
+  const { attachCloudLayer } = await load('world/cloudLayer');
+  const sky = new Sky();
+  const layer = attachCloudLayer(sky.material, trail.seed, 'battery');
+  const u = sky.material.uniforms;
+  assert.match(sky.material.fragmentShader, /throughClouds\(direction/);
+  layer.update(1, { ...weather, windDirectionDeg: 270 });
+  assert.ok(u.cloudOffset.value.x > 0 && Math.abs(u.cloudOffset.value.y) < 1e-6);
+  assert.equal(u.cloudCover.value, 0.55);
+  const low = u.cloudSteps.value;
+  layer.setQuality('ultra');
+  assert.ok(u.cloudSteps.value > low);
+  layer.update(1, { ...weather, cloudCoverPct: 0 });
+  assert.equal(u.cloudCover.value, 0);
+  sky.material.dispose();
+  sky.geometry.dispose();
+  console.log('PASS • Cloud shader, wind bearing, sky coverage and quality changes');
+
   const progress = new ProgressionManager();
   const { WildlifeSystem } = await load('world/wildlife');
   const wildlife = new WildlifeSystem(terrain);

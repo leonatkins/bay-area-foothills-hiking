@@ -17,6 +17,8 @@ import { getLiveBayAreaSeason } from '../weather/season';
  *   Y = elev_m - midElevM
  */
 export class RealHeightmapTerrain extends TrailTerrain {
+  private readonly segments = 256;
+  private readonly route: THREE.DataTexture;
   private readonly gridN: number;
   private readonly halfM: number;
   private readonly spanM: number;
@@ -39,6 +41,7 @@ export class RealHeightmapTerrain extends TrailTerrain {
     this.spanM = bundle.manifest.spanM;
     this.midElevM = bundle.manifest.midElevM;
     this.heightU16 = bundle.heightU16;
+    this.route = trailDistances(this.samples, bundle.manifest.worldSizeM);
 
     // Override worldHalfSize to exact real 2.016km playable extent (±970m ranch fence border!)
     (this as unknown as { worldHalfSize: number }).worldHalfSize = 968;
@@ -92,6 +95,35 @@ export class RealHeightmapTerrain extends TrailTerrain {
     return this.getRawHeight(x, z);
   }
 
+  // Interpolate the exact rendered triangles, including the diagonal shared
+  // by each pair. The underlying elevation field has finer detail.
+  public meshHeight(x: number, z: number): number {
+    const step = 2 * this.halfM / this.segments;
+    const gx = (x + this.halfM) / step, gz = (z + this.halfM) / step;
+    const ix = Math.floor(gx), iz = Math.floor(gz);
+    const u = gx - ix, v = gz - iz;
+    const x0 = ix * step - this.halfM, z0 = iz * step - this.halfM;
+    const right = this.getHeight(x0 + step, z0);
+    const bottom = this.getHeight(x0, z0 + step);
+    if (u + v < 1) {
+      return (1 - u - v) * this.getHeight(x0, z0) + u * right + v * bottom;
+    }
+    return (u + v - 1) * this.getHeight(x0 + step, z0 + step) + (1 - v) * right + (1 - u) * bottom;
+  }
+
+  public distanceToPaving(x: number, z: number): number {
+    const { width } = this.route.image;
+    const data = this.route.image.data as Uint8Array;
+    const scale = width / (2 * this.halfM);
+    const u = (x + this.halfM) * scale - 0.5, v = (z + this.halfM) * scale - 0.5;
+    const ix = Math.floor(u), iz = Math.floor(v);
+    if (ix < 0 || ix >= width - 1 || iz < 0 || iz >= width - 1) return -1;
+    const dx = u - ix, dz = v - iz, k = iz * width + ix;
+    const top = (1 - dx) * data[k] + dx * data[k + 1];
+    const bottom = (1 - dx) * data[k + width] + dx * data[k + width + 1];
+    return ((1 - dz) * top + dz * bottom) * DISTANCE_RANGE_M / 255 - this.trail.biome.trailWidth / 2;
+  }
+
   public override getSurfaceAt(x: number, z: number): SurfaceKind {
     const q = this.queryTrail(x, z);
     if (q.dist <= this.trail.biome.trailWidth / 2) return 'paved';
@@ -118,7 +150,7 @@ export class RealHeightmapTerrain extends TrailTerrain {
     group.name = 'RealStanfordDishTerrainGroup';
 
     const size = this.halfM * 2; // 2016m x 2016m
-    const segs = 256; // 131k crisp triangles matching real USGS ridges & graded Dish road!
+    const segs = this.segments; // 131k crisp triangles matching real USGS ridges & graded Dish road!
     const geo = new THREE.PlaneGeometry(size, size, segs, segs);
     geo.rotateX(-Math.PI / 2);
 
@@ -150,7 +182,7 @@ export class RealHeightmapTerrain extends TrailTerrain {
     });
 
     // The geological masks are too coarse for the edges of a narrow paved Trail.
-    const distances = trailDistances(this.samples, size);
+    const distances = this.route;
     this.realMat.addEventListener('dispose', () => distances.dispose());
     this.realMat.onBeforeCompile = (shader) => {
       shader.uniforms.uRoute = { value: distances };
@@ -239,8 +271,8 @@ export class RealHeightmapTerrain extends TrailTerrain {
         float luma = dot(cMead, vec3(0.299, 0.587, 0.114));
         vec3 tintSummer = vec3(1.22, 1.06, 0.68);
         vec3 tintWinter = vec3(0.56, 0.96, 0.40);
-        vec3 mulSummer  = vec3(1.26, 1.14, 0.84);
-        vec3 mulWinter  = vec3(0.88, 1.08, 0.62);
+        vec3 mulSummer  = vec3(1.58, 1.22, 0.61);
+        vec3 mulWinter  = vec3(0.78, 1.34, 0.38);
         vec3 sTint = mix(tintSummer, tintWinter, uSeasonGreen);
         vec3 sMul  = mix(mulSummer, mulWinter, uSeasonGreen);
         cMead = mix(cMead, luma * sTint, 0.62) * sMul;

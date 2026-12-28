@@ -65,3 +65,10 @@ Progress lives in browser storage where available. Changing browsers, file paths
 
 - Replaced the overlapping cloud meshes on Stanford Dish with a seeded 3D density field. The sky shader samples it along each viewing ray. Wind drives drift, weather controls coverage, and sunlight affects shading. Elevation and shape are estimates. Other Trails retain their previous rendering.
 - The five presets sample 3 to 14 points per ray. The approximate sky probe still omits the cloud layer. Thin bands remain visible at grazing angles. Type checking and the portable build passed. All seven F5 views rendered in headless Chromium at 800 × 450 with 44% test cloud cover and no shader errors. Readback stalls continue with software rendering.
+
+### Meadow and cloud filtering
+
+- The first independent sky review reported horizontal banding at the horizon, pale contrast behind the Dish, angular leaves and distant repetition. Filtered the sampled noise based on the distance between steps along the cloud ray. More distant details use coarser mip levels.
+- Added a local meadow to Stanford Dish. Nearby 8 m cells grow repeatable clumps of curved, tapered wild oats. The hiker bends nearby blades, wind drives gusts and the current Season sets the balance of green and straw. Sample the exact rendered ground triangles for root height and the Trail distance texture to keep new roots clear of pavement. Existing distant vegetation stays in place.
+- Use a 9–32 m radius across five Quality Presets. Each departing cell releases its instancing buffers. The distribution, colors and density are inferred. Expect a visible transition to the older ground layer at distance. There is no per-blade collision or lasting grass disturbance yet.
+- Seven automated test groups pass in `web/` via `npm test`. New checks cover soil contact, pavement clearance, deterministic return visits, preset changes, cleanup, shader integration, wind bearing and cloud cover. The production build passes with the existing bundle size advisory.

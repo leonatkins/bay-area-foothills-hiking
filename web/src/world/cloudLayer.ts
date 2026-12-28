@@ -10,12 +10,13 @@ uniform vec2 cloudOffset;
 uniform float cloudCover;
 uniform int cloudSteps;
 
-float field(vec3 p) {
+float field(vec3 p, float footprint) {
   vec3 uv = p / 64.0;
-  return texture(cloudNoise, uv).r * 0.55 +
-         texture(cloudNoise, uv * 2.13).r * 0.26 +
-         texture(cloudNoise, uv * 4.37).r * 0.13 +
-         texture(cloudNoise, uv * 9.01).r * 0.06;
+  float lod = log2(footprint);
+  return textureLod(cloudNoise, uv, lod).r * 0.55 +
+         textureLod(cloudNoise, uv * 2.13, lod + 1.09).r * 0.26 +
+         textureLod(cloudNoise, uv * 4.37, lod + 2.13).r * 0.13 +
+         textureLod(cloudNoise, uv * 9.01, lod + 3.17).r * 0.06;
 }
 
 vec3 throughClouds(vec3 ray, vec3 sky) {
@@ -26,6 +27,8 @@ vec3 throughClouds(vec3 ray, vec3 sky) {
   float threshold = mix(0.755, 0.23, cloudCover);
   float rim = pow(max(dot(ray, vSunDirection), 0.0), 10.0);
   float stepY = 1.0 / float(cloudSteps);
+  // Filter octaves smaller than a ray step, particularly near the horizon.
+  float footprint = 480.0 * stepY * 0.0013 / ray.y;
   float transmission = 1.0;
   vec3 scattered = vec3(0.0);
   for (int i = 0; i < 16; ++i) {
@@ -36,9 +39,9 @@ vec3 throughClouds(vec3 ray, vec3 sky) {
     pos.xz -= cloudOffset;
     vec3 p = pos * vec3(0.0013, 0.0022, 0.0013);
     float edge = smoothstep(0.0, 0.25, h) * (1.0 - smoothstep(0.58, 1.0, h));
-    float density = max(0.0, field(p) - threshold - (1.0 - edge) * 0.22);
+    float density = max(0.0, field(p, footprint) - threshold - (1.0 - edge) * 0.22);
     if (density <= 0.0) continue;
-    float lit = exp(-5.0 * max(0.0, field(p + 0.32 * vSunDirection) - threshold));
+    float lit = exp(-5.0 * max(0.0, field(p + 0.32 * vSunDirection, footprint) - threshold));
     vec3 bounce = mix(vec3(0.18, 0.23, 0.32), vec3(0.58, 0.65, 0.75), h);
     vec3 light = bounce + sun * lit * (1.25 + rim * 1.9);
     float opacity = 1.0 - exp(-density * stepY * 16.0 / max(ray.y, 0.21));
@@ -56,7 +59,9 @@ export function attachCloudLayer(sky: THREE.ShaderMaterial, seed: number, qualit
   const samples = Uint8Array.from({ length: 64 ** 3 }, () => random.int(0, 255));
   const noise = new THREE.Data3DTexture(samples, 64, 64, 64);
   noise.format = THREE.RedFormat;
-  noise.minFilter = noise.magFilter = THREE.LinearFilter;
+  noise.generateMipmaps = true;
+  noise.minFilter = THREE.LinearMipmapLinearFilter;
+  noise.magFilter = THREE.LinearFilter;
   noise.wrapS = noise.wrapT = noise.wrapR = THREE.RepeatWrapping;
   noise.needsUpdate = true;
   const offset = new THREE.Vector2();

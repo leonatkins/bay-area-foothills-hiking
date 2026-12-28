@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GraphicsQuality, LiveWeatherSnapshot, TrailDefinition } from '../types';
 import { PacificTimeParts } from '../weather/liveWeather';
 import { TrailTerrain } from './terrain';
+import { Meadow } from './meadow';
 import { RealHeightmapTerrain } from './realTerrain';
 import { CollisionWorld } from './colliders';
 import { buildProceduralFoliage, FoliageSystem } from './foliage';
@@ -93,6 +94,8 @@ export async function buildTrailWorld(
       const colliders = new CollisionWorld();
       const sharedProps = await buildSharedDishObjectsAndVista(bundle, colliders, quality);
       root.add(sharedProps.group);
+      const meadow = new Meadow(terrain, quality);
+      root.add(meadow.group);
 
       const wildlife = new WildlifeSystem(terrain);
       root.add(wildlife.group);
@@ -111,6 +114,7 @@ export async function buildTrailWorld(
         setQuality(q: GraphicsQuality) {
           atmosphere.setQuality(q);
           sharedProps.setQuality(q);
+          meadow.setQuality(q);
           setAllSharedTextureAnisotropy(anisotropyForQuality(q));
         },
         update(dt, elapsedSeconds, playerX, playerY, playerZ, pacificTime, weather, onHawkCry) {
@@ -123,6 +127,7 @@ export async function buildTrailWorld(
             weather.condition === 'rain' || weather.condition === 'drizzle' || weather.precipMm > 0.1;
           terrain.updateAtmosphereEffects(dt, isWet);
           sharedProps.update(elapsedSeconds, weather.windMph);
+          meadow.update(playerX, playerZ, elapsedSeconds, weather);
           wildlife.update(dt, elapsedSeconds, playerX, playerZ, atmosphere.isNightFactor, onHawkCry);
 
           const blinkOn = Math.sin(elapsedSeconds * 3.1) > 0.15;
@@ -133,6 +138,7 @@ export async function buildTrailWorld(
           }
         },
         dispose() {
+          meadow.dispose();
           sharedProps.dispose();
           terrainGroup.traverse(obj => {
             if (obj instanceof THREE.Mesh) {
