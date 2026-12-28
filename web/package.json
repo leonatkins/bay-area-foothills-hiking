@@ -10,6 +10,7 @@
     "standalone": "node standalone.mjs"
   },
   "dependencies": {
+    "h5wasm": "^0.11.1",
     "three": "^0.174.0"
   },
   "devDependencies": {
