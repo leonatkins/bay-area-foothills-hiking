@@ -94,35 +94,3 @@ export function goldenHour() {
   }));
   return {sky,direction,sun,fill,fog};
 }
-
-// Soil and vegetation vary in world coordinates, so nothing swims as the
-// camera moves. Shadows and highlights follow the same analytical sky.
-export function surface(trail: boolean) {
-  const mat = new T.MeshLambertMaterial({side:T.DoubleSide});
-  mat.customProgramCacheKey = () => trail ? 'trail' : 'meadow';
-  mat.onBeforeCompile = shader => {
-    shader.uniforms.fresh = {value:leaf(0)};
-    shader.uniforms.dry = {value:leaf(1)};
-    shader.vertexShader='varying vec3 site;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
-      #include <begin_vertex>
-      site=vec3(position.xz,uv.x);
-    `);
-    shader.fragmentShader=noiseGLSL+'\nvarying vec3 site; uniform vec3 fresh, dry;\n'+shader.fragmentShader.replace('#include <map_fragment>', trail ? `
-      float grit=grain(site.xy*105.);
-      float edge=smoothstep(.34,.51,abs(site.z-.5)+.12*(grain(site.xy*5.)-.5));
-      float wear=grain(site.xy*.7)*.05+grit*.047;
-      diffuseColor.rgb=mix(vec3(.085+wear),dry*(.38+wear),edge);
-    ` : `
-      float drift=layers(site.xy*vec2(.105,.18));
-      float tuft=grain(site.xy*3.8);
-      float blade=grain(site.xy*27.);
-      float maturity=smoothstep(.32,.88,drift+.24*(tuft-.5)+.23*(blade-.5));
-      diffuseColor.rgb=mix(fresh,dry,maturity)*(.47+.45*tuft+.48*blade);
-    `);
-    if (!trail) shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',`
-      #include <normal_fragment_begin>
-      normal=normalize(normal+mat3(viewMatrix)*vec3(tuft-.5,0.,blade-.5)*.36);
-    `);
-  };
-  return mat;
-}

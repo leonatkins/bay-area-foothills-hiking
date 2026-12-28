@@ -40,6 +40,19 @@ class Plant {
   // Irregular closed whorls form the inner foliage mass, also used as
   // simplified crowns when individual leaves are below pixel size.
   whorl(center:T.Vector3,r:number,h:number,count:number,color:T.Color,rng:SeededRandom) {
+    // Stagger two rings on larger crowns so the silhouette stays rounded.
+    if (count>=6) {
+      const top=this.vertex(center.clone().addScaledVector(up,h),color,1.24);
+      const bottom=this.vertex(center.clone().addScaledVector(up,-h),color,.34);
+      for(let i=0;i<count;i++){
+        const a=tau*i/count;
+        const u=this.vertex(center.clone().add(radial(a,r*rng.range(.68,1.12),h*rng.range(.24,.69))),color,rng.range(.85,1.16));
+        const l=this.vertex(center.clone().add(radial(a+.33,r*rng.range(.67,1.09),-h*rng.range(.23,.64))),color,rng.range(.48,.81));
+        const next=bottom+1+2*((i+1)%count);
+        this.indices.push(top,next,u,u,next,l,l,next,next+1,bottom,l,next+1);
+      }
+      return;
+    }
     const top=this.vertex(center.clone().addScaledVector(up,h),color,1.24);
     const base=this.vertex(center.clone().addScaledVector(up,-h),color,.38);
     for(let i=0;i<count;i++) {
@@ -120,23 +133,23 @@ export function woodyGeometry(oak:boolean, level:number, variant:number) {
     const spread=Math.sqrt(i/limbs);
     const end=radial(angle,radius*spread,height*(1.24-.42*spread+rng.range(-.13,.13)));
     const bend=fork.clone().lerp(end,.52).add(radial(angle+.95,radius*.17,.07));
-    const wood=oak?.19:.036;
+    const wood=oak ? .19 : .036;
     if(level===0 || (oak && level===1)) {
       mesh.stem(fork,bend,wood,wood*.67,5);
       mesh.stem(bend,end,wood*.74,wood*.23,4);
     } else if(oak) mesh.stem(fork,end,wood,wood*.2,3);
     // Separate seeds keep the primary structure stable as detail changes.
     const detail=new SeededRandom(778+i*81+variant);
-    const spreadRadius=radius*(oak?.46:.56);
+    const spreadRadius=radius*(oak ? .46 : .56);
     const tint=leaf(rng.range(.02,.32)).multiplyScalar(rng.range(.6,.98));
-    mesh.whorl(end,spreadRadius,spreadRadius*.84,level===0?8:5,tint,detail);
+    mesh.whorl(end,spreadRadius,spreadRadius*.84,level===0?9:oak||level===1?6:5,tint,detail);
     const tips=level===2?0:level===1?(oak?3:0):(oak?10:4);
     for(let j=0;j<tips;j++) {
       const a=j*2.4+angle;
       const tip=end.clone().add(radial(a,spreadRadius*detail.range(.54,1.1),spreadRadius*detail.range(-.47,.81)));
       if(level===0) mesh.stem(end,tip,wood*.24,wood*.08,3);
       const size=spreadRadius*detail.range(.34,.67);
-      mesh.whorl(tip,size,size*.88,5,tint,detail);
+      mesh.whorl(tip,size,size*.88,oak?6:5,tint,detail);
       if(level===0) for(let k=0;k<9;k++) {
         const b=k*2.4+a;
         mesh.blade(tip,b,size*detail.range(.7,1.54),size*detail.range(-.36,1.25),size*.24,tint);

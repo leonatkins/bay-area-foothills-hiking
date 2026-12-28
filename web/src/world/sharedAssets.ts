@@ -10,7 +10,7 @@ export const SHARED_ASSET_BASE: string =
   '/shared';
 
 // The standalone build embeds just the assets required for the guided walk.
-function sharedURL(relPath: string): string {
+export function sharedURL(relPath: string): string {
   const files = (window as Window & { hikeAssets?: Record<string,string> }).hikeAssets;
   return files?.[relPath] ?? `${SHARED_ASSET_BASE}/${relPath}`;
 }

@@ -1,4 +1,5 @@
-import { goldenHour, surface } from './world/goldenHour';
+import { goldenHour } from './world/goldenHour';
+import { soilMaterials, terrainTiles } from './world/soil';
 import { addMeadow } from './world/meadow';
 import { hillsideBrush } from './world/hillsideBrush';
 import * as T from 'three';
@@ -18,7 +19,7 @@ async function hike() {
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(65,1,.16,22000);
   const lighting = goldenHour();
-  const bundle = await loadDishBundle();
+  const [bundle,soil] = await Promise.all([loadDishBundle(),soilMaterials()]);
   const terrain = new RealHeightmapTerrain(BAY_AREA_TRAILS[0],bundle);
   const route = new T.CatmullRomCurve3(bundle.manifest.loopWaypointsEN.map(([x,n])=>new T.Vector3(x,0,-n)).reverse(),true);
   route.arcLengthDivisions = 3000;
@@ -43,24 +44,7 @@ async function hike() {
     normal.normalize();
     normals.setXYZ(i, normal.x, normal.y, normal.z);
   }
-  const field = surface(false);
-  // Keep the full elevation grid underfoot and cull tiles behind the walker.
-
-  for(let row=0;row<grid;row+=64)for(let col=0;col<grid;col+=64){
-    const indices:number[]=[];
-    for(let y=row;y<row+64;y++)for(let x=col;x<col+64;x++){
-      const i=y*(grid+1)+x;
-      indices.push(i,i+grid+1,i+1,i+grid+1,i+grid+2,i+1);
-    }
-    const tile=new T.BufferGeometry();
-    tile.attributes=ground.attributes;
-    tile.setIndex(indices);
-    tile.boundingSphere=new T.Sphere(new T.Vector3(((col+32)/grid-.5)*size,0,((row+32)/grid-.5)*size),195);
-    const hills=new T.Mesh(tile,field);
-    hills.receiveShadow=true;
-
-    scene.add(hills);
-  }
+  const terrainVisibility=terrainTiles(scene,ground,soil.field,size,grid);
 
   // Match the two triangles in each elevation cell, including on steep slopes.
   function height(x:number,z:number) {
@@ -91,7 +75,7 @@ async function hike() {
     }
   }
   road.computeVertexNormals();
-  const pavement = surface(true);
+  const pavement = soil.path;
   const path=new T.Mesh(road,pavement);
   path.receiveShadow=true;
   scene.add(path);
@@ -103,7 +87,7 @@ async function hike() {
 
   // Refill nearby instance buffers only after moving several metres.
   const {mask,trees,shrubs} = hillsideBrush(scene, bundle, road.attributes.position, height);
-  const batches=[trees, shrubs, addMeadow(scene,size,mask,height,edgePoints)];
+  const batches=[terrainVisibility,trees, shrubs, addMeadow(scene,size,mask,height,edgePoints)];
   const landmarks=bundle.instances.filter(o=>bundle.manifest.assetTypes[o.typeId].startsWith('landmark_'));
   await Promise.all(landmarks.map(async inst=>{
     const name=bundle.manifest.assetTypes[inst.typeId];

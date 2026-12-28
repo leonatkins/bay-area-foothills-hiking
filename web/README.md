@@ -4,7 +4,7 @@
 
 Open `/` in a WebGL2 browser. Tap **Begin hike** to start the guided walk and ambient audio. Drag to look around, tap the scenery to face forward and use **Pause** to stop walking and silence the audio. The walk follows the loop continuously at fixed golden hour. Wind and birdsong are generated ambience.
 
-The guided walk uses texture-free shaders and geometry for its terrain, sky, path, and vegetation. Both the sky and the hillside lighting use the same approximate atmospheric scattering model. The sun stays six degrees above the horizon. Only the separate full edition uses the original textured materials.
+The guided walk uses procedural 3D vegetation and a procedural sky. Soil uses the Foothill Dirt PBR maps with parallax relief. Both the sky and the hillside lighting use the same approximate atmospheric scattering model. The sun stays six degrees above the horizon. The mobile preview uses a dirt path for this study. The real Stanford Dish route is paved.
 
 Run `npm ci` and `npm run build` to produce the static site in `dist/`. Run `npm run standalone` afterward for a self-contained `dist/Stanford-Dish.html`. Some phone file viewers disable JavaScript. Serve the HTML over HTTP or HTTPS in that case.
 
