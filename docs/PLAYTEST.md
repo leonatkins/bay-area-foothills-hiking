@@ -2,6 +2,14 @@
 
 **Goal** • Open Stanford Dish, walk to the orientation kiosk, photograph the landscape and leave a record in the Journal. The Web Edition is the only active build. The [longer rendering plan](MILESTONE_3.md) continues in parallel with usable builds.
 
+## Play on a desktop browser
+
+Open `Bay-Area-Foothills.html` in a WebGL2 browser with hardware acceleration. For a fresh build, run `npm ci` and `npm run playtest` in [web](../web/). The generated file lives in `web/playtest/` outside the hosted build. A browser that blocks local HTML can use the same file served over HTTP.
+
+Click to look around or hold and drag. Use **WASD** to walk, **Shift** to jog, **E** to interact, **G** for the Backpack, **M** for the Trail Map and **R** to flip to the Regional Map. **T** raises the Watch, **F** opens the Weather Forecast and **L** switches the Headlamp. **Esc** stows gear or releases the pointer. Use **F1–F5** to change quality.
+
+Progress lives in browser storage where available. Changing browsers, file paths or origins can start a separate Journal. A portable copy contains game assets only. It does not carry personal progress.
+
 ## Development log
 
 ### Baseline and delivery decision
@@ -10,3 +18,8 @@
 - The existing WebGL build has five Quality Presets. The other eleven Trails retain their earlier procedural versions. See the [open realism issues](REALISM_ASSURANCE.md#65-open-realism-blockers-log). This playtest does not claim photorealism or RTX performance.
 - Built with TypeScript and Vite. Captured the Stanford Dish Trailhead and a walking frame in Chromium with software WebGL. Continuous rendering exceeded the first automation timeout. The test machine has two CPU cores and no exposed RTX device. Optional live weather and web fonts failed certificate checks here. Local assets loaded.
 - Inspection found that 258 copies of one shrub submit about 5.8 million triangles before shadow passes. Test culling and track errors before making performance claims.
+
+### Portable build
+
+- Added `npm run playtest` to embed the existing production JavaScript, CSS and shared terrain, textures, buildings and models into one HTML file. The hosted build still uses its normal asset paths. The portable version uses local fallback fonts and still attempts live weather, with the existing simulated fallback.
+- Tested the isolated HTML through a loopback HTTP server with no companion assets in Chromium. Captured the Stanford Dish Trailhead and another frame after pressing W. The managed browser blocks direct file navigation. Direct double-click launch remains unverified here. The production bundle still triggers Vite's size advisory.
