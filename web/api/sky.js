@@ -130,7 +130,9 @@ async function scan({key,time},kind){
     });
     if((kind==='mask'||infrared)&&valid<mask.length*.8)throw Error('Incomplete mask');
     const mid=Date.parse(file.attrs.time_coverage_start?.value)/2000+Date.parse(file.attrs.time_coverage_end?.value)/2000;
-    return {time:Number.isFinite(mid)?Math.round(mid):time,mask};
+    return {time:Number.isFinite(mid)?Math.round(mid):time,mask,
+      quality:quality?{flags:file.get('DQF').attrs.flag_meanings?.value,values:Array.from(file.get('DQF').attrs.flag_values?.value??[]),
+        counts:Array.from(quality).reduce((a,v)=>(a[v]=(a[v]||0)+1,a),{}),range:Array.from(ds.attrs.valid_range?.value??[]),missing}:null};
   }finally{ file?.close();unlinkSync(path); }
 }
 
@@ -205,7 +207,7 @@ async function satellite(){
   }
   const encode=values=>values?Buffer.from(values).toString('base64'):null;
   return {time:current.time,width,spacing,origin:[lat,lon],
-    phaseTime:phase?.time,opticalTime:optical?.time,latestPhase:phases[0]?.time,latestDepth:depths[0]?.time,
+    retrieval:optical?.quality,phaseTime:phase?.time,opticalTime:optical?.time,latestPhase:phases[0]?.time,latestDepth:depths[0]?.time,
     unavailable,motion:flow[24],flow,flowSpacing:12*spacing,
     lastHeight:heights[0]?.time,topTime:top?.time,topCount:top?.mask.filter(Boolean).length,
     phase:encode(phase?.mask),optical:encode(optical?.mask),
