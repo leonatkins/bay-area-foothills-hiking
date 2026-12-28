@@ -2,7 +2,7 @@
 
 AAA photorealistic, 100% diegetic first-person hiking game across 12 iconic San Francisco Bay Area foothill **Trails**, developed and deployed **100% in the cloud** for modern browsers (**Web Edition** on Vercel). The archived Unreal Engine 5.3 **Desktop Edition** (Milestones 1–2) is preserved on the `desktop` branch.
 
-References: [CONTEXT.md](CONTEXT.md) · [Realism Assurance Plan](docs/REALISM_ASSURANCE.md) · [Reference Photos](docs/references/README.md) · [ADR 0010 (Open 3D Vista + Live World)](docs/adr/0010-baked-open-3d-distant-vista-and-live-world.md) · [ADR 0011 (Gear Models + Instant Camera)](docs/adr/0011-extensible-gear-models-and-instant-print-camera.md) · [ADR 0012 (Cloud-Native Web Flagship & AAA Visuals)](docs/adr/0012-cloud-native-web-flagship-aaa-visuals-and-parked-desktop.md)
+References: [Game design](docs/GAME_DESIGN.md) · [CONTEXT.md](CONTEXT.md) · [Realism Assurance Plan](docs/REALISM_ASSURANCE.md) · [Reference Photos](docs/references/README.md) · [ADR 0010 (Open 3D Vista + Live World)](docs/adr/0010-baked-open-3d-distant-vista-and-live-world.md) · [ADR 0011 (Gear Models + Instant Camera)](docs/adr/0011-extensible-gear-models-and-instant-print-camera.md) · [ADR 0012 (Cloud-Native Web Flagship & AAA Visuals)](docs/adr/0012-cloud-native-web-flagship-aaa-visuals-and-parked-desktop.md)
 
 ---
 
