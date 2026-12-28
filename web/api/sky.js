@@ -88,8 +88,8 @@ async function scan({key,time},kind){
   try{
     file=new h5.File(path,'r');
     const project=projection(file);
-    const ds=file.get(kind==='height'?'HT':infrared?'CMI':'BCM');
-    if(!ds)throw Error('Missing field '+kind);
+    const ds=file.get({height:'HT',ir:'CMI',mask:'BCM',phase:'Phase',optical:'COD'}[kind]);
+    if(!ds)throw Error('Missing field '+kind+' '+file.keys().slice(0,7).join(','));
     const points=Array.from({length:width**2},(_,i)=>project(
       (i%width-centerCell)*spacing,(Math.floor(i/width)-centerCell)*spacing));
     const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
@@ -103,6 +103,12 @@ async function scan({key,time},kind){
     const missing=Number(ds.attrs._FillValue?.value);
     const mask=points.map(([x,y])=>{
       const v=region[(y-top)*(right-left)+x-left];
+      if(kind==='phase')return v===missing||v<0||v>5?255:v;
+      if(kind==='optical'){
+        const depth=v*scale+offset;
+        // Logarithmic encoding preserves thin cirrus as well as opaque anvils.
+        return v===missing||depth<0||depth>200?0:1+Math.round(Math.log1p(depth)*45);
+      }
       if(kind==='height'){
         const metres=v*scale+offset;
         if(v===missing||!(metres>0&&metres<=20000))return 0;
@@ -117,9 +123,10 @@ async function scan({key,time},kind){
       if(v===0||v===1){valid++;return v;}
       return 2;
     });
-    if(kind!=='height'&&valid<mask.length*.8)throw Error('Incomplete mask');
+    if((kind==='mask'||infrared)&&valid<mask.length*.8)throw Error('Incomplete mask');
     const mid=Date.parse(file.attrs.time_coverage_start?.value)/2000+Date.parse(file.attrs.time_coverage_end?.value)/2000;
-    return {time:Number.isFinite(mid)?Math.round(mid):time,mask};
+    return {time:Number.isFinite(mid)?Math.round(mid):time,mask,
+      metadata:{flags:ds.attrs.flag_meanings?.value,keys:file.keys().filter(k=>/type|phase/i.test(k)),scale,offset}};
   }finally{ file?.close();unlinkSync(path); }
 }
 
@@ -149,7 +156,7 @@ async function satellite(){
   const now=Date.now();
   async function list(ms,kind){
     const d=new Date(ms),year=d.getUTCFullYear(),day=Math.floor((ms-Date.UTC(year,0,1))/86400000)+1;
-    const product={mask:'ACMC',height:'ACHAC',ir:'CMIPC'}[kind];
+    const product={mask:'ACMC',height:'ACHAC',ir:'CMIPC',phase:'ACTPC',optical:'CODC'}[kind];
     const prefix='ABI-L2-'+product+'/'+year+'/'+String(day).padStart(3,'0')+'/'+String(d.getUTCHours()).padStart(2,'0')+'/'+(kind==='ir'?'OR_ABI-L2-CMIPC-M6C13':'');
     const xml=await (await request(s3+'?list-type=2&prefix='+prefix)).text();
     return [...xml.matchAll(/<Key>([^<]+_s(\d{4})(\d{3})(\d\d)(\d\d)(\d\d)\d+[^<]*\.nc)<\/Key>/g)]
@@ -159,7 +166,9 @@ async function satellite(){
     const scans=(await Promise.all([list(now,kind),list(now-3600000,kind)])).flat();
     return scans.filter(s=>Math.abs(now/1000-s.time)<2400).sort((a,b)=>b.time-a.time);
   }
-  const [masks,temps,heights]=await Promise.all([available('mask'),available('ir').catch(()=>[]),available('height').catch(()=>[])]);
+  const [masks,temps,heights,phases,depths]=await Promise.all([
+    available('mask'), ...['ir','height','phase','optical'].map(name=>available(name).catch(()=>[]))
+  ]);
   // ACHA can arrive slightly later than the mask. Allow one extra scan
   // interval to get an actual paired height instead of an infrared estimate.
   const last=masks.find(m=>masks[0].time-m.time<330&&heights.some(h=>Math.abs(m.time-h.time)<90))??masks[0];
@@ -172,9 +181,10 @@ async function satellite(){
     unavailable[kind]=e.message.slice(0,80);
     return null;
   }):null;
-  const [current,previous,ir,olderIR,top]=await Promise.all([
+  const [current,previous,ir,olderIR,top,phase,optical]=await Promise.all([
     scan(last,'mask'),optional(prior,'mask'),optional(paired(temps,last),'ir'),
-    optional(paired(temps,prior),'ir'),optional(paired(heights,last),'height')
+    optional(paired(temps,prior),'ir'),optional(paired(heights,last),'height'),
+    optional(paired(phases,last),'phase'),optional(paired(depths,last),'optical')
   ]);
   const thermal=ir?.mask.map(t=>t==null?0:Math.round((t-140)*1.3));
   // Estimate displacement independently in overlapping windows. Blank
@@ -187,8 +197,11 @@ async function satellite(){
     flow.push(edge&&(!temp||edge.corr>=temp.corr-.05)?edge:temp);
   }
   const encode=values=>values?Buffer.from(values).toString('base64'):null;
-  return {time:current.time,width,spacing,origin:[lat,lon],motion:flow[24],flow,flowSpacing:12*spacing,
-    unavailable,lastHeight:heights[0]?.time,topTime:top?.time,topCount:top?.mask.filter(Boolean).length,
+  return {time:current.time,width,spacing,origin:[lat,lon],products:{phase:phase?.metadata,optical:optical?.metadata,mask:current.metadata,height:top?.metadata},
+    phaseTime:phase?.time,opticalTime:optical?.time,latestPhase:phases[0]?.time,latestDepth:depths[0]?.time,
+    unavailable,motion:flow[24],flow,flowSpacing:12*spacing,
+    lastHeight:heights[0]?.time,topTime:top?.time,topCount:top?.mask.filter(Boolean).length,
+    phase:encode(phase?.mask),optical:encode(optical?.mask),
     height:encode(top?.mask),thermal:encode(thermal),mask:current.mask.join('')};
 }
 
