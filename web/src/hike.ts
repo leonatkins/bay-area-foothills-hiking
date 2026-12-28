@@ -121,7 +121,8 @@ async function hike() {
       view.anchor(p);
     }
     camera.position.copy(p);
-    camera.rotation.set(pitch+Math.atan((height(ahead.x,ahead.z)-p.y+1.69)/8)-.09,yaw+Math.atan2(p.x-ahead.x,p.z-ahead.z),0,'YXZ');
+    const slope=Math.atan((height(ahead.x,ahead.z)-p.y+1.69)/8)-.09;
+    camera.rotation.set(T.MathUtils.clamp(pitch+slope,-1.56,1.56),yaw+Math.atan2(p.x-ahead.x,p.z-ahead.z),0,'YXZ');
     if(shot && !menu.hidden){
       camera.position.set(shot.east,shot.z,-shot.north);
       camera.lookAt(shot.lookEast,shot.lookZ,-shot.lookNorth);
@@ -172,20 +173,35 @@ async function hike() {
     start.textContent='Resume hike →';
   };
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&menu.hidden)pause.click()});
+  // Keep vertical drags inside the view, including iOS rubber-band scrolling.
+  canvas.addEventListener('touchmove',event=>{
+    if(event.cancelable)event.preventDefault();
+  },{passive:false});
+  let previewFrame=0;
+  function previewLook(){
+    if(!menu.hidden&&!previewFrame)previewFrame=requestAnimationFrame(now=>{
+      previewFrame=0;
+      if(!menu.hidden)draw(now);
+    });
+  }
   canvas.onpointerdown=e=>{
     if(!e.isPrimary)return;
+    e.preventDefault();
     canvas.setPointerCapture(e.pointerId);
     drag={x:e.clientX,y:e.clientY,yaw,pitch,id:e.pointerId};
   };
   canvas.onpointermove=e=>{
     if(drag?.id!==e.pointerId)return;
     yaw=drag.yaw+(e.clientX-drag.x)*.005;
-    pitch=T.MathUtils.clamp(drag.pitch+(e.clientY-drag.y)*.004,-1.15,1.15);
+    const sensitivity=Math.max(.004,2.45/canvas.clientHeight);
+    pitch=T.MathUtils.clamp(drag.pitch+(e.clientY-drag.y)*sensitivity,-1.9,1.9);
+    previewLook();
   };
   canvas.onpointerup=e=>{
     if(drag?.id!==e.pointerId)return;
     if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6)yaw=pitch=0;
     drag=undefined;
+    previewLook();
   };
   canvas.onpointercancel=()=>{drag=undefined};
 }

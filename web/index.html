@@ -7,13 +7,15 @@
 <title>Stanford Dish · Bay Area Foothills</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#243d42;color:ivory;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden;font:15px system-ui}
+html,body,canvas{height:100%;width:100%;overflow:hidden;overscroll-behavior:none;touch-action:none}
+body{position:fixed;inset:0;margin:0;background:#243d42;color:ivory;user-select:none;-webkit-user-select:none;font:15px system-ui}
 canvas,main{position:fixed;inset:0;width:100%;height:100%}
-main{background:linear-gradient(#10262c69,transparent 43%,#142119db);display:flex;flex-direction:column;align-items:center;justify-content:space-between;text-align:center;padding:max(9svh,env(safe-area-inset-top)) 10px max(7svh,env(safe-area-inset-bottom))}
+canvas{display:block;-webkit-touch-callout:none}
+main{pointer-events:none;background:linear-gradient(#10262c69,transparent 43%,#142119db);display:flex;flex-direction:column;align-items:center;justify-content:space-between;text-align:center;padding:max(9svh,env(safe-area-inset-top)) 10px max(7svh,env(safe-area-inset-bottom))}
 [hidden]{display:none}
 small{font:bold 11px system-ui;letter-spacing:.28em;text-transform:uppercase}
 h1{font:normal clamp(40px,min(12vw,12vh),88px) Georgia,serif;letter-spacing:-.045em;margin:6px 0;text-shadow:0 2px 20px #1d312f55}
-button{border:none;cursor:pointer;background:#fff8e4;color:#24392f;border-radius:40px;font:bold 16px system-ui;min-height:48px;padding:0 26px}
+button{pointer-events:auto;border:none;cursor:pointer;background:#fff8e4;color:#24392f;border-radius:40px;font:bold 16px system-ui;min-height:48px;padding:0 26px}
 #pause{position:fixed;bottom:max(18px,env(safe-area-inset-bottom));right:max(18px,env(safe-area-inset-right));background:#13242273;color:white;backdrop-filter:blur(8px);padding:0 18px;border:1px solid #ffffff55}
 p{margin:0 0 18px;line-height:1.55;text-shadow:0 1px 4px #000}
 #weather{display:block;font-size:13px;margin:0 auto 14px;text-shadow:0 1px 3px black}
@@ -25,7 +27,7 @@ p{margin:0 0 18px;line-height:1.55;text-shadow:0 1px 4px #000}
 <canvas></canvas>
 <main>
 <header><small>Bay Area Foothills</small><h1>Stanford Dish</h1></header>
-<section><p>Drag to look · Tap the view to recenter<br>Walk hands-free with ambient sound</p>
+<section><p>Drag down to look up · Tap to recenter<br>Walk hands-free with ambient sound</p>
 <output id="weather">Checking local sky…</output>
 <button id="start" disabled>Loading Trail…</button></section>
 </main>
