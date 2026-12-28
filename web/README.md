@@ -4,6 +4,8 @@
 
 Open `/` in a WebGL2 browser. Tap **Begin hike** to start the guided walk and ambient audio. Drag to look around, tap the scenery to face forward and use **Pause** to stop walking and silence the audio. The walk follows the loop continuously at fixed golden hour. Wind and birdsong are generated ambience.
 
+The mobile scene samples the generated `SunsetClouds` and `SpringMeadow` WebP textures at load time. Sky highlights drive direct light, the sky average drives fill light, and the horizon drives haze. Grass colors come from the ground texture. Both textures were generated from the supplied visual references. The sun stays six degrees above the horizon. Use new filenames when replacing these assets because Vercel caches the shared textures as immutable.
+
 Run `npm ci` and `npm run build` to produce the static site in `dist/`. Run `npm run standalone` afterward for a self-contained `dist/Stanford-Dish.html`. Some phone file viewers disable JavaScript. Serve the HTML over HTTP or HTTPS in that case.
 
 ## Full Web Edition

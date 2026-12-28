@@ -3,16 +3,17 @@ import { SeededRandom } from '../utils/prng';
 
 // A tuft of wild oats with individual tapered stalks and nodding seed heads.
 // Rasterize once, then reuse across the middle distance.
-function oats() {
+function oats(palette: T.Color[]) {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
   const rng = new SeededRandom(640);
   const tint = ctx.createLinearGradient(0, 126, 0, 14);
-  tint.addColorStop(0, '#695532');
-  tint.addColorStop(.45, '#c8ab5e');
-  tint.addColorStop(1, '#ffe6a1');
+  for (const step of [0, .45, 1]) {
+    const sample = palette[Math.floor((.28 + step*.69) * palette.length)];
+    tint.addColorStop(step, sample.getStyle());
+  }
   ctx.fillStyle = tint;
   for (let i = 0; i < 240; i++) {
     const x = rng.range(25,231), y = rng.range(107,128);
@@ -36,9 +37,9 @@ function oats() {
 }
 
 export function addMeadow(scene: T.Scene, size: number, pathMask: Uint8Array,
-  height: (x: number, z: number) => number) {
+  height: (x: number, z: number) => number, palette: T.Color[]) {
   const material = new T.MeshLambertMaterial({
-    map: oats(), alphaTest: .42, alphaToCoverage: true, side: T.DoubleSide
+    map: oats(palette), alphaTest: .42, alphaToCoverage: true, side: T.DoubleSide
   });
   material.onBeforeCompile = shader => {
     // Both sides of a thin grass blade transmit sunlight.
@@ -96,11 +97,11 @@ export function addMeadow(scene: T.Scene, size: number, pathMask: Uint8Array,
         const wave = Math.sin(x*.31+z*.1) * Math.cos(z*.46-x*.12);
         dummy.position.set(x,height(x,z)-.13,z);
         dummy.rotation.y = rng.range(0,Math.PI*2);
-        dummy.scale.set(rng.range(1.55,3.25),rng.range(.54,1.08)+wave*.2,1);
+        dummy.scale.set(rng.range(1.2,2.65),rng.range(.49,.84)+wave*.16,1);
         dummy.updateMatrix();
         mesh.setMatrixAt(count,dummy.matrix);
         const warmth = rng.range(.66,1.04)+wave*.13;
-        mesh.setColorAt(count++,color.setRGB(warmth,.18+warmth*.73,.66));
+        mesh.setColorAt(count++,color.setScalar(warmth*1.8));
       }
       mesh.count = count;
       mesh.computeBoundingSphere();

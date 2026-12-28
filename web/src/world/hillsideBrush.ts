@@ -4,14 +4,14 @@ import { loadSharedModel, SharedDishBundleData } from './sharedAssets';
 
 // Bake a dense coyote brush clump once. The distant hills can then share a
 // single texture and draw just two triangles per plant, at any distance.
-function brushTexture(renderer: T.WebGLRenderer, model: T.Group) {
+function brushTexture(renderer: T.WebGLRenderer, model: T.Group, light: T.DirectionalLight, fill: T.HemisphereLight) {
   const target = new T.WebGLRenderTarget(256, 160, {
     generateMipmaps: true, minFilter: T.LinearMipMapLinearFilter
   });
   const studio = new T.Scene();
-  const sun = new T.DirectionalLight(0xffedc2, 3.4);
+  const sun = new T.DirectionalLight(light.color, light.intensity * .55);
   sun.position.set(-2, 4, 1);
-  studio.add(sun, new T.HemisphereLight(0xfffbe6, 0x685439, 2.2));
+  studio.add(sun, fill.clone());
   for (let i = 0; i < 7; i++) {
     const plant = model.clone();
     plant.rotation.y = i * 2.4;
@@ -34,7 +34,7 @@ function brushTexture(renderer: T.WebGLRenderer, model: T.Group) {
 export async function hillsideBrush(
   renderer: T.WebGLRenderer, scene: T.Scene, bundle: SharedDishBundleData,
   road: T.BufferAttribute | T.InterleavedBufferAttribute,
-  height: (x: number, z: number) => number
+  height: (x: number, z: number) => number, light: T.DirectionalLight, fill: T.HemisphereLight
 ) {
   const model = await loadSharedModel('common/models/coyote_brush_0.glb');
   const rng = new SeededRandom(483);
@@ -57,7 +57,7 @@ export async function hillsideBrush(
     const y = height(x, z);
     const width = scale * rng.range(.88, 1.28);
     shrubs.push(new T.Matrix4().makeScale(width, scale, 1).setPosition(x, y - .08, z));
-    colors.push(new T.Color().setRGB(rng.range(.77, 1.48), rng.range(.95, 1.35), rng.range(.62, .98)));
+    colors.push(new T.Color().setScalar(rng.range(.75, 1.18)));
     close.push(new T.Matrix4().makeRotationY(rng.range(0, Math.PI * 2))
       .scale(new T.Vector3(width, scale, width)).setPosition(x, y - .1, z));
     // Soft contact shade stays under the foliage beyond the moving shadow map.
@@ -101,7 +101,7 @@ export async function hillsideBrush(
   shadeMap.generateMipmaps = true;
   shadeMap.needsUpdate = true;
 
-  const material = new T.MeshBasicMaterial({ map: brushTexture(renderer, model), alphaTest: .25 });
+  const material = new T.MeshBasicMaterial({ map: brushTexture(renderer, model, light, fill), alphaTest: .25 });
   material.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
       vec3 base = instanceMatrix[3].xyz;
