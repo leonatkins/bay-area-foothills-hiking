@@ -71,7 +71,7 @@ function projection(file){
   };
 }
 const width=49, spacing=2;
-async function scan({key,time}){
+async function scan({key,time},infrared=false){
   const h5=await import('h5wasm/node');
   await h5.ready;
   const path='/tmp/'+randomUUID()+'.nc';
@@ -81,16 +81,23 @@ async function scan({key,time}){
   try{
     file=new h5.File(path,'r');
     const project=projection(file);
-    const ds=file.get('BCM');
+    const ds=file.get(infrared?'CMI':'BCM');
     if(!ds)throw Error('Missing binary cloud mask');
     const center=project(0,0);
     const left=center[0]-46,top=center[1]-46;
     if(!(left>=0&&top>=0&&left+92<=ds.shape[1]&&top+92<=ds.shape[0]))throw Error('Projection bounds');
     const region=ds.slice([[top,top+92],[left,left+92]]);
     let valid=0;
+    const scale=infrared?Number(ds.attrs.scale_factor.value):1;
+    const offset=infrared?Number(ds.attrs.add_offset.value):0;
     const mask=Array.from({length:width**2},(_,i)=>{
       const [x,y]=project((i%width-24)*spacing,(Math.floor(i/width)-24)*spacing);
       const v=region[(y-top)*92+x-left];
+      if(infrared){
+        const kelvin=v*scale+offset;
+        if(kelvin>140&&kelvin<330){valid++;return Math.round(kelvin*10)/10;}
+        return null;
+      }
       if(v===0||v===1){valid++;return v;}
       return 2;
     });
@@ -101,40 +108,49 @@ async function scan({key,time}){
 
 // Find the translation of cloud boundaries over the central ~60 km.
 // Reject uninformative clear/overcast scenes and low-correlation matches.
-function motion(before,now){
+function motion(before,now,infrared=false){
   const dt=now.time-before.time;
   let best=null,score=.5;
   for(let y=-8;y<=8;y++)for(let x=-8;x<=8;x++){
     if(Math.hypot(x,y)*spacing*1000/dt>65)continue;
-    let n=0,a=0,b=0,ab=0;
+    let n=0,a=0,b=0,ab=0,aa=0,bb=0;
     for(let r=9;r<width-9;r++)for(let c=9;c<width-9;c++){
       const i=r*width+c;
       const u=now.mask[i],v=before.mask[i-y*width-x];
-      if(u>1||v>1)continue;
-      n++;a+=u;b+=v;ab+=u*v;
+      if(infrared?u==null||v==null:u>1||v>1)continue;
+      n++;a+=u;b+=v;ab+=u*v;aa+=u*u;bb+=v*v;
     }
-    if(Math.min(a,b,n-a,n-b)<35)continue;
-    const corr=(n*ab-a*b)/Math.sqrt(a*b*(n-a)*(n-b));
+    if(n<600||(!infrared&&Math.min(a,b,n-a,n-b)<35))continue;
+    if(infrared&&Math.min(n*aa-a*a,n*bb-b*b)<n*n*.49)continue;
+    const corr=(n*ab-a*b)/Math.sqrt((n*aa-a*a)*(n*bb-b*b));
     const rank=corr-.001*(x*x+y*y);
-    if(rank>score){score=rank;best={wind:[x,y].map(v=>v*spacing*1000/dt),corr,dt};}
+    if(rank>score){score=rank;best={source:infrared?'IR':'mask',wind:[x,y].map(v=>v*spacing*1000/dt),corr,dt};}
   }
   return best;
 }
 async function satellite(){
   const now=Date.now();
-  async function list(ms){
+  async function list(ms,infrared){
     const d=new Date(ms),year=d.getUTCFullYear(),day=Math.floor((ms-Date.UTC(year,0,1))/86400000)+1;
-    const prefix='ABI-L2-ACMC/'+year+'/'+String(day).padStart(3,'0')+'/'+String(d.getUTCHours()).padStart(2,'0')+'/';
+    const prefix=(infrared?'ABI-L2-CMIPC/':'ABI-L2-ACMC/')+year+'/'+String(day).padStart(3,'0')+'/'+String(d.getUTCHours()).padStart(2,'0')+'/'+(infrared?'OR_ABI-L2-CMIPC-M6C13':'');
     const xml=await (await request(s3+'?list-type=2&prefix='+prefix)).text();
     return [...xml.matchAll(/<Key>([^<]+_s(\d{4})(\d{3})(\d\d)(\d\d)(\d\d)\d+[^<]*\.nc)<\/Key>/g)]
       .map(([,key,y,d,h,m,s])=>({key,time:Date.UTC(+y,0,+d,+h,+m,+s)/1000}));
   }
-  const scans=(await Promise.all([list(now),list(now-3600000)])).flat().sort((a,b)=>b.time-a.time);
-  const last=scans[0];
-  if(!last||Math.abs(now/1000-last.time)>1800)throw Error('No recent scans');
-  const prior=scans.find(s=>last.time-s.time>=540&&last.time-s.time<=930);
-  const [current,previous]=await Promise.all([scan(last),prior?scan(prior).catch(()=>null):null]);
-  return {time:last.time,width,spacing,mask:current.mask.join(''),motion:previous?motion(previous,current):null};
+  async function pair(ir){
+    const scans=(await Promise.all([list(now,ir),list(now-3600000,ir)])).flat().sort((a,b)=>b.time-a.time);
+    const last=scans[0];
+    if(!last||Math.abs(now/1000-last.time)>1800)throw Error('No recent scans');
+    const prior=scans.find(s=>last.time-s.time>=540&&last.time-s.time<=930);
+    const [current,previous]=await Promise.all([scan(last,ir),prior?scan(prior,ir).catch(()=>null):null]);
+    return {current,motion:previous?motion(previous,current,ir):null};
+  }
+  const [binary,ir]=await Promise.all([pair(false),pair(true).catch(()=>null)]);
+  const {current}=binary;
+  // Preserve only a compact field of cloud top brightness temperatures.
+  const thermal=ir&&Math.abs(ir.current.time-current.time)<360?ir.current.mask.map(t=>t==null?0:Math.round((t-140)*1.3)):null;
+  return {time:current.time,width,spacing,mask:current.mask.join(''),motion:binary.motion||ir?.motion||null,
+    thermal:thermal?Buffer.from(thermal).toString('base64'):null};
 }
 
 export default async function handler(req,res){
