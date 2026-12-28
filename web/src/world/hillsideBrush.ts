@@ -1,42 +1,69 @@
 import * as T from 'three';
 import { SeededRandom } from '../utils/prng';
 import { SharedDishBundleData } from './sharedAssets';
-import { leaf, noiseGLSL } from './goldenHour';
+import { woodyGeometry, plantMaterial } from './plantGeometry';
 
-// Build oak crowns around the existing surveyed instance locations.
-function oaks(scene:T.Scene, bundle:SharedDishBundleData, height:(x:number,z:number)=>number) {
-  const trees=bundle.instances.filter(o=>bundle.manifest.assetTypes[o.typeId].startsWith('oak_'));
-  const wood = new T.MeshLambertMaterial({color:leaf(.9).multiplyScalar(.15)});
-  const trunk = new T.InstancedMesh(new T.CylinderGeometry(.23,.55,5.7,7),wood,trees.length);
-  const canopy = new T.MeshLambertMaterial();
-  canopy.onBeforeCompile = shader => {
-    shader.vertexShader = 'varying vec3 branch;\n'+shader.vertexShader.replace('#include <begin_vertex>', `
-      #include <begin_vertex>
-      branch=(instanceMatrix*vec4(position,1.)).xyz;
-    `);
-    shader.fragmentShader = noiseGLSL+'\nvarying vec3 branch;\n'+shader.fragmentShader.replace('#include <map_fragment>', `
-      vec2 patchPos=branch.xy+branch.zy*.71;
-      float foliage=.56*grain(patchPos*2.3)+.44*grain(patchPos*12.);
-      if(foliage<.35)discard;
-      diffuseColor.rgb*=.2+2.*foliage;
-    `);
-  };
-  const crown = new T.InstancedMesh(new T.IcosahedronGeometry(1,1),canopy,trees.length*12);
-  const rng=new SeededRandom(6785), transform=new T.Object3D();
-  trees.forEach((o,i)=>{
-    const x=o.east, z=-o.north, y=height(x,z), size=o.scale;
-    trunk.setMatrixAt(i,new T.Matrix4().makeScale(size,size,size).setPosition(x,y+2.5*size,z));
-    for(let j=0;j<12;j++){
-      const a=j*2.4, r=4*Math.sqrt(j/12);
-      transform.position.set(x+Math.sin(a)*r*size,y+(7-.48*r+rng.range(-.6,.6))*size,z+Math.cos(a)*r*size);
-      transform.rotation.set(0,a,rng.range(-.45,.45));
-      transform.scale.set(2.45,2,2.15).multiplyScalar(size*rng.range(.8,1.22));
-      transform.updateMatrix();
-      crown.setMatrixAt(i*12+j,transform.matrix);
-      crown.setColorAt(i*12+j,leaf(rng.range(0,.2)).multiplyScalar(rng.range(.29,.72)));
+type PlantSite = { x:number; y:number; z:number; scale:number; yaw:number; tone:number };
+
+// Each cell holds fixed world positions. Select a mesh by range, keeping the
+// same orientation and dimensions at every level and when turning around.
+function grove(scene:T.Scene, sites:PlantSite[], oak:boolean) {
+  const cells = new Map<number,PlantSite[]>();
+  const edge=oak?128:64;
+  for (const plant of sites) {
+    const key=Math.floor(plant.x/edge)*1024+Math.floor(plant.z/edge);
+    if (!cells.has(key)) cells.set(key,[]);
+    cells.get(key)!.push(plant);
+  }
+  const variants=3;
+  const shapes=Array.from({length:3},(_,level)=>
+    Array.from({length:variants},(_,i)=>woodyGeometry(oak,level,i)));
+  const transform=new T.Object3D();
+  const color=new T.Color();
+  const ranges=oak?[84,245,1050]:[25,89,640];
+  const groups=shapes.flatMap(row=>row.map(geometry=>({
+    geometry, list:[] as PlantSite[], mesh:null as T.InstancedMesh|null
+  })));
+  return (p:T.Vector3)=>{
+    for (const g of groups) g.list.length=0;
+    for (const cell of cells.values()) {
+      if (Math.hypot(cell[0].x-p.x,cell[0].z-p.z)>ranges[2]+edge*1.42) continue;
+      for (const site of cell) {
+        const d=(site.x-p.x)**2+(site.z-p.z)**2;
+        if (d>ranges[2]**2) continue;
+        const level=d<ranges[0]**2?0:d<ranges[1]**2?1:2;
+        const variant=Math.floor(Math.abs(site.x*17+site.z*13))%variants;
+        groups[level*variants+variant].list.push(site);
+      }
     }
-  });
-  scene.add(trunk,crown);
+    for (const group of groups) {
+      const count=group.list.length;
+      if (!group.mesh || group.mesh.instanceMatrix.count<count) {
+        if(group.mesh) {
+          scene.remove(group.mesh);
+          group.mesh.dispose();
+        }
+        const capacity=2**Math.ceil(Math.log2(Math.max(16,count)));
+        group.mesh=new T.InstancedMesh(group.geometry,plantMaterial,capacity);
+        scene.add(group.mesh);
+      }
+      const mesh=group.mesh;
+      mesh.count=count;
+      mesh.visible=count>0;
+      for(let i=0;i<count;i++){
+        const site=group.list[i];
+        transform.position.set(site.x,site.y,site.z);
+        transform.rotation.y=site.yaw;
+        transform.scale.setScalar(site.scale);
+        transform.updateMatrix();
+        mesh.setMatrixAt(i,transform.matrix);
+        mesh.setColorAt(i,color.setScalar(site.tone));
+      }
+      mesh.instanceMatrix.needsUpdate=true;
+      if(mesh.instanceColor) mesh.instanceColor.needsUpdate=true;
+      mesh.computeBoundingSphere();
+    }
+  };
 }
 
 export function hillsideBrush(
@@ -44,7 +71,7 @@ export function hillsideBrush(
   road: T.BufferAttribute | T.InterleavedBufferAttribute,
   height: (x: number, z: number) => number
 ) {
-  oaks(scene,bundle,height);
+
   const rng = new SeededRandom(483);
   const size = bundle.manifest.worldSizeM;
   const half = size / 2;
@@ -55,17 +82,16 @@ export function hillsideBrush(
     const u = Math.floor(road.getX(i) + half), v = Math.floor(road.getZ(i) + half);
     for (let j = v - 4; j <= v + 4; j++) mask.fill(1, j * size + u - 4, j * size + u + 5);
   }
-  const shrubs: T.Matrix4[] = [];
-  const colors: T.Color[] = [];
+  const shrubs:PlantSite[]=[];
+  const trees:PlantSite[]=[];
 
   function plant(x: number, z: number, scale: number) {
     if (Math.abs(x) >= half - 6 || Math.abs(z) >= half - 6) return;
     const u = Math.floor(x + half), v = Math.floor(z + half);
     if (mask[v * size + u] || Math.hypot(x - 10, z - 140) < 29) return;
     const y = height(x, z);
-    const width = scale * rng.range(.88, 1.28);
-    shrubs.push(new T.Matrix4().makeScale(width, scale, 1).setPosition(x, y - .08, z));
-    colors.push(leaf(rng.range(.04,.34)).multiplyScalar(rng.range(.43,.81)));
+    const yaw=rng.range(0,Math.PI*2);
+    shrubs.push({x,y:y-.075,z,scale,yaw,tone:rng.range(.51,.92)});
   }
   function patch(x: number, z: number) {
     const n = rng.int(4, 13);
@@ -76,6 +102,10 @@ export function hillsideBrush(
     }
   }
   for (const inst of bundle.instances) {
+    if(bundle.manifest.assetTypes[inst.typeId].startsWith('oak_')){
+      const x=inst.east,z=-inst.north;
+      trees.push({x,y:height(x,z),z,scale:inst.scale,yaw:-inst.yawRad,tone:.61});
+    }
     if (/^(coyote_brush|shrub_)/.test(bundle.manifest.assetTypes[inst.typeId])) {
       patch(inst.east, -inst.north);
     }
@@ -94,36 +124,5 @@ export function hillsideBrush(
   for (let i = 0; i < 17000; i++) {
     plant(rng.range(-half, half), rng.range(-half, half), rng.range(.47, 1.14));
   }
-  // Procedural bush silhouettes and rounded normals from local coordinates.
-  // No offscreen renders, image maps or shadow buffers are needed.
-  const material = new T.MeshLambertMaterial();
-  material.onBeforeCompile = shader => {
-    shader.vertexShader = 'varying vec3 shrub;\n'+shader.vertexShader.replace('#include <project_vertex>', `
-      vec3 base = instanceMatrix[3].xyz;
-      shrub=vec3(uv*2.-1.,base.x+base.z);
-      vec3 right = normalize(vec3(viewMatrix[0][0], 0., viewMatrix[2][0]));
-      vec3 world = base + right * position.x * instanceMatrix[0][0];
-      world.y += position.y * instanceMatrix[1][1];
-      vec4 mvPosition = viewMatrix * vec4(world, 1.);
-      gl_Position = projectionMatrix * mvPosition;
-    `);
-    shader.fragmentShader = noiseGLSL+'\nvarying vec3 shrub;\n'+shader.fragmentShader.replace('#include <map_fragment>', `
-      vec2 p=shrub.xy;
-      float roll=grain(p*4.+shrub.z);
-      float leaves=grain(p*31.+shrub.z);
-      float d=length(p)+.43*(roll-.5)+.25*(leaves-.5);
-      if(d>.85) discard;
-      diffuseColor.rgb*=(.5+.45*p.y)*(.6+.75*roll+leaves);
-    `).replace('#include <normal_fragment_begin>', `
-      #include <normal_fragment_begin>
-      normal=normalize(vec3(p.x, p.y+.48, .7)+vec3(roll-.5,leaves-.5,0.)*1.5);
-    `);
-  };
-  const cards = new T.InstancedMesh(new T.PlaneGeometry(3.5, 2.25).translate(0, .79, 0), material, shrubs.length);
-  shrubs.forEach((matrix, i) => {
-    cards.setMatrixAt(i, matrix);
-    cards.setColorAt(i, colors[i]);
-  });
-  scene.add(cards);
-  return mask;
+  return {mask, trees:grove(scene,trees,true), shrubs:grove(scene,shrubs,false)};
 }

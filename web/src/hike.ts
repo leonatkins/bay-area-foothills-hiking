@@ -1,4 +1,4 @@
-import { goldenHour, leaf, surface } from './world/goldenHour';
+import { goldenHour, surface } from './world/goldenHour';
 import { addMeadow } from './world/meadow';
 import { hillsideBrush } from './world/hillsideBrush';
 import * as T from 'three';
@@ -102,60 +102,16 @@ async function hike() {
   scene.fog = fog;
 
   // Refill nearby instance buffers only after moving several metres.
-  const mask = hillsideBrush(scene, bundle, road.attributes.position, height);
-  const batches:Array<(p:T.Vector3)=>void>=[addMeadow(scene,size,mask,height)];
-  const dummy=new T.Object3D();
-  const names=['wild_oat_0',...bundle.manifest.assetTypes.filter(n=>n.startsWith('landmark_'))];
-  await Promise.all(names.map(async name=>{
+  const {mask,trees,shrubs} = hillsideBrush(scene, bundle, road.attributes.position, height);
+  const batches=[trees, shrubs, addMeadow(scene,size,mask,height,edgePoints)];
+  const landmarks=bundle.instances.filter(o=>bundle.manifest.assetTypes[o.typeId].startsWith('landmark_'));
+  await Promise.all(landmarks.map(async inst=>{
+    const name=bundle.manifest.assetTypes[inst.typeId];
     const template=await loadSharedModel('common/models/'+name+'.glb');
-    const grass=name==='wild_oat_0';
-    const radius=grass?45:2500;
-    const points=grass?edgePoints:bundle.instances.filter(o=>{
-      const id=bundle.manifest.assetTypes[o.typeId];
-      return id===name;
-    }).map(o=>new T.Vector3(o.east,height(o.east,-o.north),-o.north));
-    const matrices=points.map(q=>{
-      dummy.position.copy(q);
-      dummy.rotation.y=random.range(0,Math.PI*2);
-      if(name.startsWith('landmark')){
-        const inst=bundle.instances.find(o=>o.east===q.x&&o.north===-q.z);
-        dummy.rotation.y=-(inst?.yawRad??0);
-      }
-      dummy.scale.setScalar(grass?random.range(.28,.73):name.startsWith('landmark')?1:random.range(.8,1.24));
-      dummy.updateMatrix();
-      return dummy.matrix.clone();
-    });
-    template.traverse(obj=>{
-      if(!(obj instanceof T.Mesh))return;
-      const mesh=new T.InstancedMesh(obj.geometry,obj.material,grass?3500:points.length);
-      mesh.frustumCulled=false;
-      mesh.castShadow=!grass;
-      mesh.receiveShadow=true;
-      if(grass){
-        obj.material.color.setScalar(1);
-        const blades=obj.geometry.attributes.position;
-        const colors=[];
-        for(let i=0;i<blades.count;i++){
-          const f=.44+Math.max(0,blades.getY(i))*1.5;
-          colors.push(f,f,f);
-        }
-        obj.geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
-        obj.material.vertexColors=true;
-        mesh.userData.shades = points.map(() => leaf(random.next()**2));
-      }
-      scene.add(mesh);
-      batches.push(p=>{
-        let count=0;
-        for(let i=0;i<points.length&&count<mesh.instanceMatrix.count;i++){
-          if(points[i].distanceToSquared(p)>=radius*radius)continue;
-          if (grass) mesh.setColorAt(count, mesh.userData.shades[i]);
-          mesh.setMatrixAt(count++,matrices[i]);
-        }
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate=true;
-        mesh.count=count;
-        mesh.instanceMatrix.needsUpdate=true;
-      });
-    });
+    const landmark=template.clone();
+    landmark.position.set(inst.east,height(inst.east,-inst.north),-inst.north);
+    landmark.rotation.y=-inst.yawRad;
+    scene.add(landmark);
   }));
   let meters=length-46,yaw=-.21,pitch=0,last=0;
   let drag:{x:number,y:number,yaw:number,pitch:number,id:number}|undefined;

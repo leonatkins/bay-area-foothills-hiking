@@ -11,8 +11,7 @@ const data = (file, mime) =>
 const manifest = JSON.parse(readFileSync('public/shared/dish/dish_manifest.json','utf8'));
 const files = [
   'dish/dish_manifest.json', 'dish/height_513.bin', 'dish/dish_instances.bin',
-  ...['wild_oat_0',
-    ...manifest.assetTypes.filter(n => n.startsWith('landmark_'))].map(n => 'common/models/'+n+'.glb'),
+  ...manifest.assetTypes.filter(n => n.startsWith('landmark_')).map(n => 'common/models/'+n+'.glb'),
 ];
 const assets = Object.fromEntries(files.map(file => [
   file, data('shared/'+file, 'application/octet-stream')
