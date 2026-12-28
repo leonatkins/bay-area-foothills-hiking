@@ -1,5 +1,7 @@
+import { cloudShadowGLSL } from './clouds';
+import { marineGLSL, type marine } from './marine';
 import * as T from 'three';
-import type { goldenHour } from './goldenHour';
+import { noiseGLSL, type goldenHour } from './goldenHour';
 
 type LightRig = ReturnType<typeof goldenHour>;
 
@@ -19,7 +21,7 @@ export function featherShadow(material:T.Material) {
   };
 }
 
-export function vision(renderer:T.WebGLRenderer, camera:T.PerspectiveCamera, rig:LightRig) {
+export function vision(renderer:T.WebGLRenderer, camera:T.PerspectiveCamera, rig:LightRig, mist:ReturnType<typeof marine>) {
   const {sun,fill,direction}=rig;
   const shadow=sun.shadow;
   renderer.shadowMap.enabled=true;
@@ -82,6 +84,37 @@ export function vision(renderer:T.WebGLRenderer, camera:T.PerspectiveCamera, rig
       gl_FragColor=vec4(sum/weights,1.);
     }`,{source:{value:horizontal?frame.texture:small.texture},resolution:{value:resolution}});
   const horizontal=blur(true),verticalBlur=blur(false);
+  // Meter the linear HDR image on GPU. Store the adapted exposure in stops
+  // between frames. Two channels keep sub-frame increments even on RGBA8.
+  let previous=new T.WebGLRenderTarget(1,1,{depthBuffer:false});
+  let next=previous.clone();
+  const adaptation={value:new T.Vector2()};
+  let initialized=false;
+  const readStops=`
+    float stops(sampler2D meter){
+      vec2 packedEV=texture2D(meter,vec2(.5)).rg;
+      return dot(packedEV,vec2(1.,1./255.))-.5;
+    }`;
+  const meter=pass(`
+    uniform sampler2D source,history;
+    uniform vec2 response;
+    ${readStops}
+    void main(){
+      float sum=0., weights=0.;
+      for(int y=0;y<8;y++)for(int x=0;x<8;x++){
+        vec2 uv=(vec2(float(x),float(y))+.5)/8.;
+        vec2 d=uv-.5;
+        float weight=exp(-6.*dot(d,d));
+        float lum=dot(texture2D(source,uv).rgb,vec3(.2126,.7152,.0722));
+        sum+=weight*log2(clamp(lum,.012,2.));
+        weights+=weight;
+      }
+      float target=clamp(.36*(log2(.18)-sum/weights),-.46,.42);
+      float last=stops(history);
+      float v=mix(last,target,target<last?response.x:response.y)+.5;
+      gl_FragColor=vec4(floor(v*255.)/255.,fract(v*255.),0.,1.);
+    }`,{source:{value:frame.texture},history:{value:previous.texture},response:adaptation});
+  const exposure={value:next.texture};
   const shadowTex={value:null as T.Texture|null};
   const direct={value:new T.Color()};
   const compose=pass(`
@@ -90,6 +123,11 @@ export function vision(renderer:T.WebGLRenderer, camera:T.PerspectiveCamera, rig
     uniform mat4 world,invProjection,lightMatrix;
     uniform vec3 sunDir,direct,ambient,haze;
     uniform vec4 air;
+    uniform sampler2D exposure;
+    ${readStops}
+    ${noiseGLSL}
+    ${cloudShadowGLSL}
+    ${marineGLSL}
 
     // Exact integral of exp(-height / scaleHeight) along a straight ray.
     // A first-order expansion avoids cancellation close to the horizon.
@@ -106,8 +144,13 @@ export function vision(renderer:T.WebGLRenderer, camera:T.PerspectiveCamera, rig
       // near-ground boundary layer, with a longer path along the horizon.
       float distanceM=depth>=1.?60.+520.*exp(-max(0.,ray.y)*15.):length(offset);
       float nearM=min(58.,distanceM);
-      float transmission=exp(-air.y*airColumn(distanceM,ray.y));
-      float nearLoss=1.-exp(-air.y*airColumn(nearM,ray.y));
+      // Short wavelengths scatter out faster than long ones. Droplets
+      // in the marine layer attenuate all three channels nearly equally.
+      float fogDepth=marineDepth(world[3].xyz,ray,distanceM);
+      vec3 extinction=pow(vec3(550./650.,1.,550./450.),vec3(1.3));
+      vec3 transmission=exp(-air.y*airColumn(distanceM,ray.y)*extinction-fogDepth);
+      float nearDepth=air.y*airColumn(nearM,ray.y)+fogDepth*nearM/max(distanceM,.001);
+      float nearLoss=1.-exp(-nearDepth);
       float blocked=0.;
       if(air.x>.025){
         vec3 start=(lightMatrix*world[3]).xyz;
@@ -116,11 +159,13 @@ export function vision(renderer:T.WebGLRenderer, camera:T.PerspectiveCamera, rig
         // Preserve shafts in the filtered shadow region. Beyond it only
         // the analytically integrated atmosphere contributes.
         for(int i=0;i<10;i++){
-          vec3 q=start+segment*((float(i)+jitter)*.1);
+          float t=(float(i)+jitter)*.1;
+          vec3 q=start+segment*t;
           vec3 border=abs(q*2.-1.);
           float outside=smoothstep(.72,1.,max(border.x,max(border.y,border.z)));
           float shadow=step(unpackRGBAToDepth(texture2D(occluders,q.xy)),q.z-.0002);
-          blocked+=shadow*(1.-outside)*.1;
+          // Weight shaft occlusion by scattering and transmission to the eye.
+          blocked+=shadow*(1.-outside)*exp(-t*nearDepth)*nearDepth*.1;
         }
       }
       float mu=dot(ray,sunDir);
@@ -129,9 +174,15 @@ export function vision(renderer:T.WebGLRenderer, camera:T.PerspectiveCamera, rig
       vec3 diffuse=mix(ambient,haze,.7)*(.34+.11*air.x);
       vec3 beam=direct*(.12+.084*phase);
       vec3 sourceColor=texture2D(source,st).rgb;
+      float cloudLight=1.;
+      if(depth<1. && air.x>.01){
+        cloudLight=cloudTransmission(world[3].xyz+offset,sunDir);
+        sourceColor*=mix(1.,cloudLight,.48*air.x);
+      }
       vec3 c=sourceColor*transmission+diffuse*(1.-transmission);
-      c+=beam*max(0.,1.-transmission-nearLoss*blocked);
+      c+=beam*mix(1.,cloudLight,.65)*max(vec3(0.),1.-transmission-min(nearLoss,blocked));
       c+=(.048+.043*air.x)*texture2D(bloom,st).rgb;
+      c*=exp2(stops(exposure));
       // Smooth shoulder for bright clouds, preserving the darker foliage.
       vec3 excess=max(c-.62,0.);
       c=min(c,vec3(.62))+.38*(1.-exp(-excess/.38));
@@ -139,11 +190,13 @@ export function vision(renderer:T.WebGLRenderer, camera:T.PerspectiveCamera, rig
       #include <colorspace_fragment>
     }`,{
     source:{value:frame.texture},depthMap:{value:frame.depthTexture},bloom:{value:blurred.texture},
+    exposure,...rig.cloudUniforms,...mist.uniforms,
     occluders:shadowTex,world:{value:camera.matrixWorld},invProjection:{value:camera.projectionMatrixInverse},
     lightMatrix:{value:shadow.matrix},sunDir:{value:direction},direct,ambient:{value:fill.color},
     air:{value:rig.air},haze:{value:rig.haze}
   });
-  function render(scene:T.Scene){
+  function render(scene:T.Scene,dt:number){
+    mist.update();
     renderer.getDrawingBufferSize(resolution);
     frame.setSize(resolution.x,resolution.y);
     small.setSize(Math.ceil(resolution.x/4),Math.ceil(resolution.y/4));
@@ -152,6 +205,15 @@ export function vision(renderer:T.WebGLRenderer, camera:T.PerspectiveCamera, rig
     renderer.render(scene,camera);
     shadowTex.value=shadow.map!.texture;
     direct.value.copy(sun.color).multiplyScalar(sun.intensity*.114);
+    // Constrict quickly in bright light, recover more slowly in shade.
+    if(initialized)adaptation.value.set(-Math.expm1(-dt/.36),-Math.expm1(-dt/1.65));
+    else adaptation.value.set(1,1);
+    initialized=true;
+    meter.material.uniforms.history.value=previous.texture;
+    renderer.setRenderTarget(next);
+    renderer.render(meter,screen);
+    exposure.value=next.texture;
+    [previous,next]=[next,previous];
     renderer.setRenderTarget(small);
     renderer.render(horizontal,screen);
     renderer.setRenderTarget(blurred);

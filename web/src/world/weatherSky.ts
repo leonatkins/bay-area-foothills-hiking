@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { setMarineWeather } from './marine';
 import { cloudMap,cloudFields,opticalDepth,type Satellite } from './cloudMap';
 import { clouds } from './clouds';
 
@@ -25,7 +26,7 @@ export function weatherSky(elevation:number){
   const shifts=layers.map(()=>new T.Vector2());
   const map=gridTexture(),motion=gridTexture();
   const typeMap=gridTexture();
-  const optics={cover:0,ice:0,depth:0,low:0};
+  const optics={cover:0,ice:0,depth:0,low:0,humidity:.5};
   let nearby:ReturnType<typeof cloudMap>|null=null;
   let nextSample=0;
   const label=document.querySelector<HTMLElement>('#formation')!;
@@ -86,6 +87,8 @@ export function weatherSky(elevation:number){
     const sat=data?.satellite,p=data?.profile,report=data?.airport;
     const ceiling=report?.layers.find(l=>l.feet>0&&['BKN','OVC','VV'].includes(l.cover));
     const lowest=ceiling??report?.layers.find(l=>l.feet>0);
+    setMarineWeather(p,lowest?.feet);
+    optics.humidity=T.MathUtils.clamp((p?.levels[0]?.humidity??50)*.01,0,1);
     const low=lowest?Math.max(.16,lowest.feet*.0003048):elevation*.001+(p?.lcl??850)/1000;
     const thunder=report?.thunder||(p?.code??0)>=95||report?.layers.some(l=>l.type==='CB');
     const levels=p?.levels??[.35,.49,.19].map((cover,i)=>({cover,wind:[0,0],height:[850,3500,9000][i],humidity:50}));

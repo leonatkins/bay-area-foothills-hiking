@@ -1,3 +1,4 @@
+import { daylight, skyIrradiance } from './daylight';
 import { weatherSky } from "./weatherSky";
 import { cloudGLSL } from './clouds';
 import * as T from 'three';
@@ -51,16 +52,13 @@ export function goldenHour(elevationM:number) {
   direction.normalize();
   // Kasten–Young relative air mass at the fixed solar elevation.
   const airMass=1/(direction.y+.50572*(6.07995+T.MathUtils.radToDeg(elevation))**-1.6364);
-  const depth=(nm:number)=>.085*(550/nm)**4;
-  const sunlight=normalize(spectrum(nm=>Math.exp(-depth(nm)*airMass)));
-  const rayleigh=normalize(spectrum(nm=>1-Math.exp(-depth(nm)*2.6)));
-  const sunset=normalize(spectrum(nm=>Math.exp(-depth(nm)*airMass*2.6)));
-  const horizon=rayleigh.clone().lerp(sunset,.58);
+  const column=new T.Color(), rayleighSource=new T.Color(), mieSource=new T.Color();
+  const sunlight=new T.Color(), irradiance=new T.Color();
   const weather=weatherSky(elevationM);
   const sun=new T.DirectionalLight(sunlight,0);
   const ground=normalize(leaf(.62));
-  const fill=new T.HemisphereLight(rayleigh,horizon,1);
-  const scattered=rayleigh.clone(), haze=horizon.clone(), grazing=sunset.clone();
+  const fill=new T.HemisphereLight();
+  const scattered=new T.Color(), haze=new T.Color(), grazing=new T.Color();
   const broadband=new T.Color();
   // Solar transmission, local extinction per metre, inverse aerosol scale
   // height and scattering asymmetry, shared with the depth composition pass.
@@ -68,6 +66,7 @@ export function goldenHour(elevationM:number) {
   const sky = new T.Mesh(new T.SphereGeometry(16000,48,24),new T.ShaderMaterial({
     side:T.BackSide, depthWrite:false,
     uniforms:{
+      column:{value:column}, rayleighSource:{value:rayleighSource}, mieSource:{value:mieSource},
       sunDirection:{value:direction}, sunlight:{value:sunlight}, air:{value:air},
       scattered:{value:scattered}, haze:{value:haze}, ...weather.uniforms, grazing:{value:grazing}
     },
@@ -75,6 +74,7 @@ export function goldenHour(elevationM:number) {
     fragmentShader: `
       varying vec3 dir;
       uniform vec3 sunDirection, sunlight, scattered, haze, grazing;
+      uniform vec3 column, rayleighSource, mieSource;
       uniform vec4 air;
 
       ${noiseGLSL}
@@ -90,8 +90,13 @@ export function goldenHour(elevationM:number) {
         // Henyey–Greenstein lobe for the solar aureole.
         float g=air.w;
         float aerosol=(1.-g*g)/pow(1.+g*g-2.*g*cosine,1.5);
-        vec3 sky=mix(scattered*(.23+.09*molecular),mix(haze,grazing,.25+.41*glow)*.69,horizon);
-        sky+=sunlight*air.x*(.16*glow+.054*aerosol);
+        // Finite curved path at grazing incidence. Integrate the
+        // wavelength-dependent source along the line of sight.
+        float mass=inversesqrt(.001+.999*altitude*altitude);
+        vec3 loss=(1.-exp(-column*mass))/(1.+.15*(mass-1.));
+        vec3 sky=3.1*loss*(rayleighSource*molecular+mieSource*aerosol*air.x);
+        sky=mix(sky,scattered*(.29+.24*horizon),.74*(1.-air.x));
+        sky=mix(sky,mix(haze,grazing,.15+.55*glow)*.69,horizon*.87);
         // The sun subtends about 0.53 degrees. Soften its edge by a pixel.
         float angle=length(v-sunDirection);
         float aa=max(fwidth(angle)*.5,.0001);
@@ -102,6 +107,8 @@ export function goldenHour(elevationM:number) {
   }));
   // Draw after opaque ground and plants, so hidden sky pixels can fail depth early.
   sky.renderOrder=100;
+  let lastHeight=-Infinity,lastHumidity=-1,lastBeam=-1,lastG=-1;
+  let beamPower=0,skyPower=0;
   function update(camera:T.Camera){
     const shade=weather.update(camera);
     const {cover,depth:tau,ice,low}=weather.optics;
@@ -117,17 +124,37 @@ export function goldenHour(elevationM:number) {
     const extinction=(.00082+.00042*blocked+.0018*wet)*Math.exp((100-altitudeM)*invHeight);
     air.set(transmission,extinction,invHeight,.72+.055*wet-.04*ice);
 
-    // Multiple scattering through water and ice shifts skylight toward
-    // broadband diffuse illumination. Keep light and shadow colors coupled.
-    scattered.copy(rayleigh).lerp(broadband,blocked*(.57-.12*ice));
-    haze.copy(horizon).lerp(broadband,.72*blocked);
-    grazing.copy(sunset).lerp(haze,.84*blocked);
-    sun.intensity=8.5*Math.exp(-.024*airMass)*transmission;
-    fill.color.copy(scattered).lerp(haze,.28+.38*blocked);
+    // Reintegrate only when the atmospheric column changes, independent
+    // of gaze. This also keeps exposure changes out of the light model.
+    const humidity=weather.optics.humidity;
+    if(Math.abs(altitudeM-lastHeight)>1 || humidity!==lastHumidity ||
+       transmission!==lastBeam || air.w!==lastG){
+      lastHeight=altitudeM;lastHumidity=humidity;lastBeam=transmission;lastG=air.w;
+      const channels=['r','g','b'] as const;
+      channels.forEach((c,i)=>{
+        const band=daylight(650-100*i,altitudeM,humidity,airMass);
+        column[c]=band.depth;
+        rayleighSource[c]=band.rayleigh;
+        mieSource[c]=band.mie;
+        sunlight[c]=band.direct;
+        irradiance[c]=skyIrradiance(band,direction.y,air.w,transmission);
+      });
+      // Calibrate the two incident fluxes independently in scene units.
+      beamPower=21*(.2126*sunlight.r+.7152*sunlight.g+.0722*sunlight.b);
+      skyPower=15*(.2126*irradiance.r+.7152*irradiance.g+.0722*irradiance.b);
+      normalize(sunlight);
+      normalize(irradiance);
+      sun.color.copy(sunlight);
+    }
+    // Cloud cover redistributes direct light into broadband diffuse fill.
+    scattered.copy(irradiance).lerp(broadband,blocked*(.63-.12*ice));
+    haze.copy(irradiance).lerp(sunlight,.46).lerp(broadband,.78*blocked);
+    grazing.copy(sunlight).lerp(haze,.84*blocked);
+    sun.intensity=beamPower*transmission;
+    fill.color.copy(scattered).lerp(haze,.12+.38*blocked);
     fill.groundColor.copy(fill.color).multiply(ground).lerp(haze,.78).multiplyScalar(.72);
-    fill.intensity=1.8+.44*blocked-.68*opaque;
+    fill.intensity=skyPower+.58*blocked-.68*opaque;
   }
-
   // Apply distance and height extinction once, using the scene depth buffer.
-  return {sky,direction,sun,fill,fog:null,air,haze,update,connect:weather.connect};
+  return {cloudUniforms:weather.uniforms,sky,direction,sun,fill,fog:null,air,haze,update,connect:weather.connect};
 }

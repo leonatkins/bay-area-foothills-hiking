@@ -18,7 +18,7 @@ export const clouds = [
 
 // Ray march in kilometres through each advected deck. Sample towards the sun
 // inside the volume to distinguish sunlit edges from dense cloud interiors.
-export const cloudGLSL = `
+const densityGLSL = `
   uniform vec2 bounds[3];
   uniform vec4 decks[3];
   uniform vec3 forms[3];
@@ -110,6 +110,49 @@ export const cloudGLSL = `
     return footprint*vertical*max(density,obs.x*.29)*mix(1.,thermal,obs.x);
   }
 
+  // Distance along a ray to a constant-height shell (kilometres).
+  float shellDistance(float rise,float sine){
+    return 2.*rise/(sine+sqrt(sine*sine+2.*rise/6371.));
+  }
+`;
+
+// Trace from the visible surface along the fixed sun vector. Use the
+// same advected density and observed tops as the sky. The two samples
+// straddle the middle of each deck to resolve broken low clouds without
+// running a full second camera march on mobile.
+export const cloudShadowGLSL = `
+  ${densityGLSL}
+  float cloudTransmission(vec3 surface,vec3 toSun){
+    vec3 origin=surface*.001;
+    origin.y+=observer.y-world[3].y*.001;
+    float tau=0.;
+    for(int i=0;i<3;i++){
+      band=i;layer=decks[i];form=forms[i];drift=shifts[i];
+      if(mapSize<=0.&&form.y<=.005)continue;
+      float rise=layer.x+.5*layer.y-origin.y;
+      if(mapSize>0.){
+        vec4 shape;
+        float anvil,extinction;
+        vec4 field=observation(origin.xz+toSun.xz*shellDistance(max(0.,rise),toSun.y),shape,anvil,extinction);
+        rise=mix(rise,field.w-.5*layer.y-origin.y,field.x*smoothstep(0.,.1,field.y));
+      }
+      for(int j=0;j<2;j++){
+        float h=rise+(float(j)-.5)*.36*layer.y;
+        if(h<=0.)continue;
+        vec2 xz=origin.xz-observer.xz+toSun.xz*shellDistance(h,toSun.y);
+        float extinction;
+        float density=cloudDensity(vec3(xz.x,origin.y+h,xz.y),false,extinction);
+        tau+=density*extinction;
+      }
+      if(tau>6.)break;
+    }
+    // Soften the direct beam estimate for sub-grid holes and penumbra.
+    return exp(-.25*tau/max(.15,toSun.y));
+  }
+`;
+
+export const cloudGLSL = `
+  ${densityGLSL}
   vec3 deck(vec3 ray,vec3 background,float glow) {
     if(ray.y<=.015)return background;
 
@@ -119,8 +162,9 @@ export const cloudGLSL = `
     vec3 skyLight=mix(scattered,haze,.57);
     vec3 direct=mix(sunlight,grazing,.14+.46*glow);
     vec2 span=bounds[band];
-    float steps=mapSize>0.?12.:8.;
-    for(int i=0;i<12;i++){
+    // Concentrate the work on decks with the greatest height variation.
+    float steps=mapSize>0.?ceil(clamp(8.*span.y/layer.y,8.,14.)):8.;
+    for(int i=0;i<14;i++){
       if(float(i)>=steps)break;
       float t=(float(i)+jitter)/steps;
       float altitude=span.x+t*span.y;
@@ -128,16 +172,29 @@ export const cloudGLSL = `
       // walker. Near the horizon account for the Earth's curvature.
       float rise=altitude-observer.y;
       if(rise<=0.)continue;
-      float vertical=sqrt(ray.y*ray.y+2.*rise/6371.);
-      float distanceKm=2.*rise/(ray.y+vertical);
+      float distanceKm=shellDistance(rise,ray.y);
+      float vertical=ray.y+distanceKm/6371.;
       float stride=span.y/(vertical*steps);
       vec3 location=vec3(ray.x*distanceKm,altitude,ray.z*distanceKm);
       float extinction,shadowProfile;
       float density=cloudDensity(location,true,extinction);
       if(density<.004)continue;
-      float sunDepth=cloudDensity(location+sunDirection*layer.z*.18,false,shadowProfile);
-      sunDepth+=.55*cloudDensity(location+sunDirection*layer.z*.47,false,shadowProfile);
-      float sunlit=exp(-sunDepth*extinction*.46);
+      // Two quadrature points towards the light. Weight each sample
+      // by its own extinction as the ray can cross a cloud-type boundary.
+      float path=min(layer.z*.64,layer.y*1.6);
+      float nearDensity=cloudDensity(location+sunDirection*path*.18,false,shadowProfile);
+      float optical=nearDensity*shadowProfile*.36;
+      float farDensity=cloudDensity(location+sunDirection*path*.68,false,shadowProfile);
+      optical+=farDensity*shadowProfile*.64;
+      float sunlit=exp(-optical*path/layer.y);
+      // Approximate higher scattering orders by successively halving
+      // optical depth and phase anisotropy. Normalized energy weights
+      // avoid adding light at empty edges. Diffuse light penetrates
+      // deeper into the deck than the forward-scattered silver lining.
+      float twice=sqrt(sunlit);
+      float solar=.67*sunlit*(.48+.74*glow)
+                 +.23*twice*(.58+.37*glow)
+                 +.10*sqrt(twice)*(.63+.185*glow);
       // Wind-sheared condensation along the underside. Keep the
       // kilometre-scale satellite footprint intact while resolving much
       // smaller scallops close to the observer. Filter near the horizon.
@@ -157,7 +214,7 @@ export const cloudGLSL = `
       float turbulence=.37*broad+.29*folds+.34*ridges;
       float thickness=smoothstep(.14,.86,turbulence);
       float lightThrough=1./(1.+.045*extinction);
-      vec3 scattering=skyLight*(.16+.26*t)*lightThrough+direct*sunlit*(.48+.74*glow)*(.6+.4*air.x);
+      vec3 scattering=skyLight*(.16+.26*t)*lightThrough+direct*solar*(.6+.4*air.x);
       float contrast=mapSize>0.?1.:smoothstep(.6,.96,form.y);
       scattering*=mix(1.,1.47-.97*thickness,contrast);
       density*=mix(.7,1.3,thickness);

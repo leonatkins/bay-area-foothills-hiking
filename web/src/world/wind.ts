@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { groundWind, windRatio } from './marine';
 import { SeededRandom } from '../utils/prng';
 import { leaf, type goldenHour } from './goldenHour';
 import { featherShadow } from './vision';
@@ -62,17 +63,18 @@ export function wind(scene:T.Scene,rig:ReturnType<typeof goldenHour>,road:T.Plan
   height:(x:number,z:number)=>number,point:(m:number)=>T.Vector3,sources:T.Vector3[]){
   const ground=surface(road,height);
   const rng=new SeededRandom(701);
-  const sway={value:0};
+  const sway={value:0},flow=new T.Vector2(),grassWind=new T.Vector2();
   const grass=new T.MeshLambertMaterial({side:T.DoubleSide,vertexColors:true});
   grass.onBeforeCompile=shader=>{
     shader.uniforms.windTime=sway;
-    shader.vertexShader='uniform float windTime;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+    shader.uniforms.grassWind={value:grassWind};
+    shader.vertexShader='uniform vec2 grassWind; uniform float windTime;\n'+shader.vertexShader.replace('#include <project_vertex>',`
       vec4 blade=instanceMatrix*vec4(transformed,1.);
       vec2 root=instanceMatrix[3].xz;
       float wind=1.+.38*sin(windTime*1.7)+.22*sin(windTime*.68);
-      float ripple=sin(dot(root,vec2(.79,.33))-windTime*2.1);
+      float ripple=sin(dot(root,grassWind)/max(.01,length(grassWind))-windTime*2.1);
       float flex=max(0.,blade.y-instanceMatrix[3].y);
-      blade.xz+=vec2(.085,.038)*flex*flex*(wind+.65*ripple);
+      blade.xz+=grassWind*flex*flex*(wind+.65*ripple);
       vec4 mvPosition=modelViewMatrix*blade;
       gl_Position=projectionMatrix*mvPosition;
     `);
@@ -94,6 +96,9 @@ export function wind(scene:T.Scene,rig:ReturnType<typeof goldenHour>,road:T.Plan
     fragmentShader:`varying vec2 st; varying float strength;
       void main(){gl_FragColor=vec4(0.,0.,0.,strength*exp(-16.*dot(st,st)));}`
   }),leafCapacity);
+  // The verification camera can start with an empty leaf batch. Three binds
+  // instanceColor only after the first setColorAt, even for a zero-count draw.
+  contact.setColorAt(0,new T.Color(0));
   let dustGeo=new T.BufferGeometry();
   let coords=new T.BufferAttribute(new Float32Array(dustCapacity*3),3);
   let sizes=new T.BufferAttribute(new Float32Array(dustCapacity*2),2);
@@ -138,7 +143,7 @@ export function wind(scene:T.Scene,rig:ReturnType<typeof goldenHour>,road:T.Plan
   function particle(large:boolean){
     return {large,p:new T.Vector3(),size:rng.range(.76,1.32),phase:rng.range(0,6.28),
       color:leaf(rng.range(.73,1)).multiplyScalar(rng.range(.74,1.54)),
-      rest:false,age:0,wait:0,hidden:0,normal:new T.Quaternion()};
+      agl:0,rest:false,age:0,wait:0,hidden:0,normal:new T.Quaternion()};
   }
   const particles:ReturnType<typeof particle>[]=[];
   const frustum=new T.Frustum(),vp=new T.Matrix4(),bounds=new T.Sphere(new T.Vector3(),.3);
@@ -168,7 +173,9 @@ export function wind(scene:T.Scene,rig:ReturnType<typeof goldenHour>,road:T.Plan
   const shade=new T.Color();
   let time=0,initial=true;
   function update(dt:number,meters:number,camera:T.Camera){
-    time+=dt;
+    groundWind(flow);
+    grassWind.copy(flow).multiplyScalar(windRatio(.35)*.14).clampLength(0,.27);
+    time+=dt*Math.min(2,.55+.26*flow.length());
     sway.value=time;
     const origin=point(meters);
     const gust=1+.38*Math.sin(time*1.7)+.22*Math.sin(time*.68);
@@ -221,12 +228,15 @@ export function wind(scene:T.Scene,rig:ReturnType<typeof goldenHour>,road:T.Plan
       const flutter=time*(large?4:2)+phase;
       item.wait=Math.max(0,item.wait-dt);
       if(!item.rest && !item.wait){
-        p.x+=dt*(gust*.73+.31*Math.sin(flutter));
-        p.z+=dt*(gust*.33+.38*Math.cos(flutter));
+        const speed=gust*windRatio(item.agl)*(large?.76:1);
+        const turbulence=(large?.38:.17)*Math.min(1,flow.length());
+        p.x+=dt*(speed*flow.x+turbulence*Math.sin(flutter));
+        p.z+=dt*(speed*flow.y+turbulence*Math.cos(flutter));
         p.y+=dt*((large?-.69:-.23)*size+(large?.5:.28)*Math.sin(flutter*1.41));
       }
       const floor=item.rest?p.y-.004:ground(p.x,p.z);
       const gap=Math.max(0,p.y-floor);
+      item.agl=gap;
       if(!item.rest&&gap<=.005){
         p.y=floor+.004;
         item.rest=true;

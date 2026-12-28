@@ -1,3 +1,4 @@
+import { marine } from './world/marine';
 import { wind } from './world/wind';
 import { vision, featherShadow } from './world/vision';
 import { plantMaterial } from './world/plantGeometry';
@@ -87,7 +88,7 @@ async function hike() {
   const { sky, sun: light, fill, fog } = lighting;
   scene.add(light, light.target, fill, sky);
   scene.fog = fog;
-  const view=vision(renderer,camera,lighting);
+  const view=vision(renderer,camera,lighting,marine(size,height,bundle.manifest.midElevM));
   for(const mat of [plantMaterial,soil.path,soil.field])featherShadow(mat);
 
   // Refill nearby instance buffers only after moving several metres.
@@ -135,7 +136,7 @@ async function hike() {
     lighting.update(camera);
     sky.position.copy(camera.position);
     breeze.update(menu.hidden?0:dt,meters,camera);
-    view.render(scene);
+    view.render(scene,dt);
   }
   function resize(){
     camera.aspect=innerWidth/innerHeight;

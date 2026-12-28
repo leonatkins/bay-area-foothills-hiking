@@ -11,7 +11,7 @@ async function request(url) {
 }
 
 async function profile(){
-  const variables=['cloud_cover','cloud_cover_low','cloud_cover_mid','cloud_cover_high','precipitation','weather_code','temperature_2m','dew_point_2m','cape',
+  const variables=['cloud_cover','cloud_cover_low','cloud_cover_mid','cloud_cover_high','precipitation','weather_code','temperature_2m','dew_point_2m','cape','wind_speed_10m','wind_direction_10m','relative_humidity_2m',
     ...[925,700,300].flatMap(h=>['wind_speed','wind_direction','relative_humidity','geopotential_height'].map(v=>v+'_'+h+'hPa'))];
   const result=await (await request('https://api.open-meteo.com/v1/forecast?latitude='+lat+'&longitude='+lon+
     '&timeformat=unixtime&wind_speed_unit=ms&forecast_days=2&hourly='+variables.join(','))).json();
@@ -22,18 +22,25 @@ async function profile(){
   if(f>1)throw Error('Outdated forecast');
   const value=k=>hours[k][i];
   const blend=k=>value(k)*(1-f)+hours[k][i+1]*f;
-  const levels=[925,700,300].map((h,j)=>{
-    const key=v=>v+'_'+h+'hPa';
+  // Interpolate velocity components so crossing north never reverses wind.
+  const windAt=suffix=>{
     const wind=index=>{
-      const angle=hours[key('wind_direction')][index]*Math.PI/180;
-      const speed=hours[key('wind_speed')][index];
-      return [-Math.sin(angle)*speed,Math.cos(angle)*speed];
+      const angle=hours['wind_direction_'+suffix]?.[index];
+      const speed=hours['wind_speed_'+suffix]?.[index];
+      if(!Number.isFinite(speed)||!Number.isFinite(angle))return;
+      return [-Math.sin(angle*Math.PI/180)*speed,Math.cos(angle*Math.PI/180)*speed];
     };
     const a=wind(i),b=wind(i+1);
-    return {wind:a.map((v,k)=>v*(1-f)+b[k]*f),cover:blend('cloud_cover_'+['low','mid','high'][j])/100,
+    return a&&b?a.map((v,k)=>v*(1-f)+b[k]*f):a??b;
+  };
+  const levels=[925,700,300].map((h,j)=>{
+    const key=v=>v+'_'+h+'hPa';
+    return {wind:windAt(h+'hPa')??[0,0],cover:blend('cloud_cover_'+['low','mid','high'][j])/100,
       height:blend(key('geopotential_height')),humidity:blend(key('relative_humidity'))};
   });
-  return {levels,temperature:blend('temperature_2m'),total:blend('cloud_cover')/100,cape:blend('cape'),code:value('weather_code'),rain:blend('precipitation'),
+  const humidity=hours.relative_humidity_2m;
+  const surfaceRH=Number.isFinite(humidity?.[i])&&Number.isFinite(humidity[i+1])?blend('relative_humidity_2m'):undefined;
+  return {levels,wind10:windAt('10m'),surfaceRH,temperature:blend('temperature_2m'),total:blend('cloud_cover')/100,cape:blend('cape'),code:value('weather_code'),rain:blend('precipitation'),
     lcl:Math.max(90,125*(blend('temperature_2m')-blend('dew_point_2m'))),time:hours.time[i]};
 }
 
