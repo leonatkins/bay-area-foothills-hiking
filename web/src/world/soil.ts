@@ -91,10 +91,11 @@ export async function soilMaterials() {
             float edge=smoothstep(.32,.5,abs(site.z-.5)+.09*(grain(site.xy*4.)-.5));
             diffuseColor.rgb=dirt*(1.-.34*edge);
           `:`
+            // Only blend in average foliage reflectance beyond the close blades.
             float growth=grain(site.xy*3.6);
-            float cover=smoothstep(.0,.85,growth*.42+drift*.58);
+            float cover=smoothstep(18.,80.,range);
             vec3 understory=mix(green,dry,smoothstep(.28,.88,drift*.6+growth*.4));
-            diffuseColor.rgb=mix(dirt,understory*(.55+growth*.63),.42+.54*cover);
+            diffuseColor.rgb=mix(dirt*.55,understory*(.55+growth*.63),cover);
           `}
         `)
         .replace('#include <normal_fragment_maps>',T.ShaderChunk.normal_fragment_maps.replace('texture2D( normalMap, vNormalMapUv )','textureGrad(normalMap,soilUV,uvX,uvY)'))

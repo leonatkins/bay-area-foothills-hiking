@@ -112,6 +112,17 @@ export function grassGeometry(level:number) {
       mesh.indices.push(first,first+1,first+2);
     }
   }
+  // Short, spreading basal blades close the gaps between tall oat stems.
+  const basal=[19,10,4][level];
+  for(let i=0;i<basal;i++){
+    const a=i*2.4;
+    const foot=radial(a,rng.range(.03,.21),-.04);
+    const side=radial(a+Math.PI/2,rng.range(.034,.068)*(1+level*.6),0);
+    const first=mesh.vertex(foot.clone().sub(side),white,.21);
+    mesh.vertex(foot.clone().add(side),white,.21);
+    mesh.vertex(foot.add(radial(a,rng.range(.12,.31),rng.range(.19,.43))),white,.81);
+    mesh.indices.push(first,first+1,first+2);
+  }
   return mesh.finish();
 }
 

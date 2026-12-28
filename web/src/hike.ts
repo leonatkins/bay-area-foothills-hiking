@@ -69,8 +69,8 @@ async function hike() {
       road.attributes.position.setXYZ(i*11+j,q.x,height(q.x,q.z)+.065,q.z);
       road.attributes.uv.setXY(i*11+j,j/10,m/5);
     }
-    if(i%2===0)for(const sign of [-1,1])for(let k=0;k<17;k++){
-      const q=p.clone().addScaledVector(side,sign*(2.12+random.next()**2*5)).addScaledVector(d,random.next());
+    if(i%2===0)for(const sign of [-1,1])for(let k=0;k<31;k++){
+      const q=p.clone().addScaledVector(side,sign*(2.17+((k+random.next())/31)**1.35*4.9)).addScaledVector(d,random.next());
       q.y=height(q.x,q.z)-.04;
       edgePoints.push(q);
     }
