@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { attachCloudLayer } from './cloudLayer';
 import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import { GraphicsQuality, LiveWeatherSnapshot, TrailDefinition } from '../types';
 import { PacificTimeParts } from '../weather/liveWeather';
@@ -25,8 +26,9 @@ export class AtmosphereSystem {
   private readonly stars: THREE.Points;
   private readonly starMat: THREE.PointsMaterial;
   private readonly moon: THREE.Mesh;
-  private readonly clouds: THREE.Group;
-  private readonly cloudMat: THREE.MeshStandardMaterial;
+  private readonly cloudLayer?: ReturnType<typeof attachCloudLayer>;
+  private readonly clouds?: THREE.Group;
+  private readonly cloudMat?: THREE.MeshStandardMaterial;
   private readonly fogWisps: THREE.Group;
   private readonly fogWispMat: THREE.MeshBasicMaterial;
   private readonly rainLines: THREE.LineSegments;
@@ -125,34 +127,38 @@ export class AtmosphereSystem {
     );
     this.group.add(this.moon);
 
-    // Volumetric-style soft sky clouds
-    this.clouds = new THREE.Group();
-    this.cloudMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 1.0,
-      metalness: 0.0,
-      transparent: true,
-      opacity: 0.55,
-      fog: false,
-    });
-    const puffGeo = new THREE.IcosahedronGeometry(1, 2);
-    for (let i = 0; i < 22; i++) {
-      const cluster = new THREE.Group();
-      const angle = (i / 22) * Math.PI * 2 + rnd() * 0.3;
-      const dist = 220 + rnd() * 340;
-      const y = 145 + rnd() * 75;
-      cluster.position.set(Math.cos(angle) * dist, y, Math.sin(angle) * dist);
-      cluster.rotation.y = rnd() * Math.PI * 2;
-      const puffs = 3 + Math.floor(rnd() * 4);
-      for (let p = 0; p < puffs; p++) {
-        const m = new THREE.Mesh(puffGeo, this.cloudMat);
-        m.scale.set(16 + rnd() * 18, 4.5 + rnd() * 5, 13 + rnd() * 16);
-        m.position.set((p - puffs * 0.5) * 14, (rnd() - 0.5) * 3.5, (rnd() - 0.5) * 10);
-        cluster.add(m);
+    if (trail.id === 'dish-trail') {
+      this.cloudLayer = attachCloudLayer(this.sky.material, trail.seed, quality);
+    } else {
+      // Keep the earlier cloud meshes only on the procedural Trails.
+      this.clouds = new THREE.Group();
+      this.cloudMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 1.0,
+        metalness: 0.0,
+        transparent: true,
+        opacity: 0.55,
+        fog: false,
+      });
+      const puffGeo = new THREE.IcosahedronGeometry(1, 2);
+      for (let i = 0; i < 22; i++) {
+        const cluster = new THREE.Group();
+        const angle = (i / 22) * Math.PI * 2 + rnd() * 0.3;
+        const dist = 220 + rnd() * 340;
+        const y = 145 + rnd() * 75;
+        cluster.position.set(Math.cos(angle) * dist, y, Math.sin(angle) * dist);
+        cluster.rotation.y = rnd() * Math.PI * 2;
+        const puffs = 3 + Math.floor(rnd() * 4);
+        for (let p = 0; p < puffs; p++) {
+          const m = new THREE.Mesh(puffGeo, this.cloudMat);
+          m.scale.set(16 + rnd() * 18, 4.5 + rnd() * 5, 13 + rnd() * 16);
+          m.position.set((p - puffs * 0.5) * 14, (rnd() - 0.5) * 3.5, (rnd() - 0.5) * 10);
+          cluster.add(m);
+        }
+        this.clouds.add(cluster);
       }
-      this.clouds.add(cluster);
+      this.group.add(this.clouds);
     }
-    this.group.add(this.clouds);
 
     // Coastal valley fog wisps ("Karl the Fog")
     this.fogWisps = new THREE.Group();
@@ -235,6 +241,7 @@ export class AtmosphereSystem {
 
   public setQuality(quality: GraphicsQuality): void {
     const shadowSize = AtmosphereSystem.shadowSizeForQuality(quality);
+    this.cloudLayer?.setQuality(quality);
     if (this.sunLight.shadow.mapSize.width !== shadowSize) {
       this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
       this.sunLight.shadow.map?.dispose();
@@ -359,13 +366,17 @@ export class AtmosphereSystem {
     this.renderer.toneMappingExposure = THREE.MathUtils.lerp(1.02, 0.52, this.isNightFactor);
 
     // Cloud visibility & drift driven by Open-Meteo cloud cover and wind speed
-    const windSpeedFactor = 0.0015 + weather.windMph * 0.00035;
-    this.clouds.rotation.y += dt * windSpeedFactor;
-    this.cloudMat.opacity = Math.max(0.08, cloudFrac * 0.78) * (1 - this.isNightFactor * 0.65);
-    this.cloudMat.color
-      .setHex(0xffffff)
-      .lerp(new THREE.Color(0xffbfa0), goldenAmount * 0.65)
-      .lerp(new THREE.Color(0x283548), this.isNightFactor * 0.9);
+    if (this.cloudLayer) {
+      this.cloudLayer.update(dt, weather);
+    } else if (this.clouds && this.cloudMat) {
+      const windSpeedFactor = 0.0015 + weather.windMph * 0.00035;
+      this.clouds.rotation.y += dt * windSpeedFactor;
+      this.cloudMat.opacity = Math.max(0.08, cloudFrac * 0.78) * (1 - this.isNightFactor * 0.65);
+      this.cloudMat.color
+        .setHex(0xffffff)
+        .lerp(new THREE.Color(0xffbfa0), goldenAmount * 0.65)
+        .lerp(new THREE.Color(0x283548), this.isNightFactor * 0.9);
+    }
 
     // Coastal valley fog wisps
     const coastalTrail = this.trail.oceanDirectionDeg !== undefined || this.trail.biome.id === 'redwood-canyon';

@@ -60,3 +60,8 @@ Progress lives in browser storage where available. Changing browsers, file paths
 - A second independent blind reviewer found no obvious blocker in the stills. The gate appeared to cross the path. Confirmed only the posts have colliders and added a test that walks through the center. All five test groups passed.
 - Remaining issues include oval clouds, low Dish contrast, partial occlusion by a tree, angular vegetation, repeated buildings and grass, stretched hillside textures and flat foreground structures. Track these under RB-002 and RB-003. No verified photo pairs or hardware performance results yet.
 - The handoff ZIP contains the standalone HTML and a short controls guide. Verified ZIP integrity and byte equality with the portable build. Rebuild from this branch with `npm run playtest`. Generated copies stay outside version control.
+
+### Stanford Dish sky
+
+- Replaced the overlapping cloud meshes on Stanford Dish with a seeded 3D density field. The sky shader samples it along each viewing ray. Wind drives drift, weather controls coverage, and sunlight affects shading. Elevation and shape are estimates. Other Trails retain their previous rendering.
+- The five presets sample 3 to 14 points per ray. The approximate sky probe still omits the cloud layer. Thin bands remain visible at grazing angles. Type checking and the portable build passed. All seven F5 views rendered in headless Chromium at 800 × 450 with 44% test cloud cover and no shader errors. Readback stalls continue with software rendering.
