@@ -1,3 +1,5 @@
+import { addMeadow } from './world/meadow';
+import { hillsideBrush } from './world/hillsideBrush';
 import * as T from 'three';
 import { loadDishBundle, loadSharedModel, getSharedTexture } from './world/sharedAssets';
 import { RealHeightmapTerrain } from './world/realTerrain';
@@ -34,10 +36,15 @@ async function hike() {
   meadow.repeat.set(350,350);
   const field = new T.MeshLambertMaterial({map:meadow,color:0xffe6ac});
   field.onBeforeCompile = shader=>{
-    shader.fragmentShader = shader.fragmentShader.replace('#include <map_fragment>',`
+    shader.uniforms.brushShade = { value: brush.shadeMap };
+    shader.fragmentShader = 'uniform sampler2D brushShade;\n' + shader.fragmentShader.replace('#include <map_fragment>',`
       #include <map_fragment>
       vec3 patchColor = texture2D(map, vMapUv*.089).rgb;
-      diffuseColor.rgb = (diffuseColor.rgb*1.8 + vec3(.22,.135,.04)) * (.87 + patchColor*1.45);
+      diffuseColor.rgb = (diffuseColor.rgb*1.8 + vec3(.22,.135,.04)) * (.72 + patchColor*2.9);
+      float swath = texture2D(map, vMapUv*vec2(.032,.074)).r;
+      diffuseColor.rgb *= mix(vec3(.52,.73,.46), vec3(1.38,1.29,1.06), smoothstep(.035,.28,swath));
+      vec2 uvField = vMapUv / 350.;
+      diffuseColor.rgb *= texture2D(brushShade, vec2(uvField.x, 1.-uvField.y)).r;
     `);
   };
   // Keep the full elevation grid underfoot and cull tiles behind the walker.
@@ -100,20 +107,28 @@ async function hike() {
   path.receiveShadow=true;
   scene.add(path);
 
-  const light=new T.DirectionalLight(0xffe1ae,2.5);
+  // Fixed late-afternoon direction. Only the shadow coverage follows the hiker.
+  const elevation = T.MathUtils.degToRad(6);
+  const sunDirection = new T.Vector3(-.86, 0, .51).normalize();
+  sunDirection.y = Math.tan(elevation);
+  sunDirection.normalize();
+  const light=new T.DirectionalLight(0xffc078,5.4);
   light.castShadow=true;
   Object.assign(light.shadow.camera,{left:-29,right:29,bottom:-29,top:29,near:1,far:145});
   light.shadow.mapSize.set(1024,1024);
-  light.shadow.normalBias=.06;
+  light.shadow.normalBias=.035;
+  light.shadow.bias=-.00025;
   renderer.shadowMap.enabled=true;
-  renderer.shadowMap.type=T.PCFShadowMap;
+  renderer.shadowMap.type=T.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate=false;
-  scene.add(light,light.target,new T.HemisphereLight(0xe0efff,0xcba67c,1.65));
-  scene.fog=new T.FogExp2(0xf4e6cc,.00115);
+  scene.add(light,light.target,new T.HemisphereLight(0xc2d4ff,0xe2ab74,1.64));
+  scene.fog=new T.FogExp2(0xffd7a7,.00132);
   const sky=new T.Mesh(new T.SphereGeometry(16000,32,16),new T.ShaderMaterial({
     side:T.BackSide,depthWrite:false,
+    uniforms:{sunDirection:{value:sunDirection}},
     vertexShader:`varying vec3 dir;void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader:`varying vec3 dir;
+    uniform vec3 sunDirection;
     float hash(vec2 p){return fract(sin(dot(mod(p,289.),vec2(41.3,37.9)))*13758.5);}
     float noise(vec2 p){
       vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
@@ -121,12 +136,12 @@ async function hike() {
     }
     void main(){
       vec3 v=normalize(dir);
-      float sun=max(0.,dot(v,normalize(vec3(-65.,37.,32.))));
-      vec3 c=mix(vec3(.91,.79,.61),vec3(.095,.39,.75),1.-exp(-max(v.y,0.)*4.7));
-      c+=vec3(1.,.74,.38)*(.36*pow(sun,12.)+.65*pow(sun,160.)+smoothstep(.99994,.99997,sun));
+      float sun=max(0.,dot(v,sunDirection));
+      vec3 c=mix(vec3(1.,.59,.31),vec3(.077,.21,.43),1.-exp(-max(v.y,0.)*4.7));
+      c+=vec3(1.,.56,.19)*(.68*pow(sun,7.)+1.02*pow(sun,130.))+vec3(1.,.88,.65)*smoothstep(.99991,.99996,sun);
       vec2 p=v.xz/max(.04,v.y)*vec2(1.1,2.8);
       float vapor=.5*noise(p)+.27*noise(p*2.2)+.15*noise(p*5.)+.08*noise(p*12.);
-      c=mix(c,vec3(1.,.93,.84),smoothstep(.51,.83,vapor)*smoothstep(.04,.27,v.y)*.6);
+      c=mix(c,vec3(1.,.72,.52),smoothstep(.51,.83,vapor)*smoothstep(.04,.27,v.y)*.6);
       gl_FragColor=vec4(c,1.);
       #include <colorspace_fragment>
     }`
@@ -134,17 +149,18 @@ async function hike() {
   scene.add(sky);
 
   // Refill nearby instance buffers only after moving several metres.
-  const batches:Array<(p:T.Vector3)=>void>=[];
+  const brush = await hillsideBrush(renderer, scene, bundle, road.attributes.position, height);
+  const batches:Array<(p:T.Vector3)=>void>=[brush.update,addMeadow(scene,size,brush.mask,height)];
   const dummy=new T.Object3D();
-  const names=['oak_live_0','oak_blue_1','coyote_brush_0','wild_oat_0',...bundle.manifest.assetTypes.filter(n=>n.startsWith('landmark_'))];
+  const names=['oak_live_0','oak_blue_1','wild_oat_0',...bundle.manifest.assetTypes.filter(n=>n.startsWith('landmark_'))];
   await Promise.all(names.map(async name=>{
     const template=await loadSharedModel('common/models/'+name+'.glb');
     const grass=name==='wild_oat_0';
     const oak=name.startsWith('oak');
-    const radius=grass?27:oak?400:name.startsWith('landmark')?2500:120;
+    const radius=grass?45:oak?500:2500;
     const points=grass?edgePoints:bundle.instances.filter(o=>{
       const id=bundle.manifest.assetTypes[o.typeId];
-      return id===name||((oak||name.startsWith('coyote'))&&id.startsWith(name.slice(0,-1)));
+      return id===name||(oak&&id.startsWith(name.slice(0,-1)));
     }).map(o=>new T.Vector3(o.east,height(o.east,-o.north),-o.north));
     const matrices=points.map(q=>{
       dummy.position.copy(q);
@@ -159,7 +175,7 @@ async function hike() {
     });
     template.traverse(obj=>{
       if(!(obj instanceof T.Mesh))return;
-      const mesh=new T.InstancedMesh(obj.geometry,obj.material,grass?2400:points.length);
+      const mesh=new T.InstancedMesh(obj.geometry,obj.material,grass?3500:points.length);
       mesh.frustumCulled=false;
       mesh.castShadow=!grass;
       mesh.receiveShadow=true;
@@ -198,7 +214,7 @@ async function hike() {
     if(anchor.distanceTo(p)>5){
       anchor.copy(p);
       for(const update of batches)update(p);
-      light.position.copy(p).add(new T.Vector3(-65,37,32));
+      light.position.copy(p).addScaledVector(sunDirection, 74);
       light.target.position.copy(p);
       renderer.shadowMap.needsUpdate=true;
     }

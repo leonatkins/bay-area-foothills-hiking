@@ -2,7 +2,7 @@
 
 ## Stanford Dish mobile preview
 
-Open `/` in a WebGL2 browser. Tap **Begin hike** to start the guided walk and ambient audio. Drag to look around, tap the scenery to face forward and use **Pause** to stop walking and silence the audio. The walk follows the loop continuously in fixed daylight. Wind and birdsong are generated ambience.
+Open `/` in a WebGL2 browser. Tap **Begin hike** to start the guided walk and ambient audio. Drag to look around, tap the scenery to face forward and use **Pause** to stop walking and silence the audio. The walk follows the loop continuously at fixed golden hour. Wind and birdsong are generated ambience.
 
 Run `npm ci` and `npm run build` to produce the static site in `dist/`. Run `npm run standalone` afterward for a self-contained `dist/Stanford-Dish.html`. Some phone file viewers disable JavaScript. Serve the HTML over HTTP or HTTPS in that case.
 
