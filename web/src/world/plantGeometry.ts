@@ -59,18 +59,41 @@ export class Plant {
     }
   }
 
-  // Taper along a curved branch, overlapping the ends slightly at bends.
-  limb(a:T.Vector3,b:T.Vector3,r:number,end:number,sides:number,bow:T.Vector3){
-    const n=sides>=7?5:2;
-    let base=a,thickness=r;
-    for(let i=1;i<=n;i++){
-      const t=i/n;
-      const next=a.clone().lerp(b,t).addScaledVector(bow,4*t*(1-t));
-      const tip=T.MathUtils.lerp(r,end,t);
-      this.stem(base.clone().lerp(next,-.09),next,thickness*1.04,tip,sides);
-      base=next;
-      thickness=tip;
+  // Transport one continuous cross section from collar to tip.
+  // Shared rings avoid open joints and hard shading at branch bends.
+  limb(points:T.Vector3[],radii:number[],sides:number){
+    const curve=new T.CatmullRomCurve3(points);
+    const steps=(points.length-1)*(sides>=10?5:sides>=7?3:1);
+    const rings=sides>=10?24:sides;
+    const phase=points[0].y*8+points[1].x*15;
+    const bark=leaf(.96).multiplyScalar(.36);
+    bark.lerp(new T.Color().setScalar(bark.g),.53);
+    const axis=curve.getTangent(0);
+    const u=axis.clone().cross(Math.abs(axis.y)>.9?new V(1,0,0):up).normalize();
+    const v=new V();
+    for(let i=0;i<=steps;i++){
+      const t=i/steps, station=t*(points.length-1);
+      const lower=Math.min(points.length-2,Math.floor(station));
+      const width=T.MathUtils.lerp(radii[lower],radii[lower+1],station-lower);
+      const p=curve.getPoint(t);
+      curve.getTangent(t,axis);
+      v.crossVectors(axis,u).normalize();
+      u.crossVectors(v,axis).normalize();
+      const start=this.positions.length/3;
+      for(let j=0;j<rings;j++){
+        const a=tau*j/rings;
+        const ridge=Math.sin(a*9+phase+1.2*Math.sin(9*t+a))*.55+
+          Math.sin(a*5+2.7*phase-4*t)*.45;
+        const radius=width*(1+.09*ridge+.22*Math.exp(-21*t));
+        const q=p.clone().addScaledVector(u,Math.cos(a)*radius).addScaledVector(v,Math.sin(a)*radius);
+        const k=this.vertex(q,bark,.92+.41*ridge+.13*Math.cos(17*station+2*a));
+        if(i){
+          const next=start+(j+1)%rings;
+          this.indices.push(k-rings,next-rings,k,next-rings,next,k);
+        }
+      }
     }
+    return curve;
   }
 
   // A leaf folds along its midrib. Its tip bends away from its attachment.
@@ -168,8 +191,7 @@ function oakGeometry(level:number,variant:number,sockets?:T.Vector3[]) {
   const root=new V(0,-.42,0);
   const elbow=fork.clone().multiplyScalar(.51).add(radial(lean+.98,.17,0));
   const sides=[10,7,5,4][level];
-  mesh.stem(root,elbow,thick*1.43,thick,sides);
-  mesh.stem(elbow.clone().multiplyScalar(.88),fork,thick*1.1,thick*.84,sides);
+
   if(level<2)for(let i=0;i<6;i++){
     const a=i*tau/6;
     mesh.stem(elbow.clone().multiplyScalar(.85),radial(a,thick*2.9,-.3),thick*.51,.04,5);
@@ -178,7 +200,7 @@ function oakGeometry(level:number,variant:number,sockets?:T.Vector3[]) {
   // Stagger the scaffolds around a short, leaning leader. Upper branches
   // leave the trunk higher than the low spreading limbs.
   const leader=fork.clone().add(radial(lean+.8,.48,height*.235));
-  mesh.stem(fork.clone().lerp(elbow,.14),leader,thick*.88,thick*.43,sides);
+  const trunk=mesh.limb([root,elbow,fork,leader],[thick*1.43,thick,thick*.84,thick*.43],sides);
   const seed=5903+variant*181;
   // Pale wax on the deciduous blue oak scatters a broadband fraction
   // of light. The evergreen live oak retains its darker, denser foliage.
@@ -194,14 +216,16 @@ function oakGeometry(level:number,variant:number,sockets?:T.Vector3[]) {
       height*(1.27-(blue?.54:.67)*spread**2+rng.range(-.09,.08)));
     const bend=fork.clone().lerp(end,.54).add(radial(angle+1.4,rng.range(-.95,.87),-.52*spread));
     const join=T.MathUtils.clamp(1.24-spread*1.3+rng.range(-.45,.47),-.62,.99);
-    const start=join<0?fork.clone().lerp(elbow,-join):fork.clone().lerp(leader,join);
+    const start=trunk.getPoint((2+join)/3);
     bend.y=Math.max(start.y+.08,bend.y+.56*Math.sin(1.75*i));
     bend.add(radial(angle+1.57,.43*Math.sin(i*9.3),.31*Math.cos(i*4.8)));
     const wood=thick*rng.range(.36,.68);
     const size=radius*rng.range(.33,.44);
     const tint=palette[rng.int(0,11)];
-    mesh.limb(start,bend,wood,wood*.64,sides,radial(angle+.91,.21+.26*Math.cos(i*4.1),.27*Math.sin(i*3.7)));
-    mesh.limb(bend,end,wood*.68,wood*.17,sides,radial(angle-1.21,.43,.46*Math.cos(i*2.1)));
+    const shoulder=start.clone().lerp(bend,.49).add(radial(angle+1.37,.18*Math.cos(i*4.1),.19*Math.sin(i*3.7)));
+    const upper=bend.clone().lerp(end,.51).add(radial(angle-1.21,.23,.29*Math.cos(i*2.1)));
+    const limb=mesh.limb([start,shoulder,bend,upper,end],
+      [wood,wood*.81,wood*.64,wood*.4,wood*.17],sides);
     const detail=new SeededRandom(seed+81*i);
     if(level===3){
       mesh.spray(end,size*1.37,size*1.13,18,tint,detail);
@@ -219,7 +243,7 @@ function oakGeometry(level:number,variant:number,sockets?:T.Vector3[]) {
         mesh.spray(tip,clump*1.29,clump*1.1,14,tone,buds);
         continue;
       }
-      const forkAt=end.clone().lerp(bend,.05+.51*(j%4)/3);
+      const forkAt=limb.getPoint(.97-.31*(j%4)/3);
       const kink=forkAt.clone().lerp(tip,.52).add(radial(a+1.8,.19,.07));
       mesh.stem(forkAt,kink,.047,.028,4);
       mesh.stem(kink,tip,.029,.013,4);

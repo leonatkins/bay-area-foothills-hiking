@@ -64,7 +64,11 @@ const treadGLSL=`
     float heel=length((p-vec2(.004,-.087))*vec2(1.,.84))-.043;
     float arch=length((p-vec2(.018,-.028))*vec2(1.,.45))-.024;
     float grit=grain(trail*91.);
-    float edge=min(min(toe,heel),arch)+.009*(grit-.5);
+    float shear=grain(trail*21.);
+    // Partial heel strikes, toe scuffs and patches of uncompacted aggregate.
+    float load=mix(.43+.57*hash21(id+.73),.53+.47*hash21(id+.21),smoothstep(-.055,.052,p.y));
+    load*=.48+.52*smoothstep(.16,.61,shear);
+    float edge=min(min(toe,heel),arch)+.012*(grit-.5)+.012*(shear-.5);
     float mask=1.-smoothstep(-pixel,pixel,edge);
     float treadY=direction>0.?p.y-.53*abs(p.x):p.y+.008*sin(101.*p.x);
     float groove=abs(fract(treadY/(direction>0.?.029:.022))-.5);
@@ -72,7 +76,7 @@ const treadGLSL=`
     float crisp=(direction>0.?.48:.29)*smoothstep(.08,.72,wear);
     float tread=mix(.73+crisp*(lug-.45),.67,smoothstep(.005,.017,pixel));
     float lip=(1.-smoothstep(.002,.012+pixel,abs(edge-.004)))*(1.-mask);
-    return vec2(mask*tread,lip)*smoothstep(.055,.80,wear)*(.74+.26*grit);
+    return vec2(mask*tread,lip)*smoothstep(.04,.69,wear)*(.78+.22*grit)*(.65+.44*load);
   }
 `;
 
@@ -122,7 +126,7 @@ export async function soilMaterials() {
             float loose=grain(site.xy*27.);
             float exposed=smoothstep(.50,.81,.56*grainHeight+.44*loose);
             float prints=treadWear.x*(1.-.72*exposed), rim=treadWear.y*(1.-exposed);
-            pressure=clamp(.63*track+prints,0.,1.);
+            pressure=clamp(.61*track+prints,0.,1.);
             profile=-.007*prints-.019*rut+.003*rim;
           `:''}
           if(range<14.){
@@ -148,8 +152,10 @@ export async function soilMaterials() {
           ${path?`
             // Compaction crushes the loose aggregate into fines. Filter
             // coarse high-contrast grains under the most worn tread.
-            vec3 packedSoil=textureGrad(map,soilUV,uvX*6.,uvY*6.).rgb;
-            dirt=mix(dirt,packedSoil,.86*pressure);
+            vec3 packedSoil=textureGrad(map,soilUV,uvX*4.8,uvY*4.8).rgb;
+            dirt=mix(dirt,packedSoil,.84*pressure);
+            float sand=grain(site.xy*156.);
+            dirt*=1.+.31*(sand-.5)*(1.-smoothstep(2.,5.,range));
           `:''}
           float cavity=smoothstep(.14,.61,grainHeight);
           dirt*=(.74+.40*drift)*mix(.75,1.04,mix(cavity,.8,pressure));
@@ -157,7 +163,7 @@ export async function soilMaterials() {
           vec2 profileSlope=vec2(dFdx(profile),dFdy(profile));
           ${path?`
             float edge=smoothstep(1.46,2.2,margin+.37*(grain(site.xy*4.)-.5));
-            diffuseColor.rgb=dirt*(1.-.23*edge-.5*rut+.17*track)*(1.-.71*prints+.23*rim);
+            diffuseColor.rgb=dirt*(1.-.23*edge-.5*rut+.17*track)*(1.-.78*prints+.26*rim);
           `:`
             // Only blend in average foliage reflectance beyond the close blades.
             float growth=grain(site.xy*3.6);
