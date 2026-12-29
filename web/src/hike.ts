@@ -1,3 +1,4 @@
+import { trailWear, trailSection } from './world/trailWear';
 import { marine } from './world/marine';
 import { wind } from './world/wind';
 import { vision, featherShadow } from './world/vision';
@@ -66,14 +67,16 @@ async function hike() {
     const m=i/segments*length;
     const p=point(m),d=point(m+1).sub(point(m-1)).normalize();
     const side=new T.Vector3(d.z,0,-d.x);
+    const grade=height(p.x+d.x,p.z+d.z)-height(p.x,p.z);
     for(let j=0;j<=10;j++){
-      const w=(j-5)*.44 + (j===5?0:random.range(-.045,.045));
+      const {w,lift}=trailSection(m,j,grade,j===5?0:random.range(-.045,.045));
       const q=p.clone().addScaledVector(side,w);
-      road.attributes.position.setXYZ(i*11+j,q.x,height(q.x,q.z)+.065,q.z);
-      road.attributes.uv.setXY(i*11+j,j/10,m/5);
+      road.attributes.position.setXYZ(i*11+j,q.x,height(q.x,q.z)+lift,q.z);
+      road.attributes.uv.setXY(i*11+j,w,m);
     }
     if(i%2===0)for(const sign of [-1,1])for(let k=0;k<31;k++){
-      const q=p.clone().addScaledVector(side,sign*(2.17+((k+random.next())/31)**1.35*4.9)).addScaledVector(d,random.next());
+      const fringe=.108*Math.sin(m*1.8+sign)+.056*Math.cos(m*.63+sign*2.);
+      const q=p.clone().addScaledVector(side,sign*(2.12+fringe+((k+random.next())/31)**1.35*4.9)).addScaledVector(d,random.next());
       q.y=height(q.x,q.z)-.04;
       edgePoints.push(q);
     }
@@ -92,9 +95,10 @@ async function hike() {
   for(const mat of [plantMaterial,soil.path,soil.field])featherShadow(mat);
 
   // Refill nearby instance buffers only after moving several metres.
-  const {mask,trees,shrubs,sources} = hillsideBrush(scene, bundle, road.attributes.position, height);
+  const {mask,trees,shrubs,sources,oakSites,shrubSites} = hillsideBrush(scene, bundle, road.attributes.position, height);
   const breeze=wind(scene,lighting,road,height,point,sources);
-  const batches=[terrainVisibility,trees, shrubs, addMeadow(scene,size,mask,height,edgePoints,breeze.grass)];
+  const wear=trailWear(scene,road,breeze.ground,oakSites,shrubSites);
+  const batches=[terrainVisibility,trees,shrubs,wear, addMeadow(scene,size,mask,height,edgePoints,breeze.grass)];
   const landmarks=bundle.instances.filter(o=>bundle.manifest.assetTypes[o.typeId].startsWith('landmark_'));
   await Promise.all(landmarks.map(async inst=>{
     const name=bundle.manifest.assetTypes[inst.typeId];

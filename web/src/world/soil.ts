@@ -43,6 +43,39 @@ function recoverHeight(normal: T.Texture) {
   return map;
 }
 
+// Trail coordinates are metres across and along the surveyed curve. Each
+// stride has one owner, so a tread stays fixed as the camera moves.
+const treadGLSL=`
+  vec2 boot(vec2 trail, float lane, float strideLength, float direction, float pixel){
+    float stepID=floor(trail.y/strideLength);
+    vec2 id=vec2(mod(stepID,4096.),lane*17.);
+    float side=mod(stepID,2.)*2.-1.;
+    float wear=hash21(id);
+    vec2 p=vec2(trail.x-lane-.17*sin(trail.y*.43+lane*8.)-.103*side,
+                mod(trail.y,strideLength)-.5*strideLength);
+    p+=vec2(.065,.12)*(vec2(hash21(id+.31),hash21(id+.97))-.5);
+    if(abs(p.x)>.13||abs(p.y)>.2)return vec2(0.);
+    p*=vec2(side,direction);
+    p.x-=p.y*(.06+wear*.14);
+    p*=.89+.24*hash21(id+.58);
+    // A round toe box, narrower waist and separate heel. Break up the
+    // chevron lugs with local grit and let worn impressions disappear.
+    float toe=length((p-vec2(-.005,.059))*vec2(1.,.67))-.053;
+    float heel=length((p-vec2(.004,-.087))*vec2(1.,.84))-.043;
+    float arch=length((p-vec2(.018,-.028))*vec2(1.,.45))-.024;
+    float grit=grain(trail*91.);
+    float edge=min(min(toe,heel),arch)+.009*(grit-.5);
+    float mask=1.-smoothstep(-pixel,pixel,edge);
+    float treadY=direction>0.?p.y-.53*abs(p.x):p.y+.008*sin(101.*p.x);
+    float groove=abs(fract(treadY/(direction>0.?.029:.022))-.5);
+    float lug=(1.-smoothstep(.20,.42,groove))*smoothstep(.003,.01,abs(p.x));
+    float crisp=(direction>0.?.48:.29)*smoothstep(.08,.72,wear);
+    float tread=mix(.73+crisp*(lug-.45),.67,smoothstep(.005,.017,pixel));
+    float lip=(1.-smoothstep(.002,.012+pixel,abs(edge-.004)))*(1.-mask);
+    return vec2(mask*tread,lip)*smoothstep(.055,.80,wear)*(.74+.26*grit);
+  }
+`;
+
 export async function soilMaterials() {
   const loader = new T.TextureLoader();
   const [map,normalMap,roughnessMap]=await Promise.all(['Albedo','Normal','Rough'].map(async kind=>{
@@ -58,21 +91,43 @@ export async function soilMaterials() {
     material.customProgramCacheKey=()=>path?'footpath':'soil';
     material.onBeforeCompile = shader=>{
       Object.assign(shader.uniforms,{relief:{value:relief},green:{value:leaf(.07)},dry:{value:leaf(.93)}});
-      shader.vertexShader='varying vec3 site;\n'+shader.vertexShader.replace('#include <uv_vertex>',`
+      shader.vertexShader='varying vec4 site;\n'+shader.vertexShader.replace('#include <uv_vertex>',`
         #include <uv_vertex>
-        site=vec3(position.xz,uv.x);
+        site=vec4(position.xz,uv);
         vMapUv=position.xz*.34;
         vNormalMapUv=vMapUv;
         vRoughnessMapUv=vMapUv;
       `);
-      shader.fragmentShader=noiseGLSL+'\nvarying vec3 site; uniform sampler2D relief; uniform vec3 green,dry;\n'+shader.fragmentShader
+      shader.fragmentShader=noiseGLSL+(path?treadGLSL:'')+'\nvarying vec4 site; uniform sampler2D relief; uniform vec3 green,dry;\n'+shader.fragmentShader
         .replace('#include <map_fragment>',`
           vec2 soilUV=vMapUv;
           float range=length(vViewPosition);
           vec2 uvX=dFdx(soilUV),uvY=dFdy(soilUV);
+          float grainHeight=textureGrad(relief,soilUV,uvX,uvY).r;
+          float pressure=0.,rut=0.,profile=0.;
+          ${path?`
+            vec2 trail=site.zw;
+            float pixel=max(.002,length(fwidth(trail))*.53);
+            float margin=abs(trail.x);
+            float runoff=1.69+.14*sin(trail.y*.86)+.064*sin(trail.y*2.6);
+            float incision=abs(margin-runoff+.07*(grain(site.xy*5.)-.5));
+            rut=(1.-smoothstep(.01,.116,incision))*(.28+.72*grain(site.xy*.74));
+            float track=1.-smoothstep(.47,1.64,margin+.21*(grain(site.xy*.81)-.5));
+            vec2 treadWear=vec2(0.);
+            if(range<10.){
+              treadWear=max(boot(trail,-.29,.714,1.,pixel),boot(trail,.54,.657,-1.,pixel));
+              treadWear*=1.-smoothstep(5.,10.,range);
+            }
+            // Stones project through the impression and interrupt its edges.
+            float loose=grain(site.xy*27.);
+            float exposed=smoothstep(.50,.81,.56*grainHeight+.44*loose);
+            float prints=treadWear.x*(1.-.72*exposed), rim=treadWear.y*(1.-exposed);
+            pressure=clamp(.63*track+prints,0.,1.);
+            profile=-.007*prints-.019*rut+.003*rim;
+          `:''}
           if(range<14.){
             vec3 eye=normalize((vec4(vViewPosition,0.)*viewMatrix).xyz);
-            vec2 offset=eye.xz/max(.27,abs(eye.y))*.007*(1.-smoothstep(6.,14.,range));
+            vec2 offset=eye.xz/max(.27,abs(eye.y))*.009*(1.-.64*pressure)*(1.-smoothstep(6.,14.,range));
             // March from the top of the relief layer, then refine the crossing.
             float layer=0.;
             for(int i=0;i<6;i++){
@@ -86,10 +141,23 @@ export async function soilMaterials() {
           }
           vec3 dirt=textureGrad(map,soilUV,uvX,uvY).rgb;
           float drift=grain(site.xy*.24);
-          dirt*=.68+.42*drift;
+          // Preserve the same substrate on both sides of the path. A
+          // second scale breaks up the repeating pebble-sized features.
+          vec3 fines=textureGrad(map,soilUV*2.31+.17,uvX*2.31,uvY*2.31).rgb;
+          dirt=mix(dirt,fines,.19);
           ${path?`
-            float edge=smoothstep(.32,.5,abs(site.z-.5)+.09*(grain(site.xy*4.)-.5));
-            diffuseColor.rgb=dirt*(1.-.34*edge);
+            // Compaction crushes the loose aggregate into fines. Filter
+            // coarse high-contrast grains under the most worn tread.
+            vec3 packedSoil=textureGrad(map,soilUV,uvX*6.,uvY*6.).rgb;
+            dirt=mix(dirt,packedSoil,.86*pressure);
+          `:''}
+          float cavity=smoothstep(.14,.61,grainHeight);
+          dirt*=(.74+.40*drift)*mix(.75,1.04,mix(cavity,.8,pressure));
+          vec3 dpdx=-dFdx(vViewPosition), dpdy=-dFdy(vViewPosition);
+          vec2 profileSlope=vec2(dFdx(profile),dFdy(profile));
+          ${path?`
+            float edge=smoothstep(1.46,2.2,margin+.37*(grain(site.xy*4.)-.5));
+            diffuseColor.rgb=dirt*(1.-.23*edge-.5*rut+.17*track)*(1.-.71*prints+.23*rim);
           `:`
             // Only blend in average foliage reflectance beyond the close blades.
             float growth=grain(site.xy*3.6);
@@ -98,8 +166,23 @@ export async function soilMaterials() {
             diffuseColor.rgb=mix(dirt*.55,understory*(.55+growth*.63),cover);
           `}
         `)
-        .replace('#include <normal_fragment_maps>',T.ShaderChunk.normal_fragment_maps.replace('texture2D( normalMap, vNormalMapUv )','textureGrad(normalMap,soilUV,uvX,uvY)'))
-        .replace('#include <roughnessmap_fragment>',T.ShaderChunk.roughnessmap_fragment.replace('texture2D( roughnessMap, vRoughnessMapUv )','textureGrad(roughnessMap,soilUV,uvX,uvY)')+'\nroughnessFactor = .78 + .22*roughnessFactor;');
+        .replace('#include <normal_fragment_maps>',`
+          vec3 mapN=textureGrad(normalMap,soilUV,uvX,uvY).xyz*2.-1.;
+          mapN.xy*=1.18-.92*pressure+.36*rut;
+          vec3 baseNormal=normal;
+          normal=normalize(tbn*mapN);
+          // Project the height gradient into the actual trail plane, even
+          // at bends where the tread is rotated relative to the soil map.
+          vec3 u=cross(dpdy,baseNormal),v=cross(baseNormal,dpdx);
+          float det=dot(dpdx,u);
+          vec3 grad=(profileSlope.x*u+profileSlope.y*v)*sign(det)/max(abs(det),1.e-9);
+          normal=normalize(normal-grad);
+        `)
+        .replace('#include <roughnessmap_fragment>',`
+          float measured=textureGrad(roughnessMap,soilUV,uvX,uvY).g;
+          float roughnessFactor=clamp(.51+.37*measured+.09*(1.-cavity)
+            +.08*drift-.25*pressure-.09*rut,.48,.98);
+        `);
       // Above the soil, blades occlude grazing-angle reflections.
       if (!path) shader.fragmentShader=shader.fragmentShader.replace('#include <aomap_fragment>', `
         #include <aomap_fragment>

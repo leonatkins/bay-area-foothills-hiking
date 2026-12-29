@@ -5,6 +5,24 @@ import { noiseGLSL, type goldenHour } from './goldenHour';
 
 type LightRig = ReturnType<typeof goldenHour>;
 
+// Fixed disk in light space. A foreground blocker casts a wider
+// penumbra as it separates from the receiver (0.266 degree solar radius).
+const disk=Array.from({length:12},(_,i)=>{
+  const r=Math.sqrt((i+.5)/12),a=2.39996*i;
+  const x=(r*Math.cos(a)).toFixed(5),y=(r*Math.sin(a)).toFixed(5);
+  return `shadow+=texture2DCompare(shadowMap,shadowCoord.xy+vec2(${x},${y})*radiusUV,shadowCoord.z);`;
+}).join('\n');
+const softShadow=T.ShaderChunk.shadowmap_pars_fragment.replace(
+  /#elif defined\( SHADOWMAP_TYPE_PCF_SOFT \)[\s\S]*?#elif defined\( SHADOWMAP_TYPE_VSM \)/,`
+  #elif defined( SHADOWMAP_TYPE_PCF_SOFT )
+    float front=unpackRGBAToDepth(texture2D(shadowMap,shadowCoord.xy));
+    float gap=clamp((shadowCoord.z-front)*199.9,0.,23.);
+    vec2 radiusUV=(.054+.00465*gap)/vec2(86.,48.);
+    shadow=0.;
+    ${disk}
+    shadow/=12.;
+  #elif defined( SHADOWMAP_TYPE_VSM )`);
+
 // Fade the local sun shadow before crossing the edge of its projection.
 export function featherShadow(material:T.Material) {
   const compile=material.onBeforeCompile;
@@ -13,7 +31,7 @@ export function featherShadow(material:T.Material) {
   material.onBeforeCompile=function(shader,renderer){
     compile.call(this,shader,renderer);
     shader.fragmentShader=shader.fragmentShader.replace('#include <shadowmap_pars_fragment>',
-      T.ShaderChunk.shadowmap_pars_fragment.replace('return mix( 1.0, shadow, shadowIntensity );',`
+      softShadow.replace('return mix( 1.0, shadow, shadowIntensity );',`
         vec3 edge=abs(shadowCoord.xyz*2.-1.);
         float fade=smoothstep(.68,.98,max(max(edge.x,edge.y),edge.z));
         return mix(1.,shadow,shadowIntensity*(1.-fade));
@@ -28,7 +46,7 @@ export function vision(renderer:T.WebGLRenderer, camera:T.PerspectiveCamera, rig
   renderer.shadowMap.type=T.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate=false;
   sun.castShadow=true;
-  shadow.intensity=.76;
+  shadow.intensity=.84;
   shadow.bias=-.00017;
   shadow.normalBias=.024;
   shadow.mapSize.set(2048,2048);
@@ -129,6 +147,26 @@ export function vision(renderer:T.WebGLRenderer, camera:T.PerspectiveCamera, rig
     ${cloudShadowGLSL}
     ${marineGLSL}
 
+    // Paired depth differences cancel on a planar slope. Only nearby
+    // concavities darken, so sky and distant gaps between leaves stay clear.
+    uniform vec2 viewport;
+    float localDepth(vec2 uv){
+      float d=texture2D(depthMap,uv).r;
+      vec4 e=invProjection*vec4(0.,0.,d*2.-1.,1.);
+      return -e.z/e.w;
+    }
+    float contact(vec2 delta,float z){
+      float a=z-localDepth(st+delta),b=z-localDepth(st-delta);
+      float gate=1.-smoothstep(.08,.31,max(abs(a),abs(b)));
+      return gate*smoothstep(.002,.052,a+b);
+    }
+    float ambientContact(float z){
+      float r=clamp(.038*viewport.y/(z*invProjection[1][1]),1.25,13.);
+      vec2 s=r/viewport;
+      return (contact(vec2(.49,0.)*s,z)+contact(vec2(0.,.49)*s,z)
+        +contact(vec2(.75,.75)*s,z)+contact(vec2(.75,-.75)*s,z))*.25;
+    }
+
     // Exact integral of exp(-height / scaleHeight) along a straight ray.
     // A first-order expansion avoids cancellation close to the horizon.
     float airColumn(float distanceM,float vertical){
@@ -174,6 +212,10 @@ export function vision(renderer:T.WebGLRenderer, camera:T.PerspectiveCamera, rig
       vec3 diffuse=mix(ambient,haze,.7)*(.34+.11*air.x);
       vec3 beam=direct*(.12+.084*phase);
       vec3 sourceColor=texture2D(source,st).rgb;
+      if(depth<1. && distanceM<26.){
+        float occlusion=ambientContact(-eye.z/eye.w);
+        sourceColor*=1.-.38*occlusion*(1.-smoothstep(12.,26.,distanceM));
+      }
       float cloudLight=1.;
       if(depth<1. && air.x>.01){
         cloudLight=cloudTransmission(world[3].xyz+offset,sunDir);
@@ -190,7 +232,7 @@ export function vision(renderer:T.WebGLRenderer, camera:T.PerspectiveCamera, rig
       #include <colorspace_fragment>
     }`,{
     source:{value:frame.texture},depthMap:{value:frame.depthTexture},bloom:{value:blurred.texture},
-    exposure,...rig.cloudUniforms,...mist.uniforms,
+    exposure,viewport:{value:resolution},...rig.cloudUniforms,...mist.uniforms,
     occluders:shadowTex,world:{value:camera.matrixWorld},invProjection:{value:camera.projectionMatrixInverse},
     lightMatrix:{value:shadow.matrix},sunDir:{value:direction},direct,ambient:{value:fill.color},
     air:{value:rig.air},haze:{value:rig.haze}

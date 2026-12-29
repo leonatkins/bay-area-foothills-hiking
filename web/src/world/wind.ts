@@ -285,5 +285,5 @@ export function wind(scene:T.Scene,rig:ReturnType<typeof goldenHour>,road:T.Plan
     if(contact.instanceColor && leaves.instanceColor)contact.instanceColor.needsUpdate=leaves.instanceColor.needsUpdate=true;
     coords.needsUpdate=sizes.needsUpdate=true;
   }
-  return {grass,update};
+  return {grass,update,ground};
 }

@@ -37,29 +37,39 @@ export class Plant {
     }
   }
 
-  // Irregular closed whorls form the inner foliage mass, also used as
-  // simplified crowns when individual leaves are below pixel size.
-  whorl(center:T.Vector3,r:number,h:number,count:number,color:T.Color,rng:SeededRandom) {
-    // Stagger two rings on larger crowns so the silhouette stays rounded.
-    if (count>=6) {
-      const top=this.vertex(center.clone().addScaledVector(up,h),color,1.24);
-      const bottom=this.vertex(center.clone().addScaledVector(up,-h),color,.34);
-      for(let i=0;i<count;i++){
-        const a=tau*i/count;
-        const u=this.vertex(center.clone().add(radial(a,r*rng.range(.68,1.12),h*rng.range(.24,.69))),color,rng.range(.85,1.16));
-        const l=this.vertex(center.clone().add(radial(a+.33,r*rng.range(.67,1.09),-h*rng.range(.23,.64))),color,rng.range(.48,.81));
-        const next=bottom+1+2*((i+1)%count);
-        this.indices.push(top,next,u,u,next,l,l,next,next+1,bottom,l,next+1);
-      }
-      return;
+  // Open, folded leaf sprays replace closed polygons at distance. A fold
+  // represents more adjacent leaves as they shrink below a pixel. Vary
+  // the pitch and roll as well as the outline to leave gaps in silhouette.
+  spray(center:T.Vector3,r:number,h:number,count:number,color:T.Color,rng:SeededRandom){
+    const spin=rng.next()*tau;
+    for(let i=0;i<count;i++){
+      const a=spin+2.39996*i+rng.range(-.44,.44);
+      const pitch=rng.range(-.95,1);
+      const axis=radial(a,r*rng.range(.63,1.18)*Math.sqrt(1-pitch*pitch),h*pitch);
+      const width=r*1.11/Math.sqrt(count);
+      const side=radial(a+1.57,width,0).applyAxisAngle(axis.clone().normalize(),rng.range(-1.32,1.32));
+      const root=center.clone().add(radial(a+2.1,r*rng.range(.04,.35),h*rng.range(-.32,.31)));
+      const mid=root.clone().addScaledVector(axis,rng.range(.37,.72));
+      const power=rng.range(.68,1.05)+pitch*.2;
+      const k=this.vertex(root.clone().addScaledVector(axis,-.29),color,.42*power);
+      this.vertex(mid.clone().add(side),color,.87*power);
+      this.vertex(mid.sub(side).addScaledVector(up,width*.41),color,.72*power);
+      this.vertex(root.add(axis),color,1.3*power);
+      this.indices.push(k,k+1,k+2,k+2,k+1,k+3);
     }
-    const top=this.vertex(center.clone().addScaledVector(up,h),color,1.24);
-    const base=this.vertex(center.clone().addScaledVector(up,-h),color,.38);
-    for(let i=0;i<count;i++) {
-      const point=radial(tau*i/count,r*rng.range(.72,1.2),rng.range(-.32,.32)*h);
-      const k=this.vertex(center.clone().add(point),color,rng.range(.62,1.08));
-      const n=base+1+(i+1)%count;
-      this.indices.push(top,n,k,base,k,n);
+  }
+
+  // Taper along a curved branch, overlapping the ends slightly at bends.
+  limb(a:T.Vector3,b:T.Vector3,r:number,end:number,sides:number,bow:T.Vector3){
+    const n=sides>=7?5:2;
+    let base=a,thickness=r;
+    for(let i=1;i<=n;i++){
+      const t=i/n;
+      const next=a.clone().lerp(b,t).addScaledVector(bow,4*t*(1-t));
+      const tip=T.MathUtils.lerp(r,end,t);
+      this.stem(base.clone().lerp(next,-.09),next,thickness*1.04,tip,sides);
+      base=next;
+      thickness=tip;
     }
   }
 
@@ -165,6 +175,10 @@ function oakGeometry(level:number,variant:number,sockets?:T.Vector3[]) {
     mesh.stem(elbow.clone().multiplyScalar(.85),radial(a,thick*2.9,-.3),thick*.51,.04,5);
   }
   const limbs=blue?8:11;
+  // Stagger the scaffolds around a short, leaning leader. Upper branches
+  // leave the trunk higher than the low spreading limbs.
+  const leader=fork.clone().add(radial(lean+.8,.48,height*.235));
+  mesh.stem(fork.clone().lerp(elbow,.14),leader,thick*.88,thick*.43,sides);
   const seed=5903+variant*181;
   // Pale wax on the deciduous blue oak scatters a broadband fraction
   // of light. The evergreen live oak retains its darker, denser foliage.
@@ -179,15 +193,18 @@ function oakGeometry(level:number,variant:number,sockets?:T.Vector3[]) {
     const end=radial(angle,radius*spread*rng.range(.86,1.13),
       height*(1.27-(blue?.54:.67)*spread**2+rng.range(-.09,.08)));
     const bend=fork.clone().lerp(end,.54).add(radial(angle+1.4,rng.range(-.95,.87),-.52*spread));
-    const start=fork.clone().lerp(elbow,rng.range(.03,.48));
+    const join=T.MathUtils.clamp(1.24-spread*1.3+rng.range(-.45,.47),-.62,.99);
+    const start=join<0?fork.clone().lerp(elbow,-join):fork.clone().lerp(leader,join);
+    bend.y=Math.max(start.y+.08,bend.y+.56*Math.sin(1.75*i));
+    bend.add(radial(angle+1.57,.43*Math.sin(i*9.3),.31*Math.cos(i*4.8)));
     const wood=thick*rng.range(.36,.68);
     const size=radius*rng.range(.33,.44);
     const tint=palette[rng.int(0,11)];
-    mesh.stem(start,bend,wood,wood*.64,sides);
-    mesh.stem(bend.clone().lerp(start,.06),end,wood*.71,wood*.17,sides);
+    mesh.limb(start,bend,wood,wood*.64,sides,radial(angle+.91,.21+.26*Math.cos(i*4.1),.27*Math.sin(i*3.7)));
+    mesh.limb(bend,end,wood*.68,wood*.17,sides,radial(angle-1.21,.43,.46*Math.cos(i*2.1)));
     const detail=new SeededRandom(seed+81*i);
     if(level===3){
-      mesh.whorl(end,size*1.19,size*.96,6,tint,detail);
+      mesh.spray(end,size*1.37,size*1.13,18,tint,detail);
       continue;
     }
     // A loose spray of overlapping lobes leaves gaps between branches.
@@ -199,14 +216,14 @@ function oakGeometry(level:number,variant:number,sockets?:T.Vector3[]) {
       const tone=palette[detail.int(0,11)];
       const buds=new SeededRandom(seed+i*101+j);
       if(level===2){
-        mesh.whorl(tip,clump*1.08,clump*.91,5,tone,buds);
+        mesh.spray(tip,clump*1.29,clump*1.1,14,tone,buds);
         continue;
       }
       const forkAt=end.clone().lerp(bend,.05+.51*(j%4)/3);
       const kink=forkAt.clone().lerp(tip,.52).add(radial(a+1.8,.19,.07));
       mesh.stem(forkAt,kink,.047,.028,4);
       mesh.stem(kink,tip,.029,.013,4);
-      if(!close)mesh.whorl(tip,clump*.87,clump*.72,7,tone,new SeededRandom(seed+i*371+j));
+
       for(let k=0;k<9;k++){
         const b=k*2.4+a;
         const rise=buds.range(-.72,.82);
@@ -216,16 +233,20 @@ function oakGeometry(level:number,variant:number,sockets?:T.Vector3[]) {
         const local=new SeededRandom(seed+1009*i+j*109+k);
         const tuft=clump*buds.range(.24,.43);
         // Retain individual exterior sprays in the middle distance.
-        if(!close)mesh.whorl(tip.clone().addScaledVector(twig,.79),tuft,tuft*.84,4,foliageTint,local);
-        if(level===1)continue;
+        if(level===1){
+          mesh.spray(tip.clone().addScaledVector(twig,.74),tuft*1.5,tuft*1.29,8,foliageTint,local);
+          continue;
+        }
         const branch=tip.clone().lerp(kink,.08+.7*((k*7)%9)/9);
         const joint=branch.clone().lerp(bud,(.39+.29*((k*5)%9)/9)).add(radial(b+1.4,.132,.084));
         mesh.stem(branch,joint,.014,.007,3);
         mesh.stem(joint,bud,.008,.003,3);
         sockets?.push(bud,joint);
         if(close)continue;
+        mesh.spray(joint,.34,.31,21,foliageTint,local);
+        mesh.spray(bud,.33,.29,22,foliageTint,local);
         for(let n=0;n<4;n++){
-          const petiole=bud.clone().addScaledVector(twig,-n*.056);
+          const petiole=bud.clone().lerp(joint,n*.13);
           const size=local.range(.038,.071)*(blue?1.16:1);
           mesh.oakLeaf(petiole,b+n*2.4,local.range(-.74,.82),size,foliageTint,blue);
         }
@@ -244,7 +265,7 @@ export function woodyGeometry(oak:boolean,level:number,variant:number,sockets?:T
   const height=[.72,1.28,1.57,1.06][variant];
   const tint=leaf([.07,.24,.15,.33][variant]);
   if(level===2){
-    mesh.whorl(new V(0,height*.63,0),radius*1.16,height*.81,5,tint,rng);
+    mesh.spray(new V(0,height*.57,0),radius*1.28,height*.92,11,tint,rng);
     return mesh.finish();
   }
   const fork=new V(.08,.12,.04);
@@ -255,7 +276,7 @@ export function woodyGeometry(oak:boolean,level:number,variant:number,sockets?:T
     const r=radius*.52;
     const shade=tint.clone().multiplyScalar(rng.range(.63,1.01));
     const detail=new SeededRandom(778+i*81+variant);
-    mesh.whorl(end,r,r*.81,level===0?7:5,shade,detail);
+    mesh.spray(end,r*1.28,r,level===0?22:13,shade,detail);
     if(level!==0)continue;
     mesh.stem(fork,end,.035,.014,4);
     for(let j=0;j<4;j++){
@@ -263,10 +284,10 @@ export function woodyGeometry(oak:boolean,level:number,variant:number,sockets?:T
       const tip=end.clone().add(radial(b,r*detail.range(.54,1.1),r*detail.range(-.47,.81)));
       const size=r*detail.range(.32,.61);
       mesh.stem(end,tip,.009,.003,3);
-      mesh.whorl(tip,size,size*.88,5,shade,detail);
+      mesh.spray(tip,size*1.36,size*1.22,19,shade,detail);
       for(let k=0;k<9;k++){
         const c=k*2.4+b;
-        const root=tip.clone().add(radial(c,size*.68,size*detail.range(-.6,.62)));
+        const root=tip.clone().lerp(end,k*.067);
         mesh.blade(root,c,size*detail.range(.24,.73),size*detail.range(-.31,.55),size*.13,shade);
       }
     }

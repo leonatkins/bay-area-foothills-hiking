@@ -193,5 +193,5 @@ export function hillsideBrush(
     plant(rng.range(-half, half), rng.range(-half, half), rng.range(.47, 1.14));
   }
   const sources:T.Vector3[]=[];
-  return {mask,sources, trees:grove(scene,trees,true,sources), shrubs:grove(scene,shrubs,false)};
+  return {mask,sources,oakSites:trees,shrubSites:shrubs, trees:grove(scene,trees,true,sources), shrubs:grove(scene,shrubs,false)};
 }
