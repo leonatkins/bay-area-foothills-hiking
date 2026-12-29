@@ -1,7 +1,8 @@
+import { leaf } from './goldenHour';
 import * as T from 'three';
 import { SeededRandom } from '../utils/prng';
 import { SharedDishBundleData } from './sharedAssets';
-import { woodyGeometry, plantMaterial } from './plantGeometry';
+import { oakSpray, woodyGeometry, plantMaterial } from './plantGeometry';
 
 type PlantSite = { x:number; y:number; z:number; scale:number; yaw:number; tone:number; variant:number };
 
@@ -28,9 +29,13 @@ function grove(scene:T.Scene, sites:PlantSite[], oak:boolean, sources?:T.Vector3
   const sectors=6;
   const shapes=ranges.map((_,level)=>Array.from({length:variants},(_,i)=>
     woodyGeometry(oak,level,i,level===0?sockets[i]:undefined)));
+  // At walking distance swap the entire closed crown for open shoots.
+  // Share the small leaf mesh across thousands of twig endpoints.
+  const shoots=oak?[oakSpray(false),oakSpray(true)]:[];
+  if(oak)shapes.push(Array.from({length:variants},(_,i)=>woodyGeometry(true,-1,i)));
   const groups=shapes.flatMap((row,level)=>row.flatMap(geometry=>
     Array.from({length:sectors},()=>({
-      geometry,level,list:[] as PlantSite[],mesh:null as T.InstancedMesh|null
+      geometry,level,spray:null as T.InstancedMesh|null,list:[] as PlantSite[],mesh:null as T.InstancedMesh|null
     }))));
   return (p:T.Vector3)=>{
     if(sources)sources.length=0;
@@ -45,7 +50,7 @@ function grove(scene:T.Scene, sites:PlantSite[], oak:boolean, sources?:T.Vector3
         // the 38 m wind emitter radius, even on the smallest oak.
         const scale=oak?Math.max(.94,site.scale):Math.max(.58,site.scale);
         const range=d/(scale*scale);
-        const level=range<ranges[0]**2?0:range<ranges[1]**2?1:oak&&range>ranges[2]**2?3:2;
+        const level=oak&&range<16**2?4:range<ranges[0]**2?0:range<ranges[1]**2?1:oak&&range>ranges[2]**2?3:2;
         const sector=Math.floor((Math.atan2(dz,dx)+Math.PI)*sectors/(Math.PI*2))%sectors;
         const variant=site.variant;
         if(sources && d<38**2){
@@ -61,6 +66,7 @@ function grove(scene:T.Scene, sites:PlantSite[], oak:boolean, sources?:T.Vector3
       const count=group.list.length;
       if(!count){
         if(group.mesh)group.mesh.visible=false;
+        if(group.spray)group.spray.visible=false;
         continue;
       }
       if (!group.mesh || group.mesh.instanceMatrix.count<count) {
@@ -70,7 +76,7 @@ function grove(scene:T.Scene, sites:PlantSite[], oak:boolean, sources?:T.Vector3
         }
         const capacity=2**Math.ceil(Math.log2(Math.max(16,count)));
         group.mesh=new T.InstancedMesh(group.geometry,plantMaterial,capacity);
-        group.mesh.castShadow=group.level<2;
+        group.mesh.castShadow=group.level<2||group.level===4;
         group.mesh.receiveShadow=true;
         scene.add(group.mesh);
       }
@@ -89,6 +95,37 @@ function grove(scene:T.Scene, sites:PlantSite[], oak:boolean, sources?:T.Vector3
       mesh.instanceMatrix.needsUpdate=true;
       if(mesh.instanceColor) mesh.instanceColor.needsUpdate=true;
       mesh.computeBoundingSphere();
+      if(group.level!==4)continue;
+      const variant=group.list[0].variant, blue=variant>=4;
+      const buds=sockets[variant],total=count*buds.length;
+      if(!group.spray||group.spray.instanceMatrix.count<total){
+        if(group.spray){scene.remove(group.spray);group.spray.dispose();}
+        group.spray=new T.InstancedMesh(shoots[Number(blue)],plantMaterial,total);
+        group.spray.castShadow=group.spray.receiveShadow=true;
+        scene.add(group.spray);
+      }
+      const spray=group.spray;
+      spray.visible=true;
+      spray.count=total;
+      let k=0;
+      for(const site of group.list){
+        const rng=new SeededRandom(variant+293);
+        const offset=new T.Vector3(site.x,site.y,site.z);
+        for(const bud of buds){
+          transform.position.copy(bud).multiplyScalar(site.scale).applyAxisAngle(up,site.yaw).add(offset);
+          transform.rotation.set(rng.range(-.75,.75),site.yaw+rng.next()*6.28,rng.range(-.7,.7));
+          transform.scale.setScalar(rng.range(.91,1.12));
+          transform.updateMatrix();
+          spray.setMatrixAt(k,transform.matrix);
+          const tint=leaf(rng.range(.025,.25));
+          if(blue)tint.lerp(color.setScalar(tint.g),.27);
+          spray.setColorAt(k++,tint.multiplyScalar(site.tone*(blue?1:.86)));
+        }
+      }
+      transform.rotation.set(0,0,0);
+      spray.instanceMatrix.needsUpdate=true;
+      spray.instanceColor!.needsUpdate=true;
+      spray.computeBoundingSphere();
     }
   };
 }

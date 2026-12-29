@@ -1,0 +1,117 @@
+import * as T from 'three';
+import { SeededRandom } from '../utils/prng';
+import { Plant } from './plantGeometry';
+import { leaf } from './goldenHour';
+
+const polar=(a:number,r:number,h:number)=>new T.Vector3(Math.cos(a)*r,h,Math.sin(a)*r);
+const white=new T.Color();
+const grasses=[
+  // Stipa pulchra, Festuca californica, Elymus glaucus
+  {height:.46,spread:.19,width:.003,culm:.81},
+  {height:.61,spread:.36,width:.005,culm:1.02},
+  {height:.68,spread:.17,width:.009,culm:1.12}
+];
+
+export function grassGeometry(level:number,species:number){
+  const mesh=new Plant(),rng=new SeededRandom(811+species);
+  const habit=grasses[species];
+  for(let i=0;i<[42,21,12][level];i++){
+    const a=i*2.4+rng.range(-.3,.3),r=rng.range(.01,.24);
+    const root=polar(a,r,-.03);
+    const outer=i%3===0||i>=36;
+    const h=habit.height*rng.range(.65,1.25)*(outer?.54:1);
+    const reach=habit.spread*rng.range(.37,1.26)+r*.42;
+    // Coalesce blades below pixel size. Keep fine, arching tips nearby.
+    const width=(habit.width*.5+(outer?.045:.008))*(1+level*.96);
+    if(level===0&&!outer){
+      const side=polar(a+1.57,width,0);
+      const mid=root.clone().add(polar(a,reach*.28,h*.75));
+      const k=mesh.vertex(root.clone().sub(side),white,.24);
+      mesh.vertex(root.clone().add(side),white,.28);
+      side.multiplyScalar(.63);
+      mesh.vertex(mid.clone().sub(side),white,.92);
+      mesh.vertex(mid.add(side),white,1.1);
+      mesh.vertex(root.add(polar(a,reach,h*(species===1?.82:1))),white,1.38);
+      mesh.indices.push(k,k+1,k+2,k+1,k+3,k+2,k+2,k+3,k+4);
+    }else{
+      const side=polar(a+1.57,width,0);
+      const k=mesh.vertex(root.clone().sub(side),white,.21);
+      mesh.vertex(root.clone().add(side),white,.32);
+      mesh.vertex(root.add(polar(a,reach,h)),white,outer?.86:1.27);
+      mesh.indices.push(k,k+1,k+2);
+    }
+  }
+  return mesh.finish();
+}
+
+// Separate reproductive culms allow sparse flowering among vegetative tufts.
+export function seedHead(species:number){
+  const mesh=new Plant(),h=grasses[species].culm;
+  const straw=leaf(.76).multiplyScalar(1.38);
+  const stalk=leaf(.41);
+  const base=polar(0,.105,h*.75);
+  mesh.stem(new T.Vector3(),base,.002,.0013,3,stalk);
+  const spike=species===2;
+  const axis=polar(0,.068,h*(spike?.15:.25));
+  mesh.stem(base,base.clone().add(axis),.0015,.0007,3,stalk);
+  for(let i=0;i<10;i++){
+    const a=spike?i*Math.PI:i*2.4;
+    const joint=base.clone().addScaledVector(axis,i*.1);
+    const branch=joint.clone().add(polar(a,spike?0:(species===1?.085:.044)*(1-i*.08),spike?0:.037));
+    if(!spike)mesh.stem(joint,branch,.0008,.00045,3,stalk);
+    const tip=branch.clone().add(polar(a,.008,.023));
+    mesh.stem(branch,tip,.003,.001,3,straw);
+    if(species===0){
+      // Long, bent awn of purple needlegrass.
+      const knee=tip.clone().add(polar(a,.009,.032));
+      mesh.stem(tip,knee,.00065,.00046,3,straw);
+      mesh.stem(knee,knee.clone().add(polar(a,.044,.015)),.00046,.0001,3,straw);
+    }
+  }
+  return mesh.finish();
+}
+
+// Spring bloom. Petals are curved strips with a narrower base and a
+// rounded outer margin. Pigment reflectance is shaded by the scene lights.
+export function wildflower(poppy:boolean){
+  const mesh=new Plant();
+  const green=leaf(.065), pollen=new T.Color(.96,.49,.018);
+  const petal=poppy?new T.Color(1,.27,.007):new T.Color(.32,.22,.88);
+  const n=poppy?4:6;
+  for(let j=0;j<3;j++){
+    const angle=j*2.4;
+    const head=polar(angle,.086+j*.022,(poppy?.44:.36)-j*.042);
+    const joint=head.clone().multiplyScalar(.53);
+    mesh.stem(new T.Vector3(),joint,.0025,.0017,3,green);
+    mesh.stem(joint,head,.0017,.0013,3,green);
+    for(let i=0;i<4;i++){
+      const a=angle+i*1.45;
+      if(!poppy)mesh.blade(new T.Vector3(),a,.084,.25-i*.02,.004,green);
+      else{
+        const start=joint.clone().multiplyScalar(i*.24);
+        const end=start.clone().add(polar(a,.072,.052));
+        mesh.stem(start,end,.001,.0006,3,green);
+        for(let k=0;k<6;k++)mesh.blade(start.clone().lerp(end,.35+k*.12),a+(k%2?.72:-.72),.039,.022,.003,green);
+      }
+    }
+    for(let i=0;i<n;i++){
+      const a=angle+i*Math.PI*2/n;
+      const side=polar(a+Math.PI/2,1,0);
+      const root=mesh.vertex(head,pollen);
+      for(let k=1;k<=4;k++){
+        const t=k*.25;
+        const r=poppy?.032:.017;
+        const mid=head.clone().add(polar(a,t*r,r*t*t*(poppy?.95+.12*(i%2):.32)));
+        const pigment=k===1?pollen:petal;
+        const width=r*(poppy?.76:.42)*[.28,.7,1,.62][k-1];
+        const l=mesh.vertex(mid.clone().addScaledVector(side,width),pigment,.92);
+        mesh.vertex(mid.clone().add(polar(a,k===4?.004:0,-width*.27)),pigment,1.18);
+        mesh.vertex(mid.addScaledVector(side,-width),pigment);
+        if(k===1)mesh.indices.push(root,l,l+1,root,l+1,l+2);
+        else for(const u of [l,l+1])mesh.indices.push(u-3,u,u-2,u-2,u,u+1);
+      }
+    }
+    mesh.stem(head,head.clone().add(polar(0,0,poppy?.012:.006)),.003,.004,5,pollen);
+  }
+  return mesh.finish();
+}
