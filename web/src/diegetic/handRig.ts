@@ -48,7 +48,7 @@ export class HandRig {
 
   private headlampOn = false;
   private readonly warmTint = new THREE.Color(0xfff0d6);
-  private readonly moonTint = new THREE.Color(0xc2d5ec);
+  private readonly moonTint = new THREE.Color(0x88a7d4);
   private readonly overcastTint = new THREE.Color(0xf2efe6);
 
   constructor(camera: THREE.PerspectiveCamera) {
@@ -71,7 +71,7 @@ export class HandRig {
 
     // Gentle side-raking reading light with decay=0 so paper, watch, and skin stay richly shaded
     // and clearly legible across day, golden hour, fog, rain, and night with zero flash blowout!
-    this.paperReadFill = new THREE.PointLight(0xfff0d6, 0.14, 1.35, 0);
+    this.paperReadFill = new THREE.PointLight(0xfff0d6, 0.06, 1.35, 0);
     this.paperReadFill.position.set(0.18, 0.2, -0.05);
     this.root.add(this.paperReadFill);
   }
@@ -100,13 +100,13 @@ export class HandRig {
 
     if (this.headlampOn) {
       this.paperReadFill.color.copy(this.warmTint);
-      this.paperReadFill.intensity = THREE.MathUtils.lerp(0.18, 1.65, isNightFactor);
+      this.paperReadFill.intensity = THREE.MathUtils.lerp(0.18, 0.68, isNightFactor);
     } else {
-      const dayLevel = weatherDim ? 0.35 : 0.1;
+      const dayLevel = weatherDim ? 0.22 : 0.06;
       this.paperReadFill.color
         .copy(weatherDim ? this.overcastTint : this.warmTint)
         .lerp(this.moonTint, isNightFactor);
-      this.paperReadFill.intensity = THREE.MathUtils.lerp(dayLevel, 0.62, isNightFactor);
+      this.paperReadFill.intensity = THREE.MathUtils.lerp(dayLevel, 0.095, isNightFactor);
     }
   }
 
