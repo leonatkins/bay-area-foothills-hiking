@@ -26,16 +26,18 @@ body,
   display: none !important;
 }
 
-/* Binoculars physical twin-eyepiece optical vignette */
+/* Physical dark-rubber figure-8 twin-eyecup binoculars optical view */
 .binoculars-vignette {
   position: fixed;
   inset: 0;
   pointer-events: none;
   z-index: 5;
-  background:
-    radial-gradient(circle 31% at 34% 50%, rgba(0, 0, 0, 0) 68%, rgba(4, 6, 5, 0.94) 76%),
-    radial-gradient(circle 31% at 66% 50%, rgba(0, 0, 0, 0) 68%, rgba(4, 6, 5, 0.94) 76%);
-  mix-blend-mode: multiply;
+  opacity: 1;
+  background-color: transparent;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 562' preserveAspectRatio='xMidYMid slice'><defs><filter id='blur14' x='-20%25' y='-20%25' width='140%25' height='140%25'><feGaussianBlur stdDeviation='12'/></filter><filter id='blur4' x='-10%25' y='-10%25' width='120%25' height='120%25'><feGaussianBlur stdDeviation='4'/></filter><mask id='binoHard'><rect width='1000' height='562' fill='white'/><circle cx='382' cy='281' r='204' fill='black'/><circle cx='618' cy='281' r='204' fill='black'/></mask><mask id='binoSoft'><rect width='1000' height='562' fill='white'/><g filter='url(%23blur14)'><circle cx='382' cy='281' r='194' fill='black'/><circle cx='618' cy='281' r='194' fill='black'/></g></mask><mask id='binoRim'><rect width='1000' height='562' fill='white'/><g filter='url(%23blur4)'><circle cx='382' cy='281' r='197' fill='black'/><circle cx='618' cy='281' r='197' fill='black'/></g></mask></defs><rect width='1000' height='562' fill='%23163d34' opacity='0.38' mask='url(%23binoRim)'/><rect width='1000' height='562' fill='%23050606' opacity='0.88' mask='url(%23binoSoft)'/><rect width='1000' height='562' fill='%23050606' mask='url(%23binoHard)'/></svg>");
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
 }
 
 /* Brief mechanical camera shutter blink */

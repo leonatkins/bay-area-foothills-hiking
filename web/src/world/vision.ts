@@ -182,20 +182,37 @@ export function vision(
       `
     uniform sampler2D source;
     uniform vec2 resolution;
+    ${horizontalPass ? 'uniform sampler2D depthMap; uniform mat4 invProjection;' : ''}
     void main(){
       vec2 stepUV=vec2(${horizontalPass ? '3.,0.' : '0.,3.'})/resolution;
       vec3 sum=vec3(0.);
       float weights=0.;
       for(int i=-5;i<=5;i++){
         float weight=exp(-.092*float(i*i));
-        vec3 c=texture2D(source,st+stepUV*float(i)).rgb;
-        ${horizontalPass ? 'c*=smoothstep(.47,1.23,dot(c,vec3(.2126,.7152,.0722)));' : ''}
+        vec2 sampleUV=st+stepUV*float(i);
+        vec3 c=texture2D(source,sampleUV).rgb;
+        ${
+          horizontalPass
+            ? `float d=texture2D(depthMap,sampleUV).r;
+        vec4 e=invProjection*vec4(sampleUV*2.-1.,d*2.-1.,1.);
+        float z=-e.z/e.w;
+        float farMask=d>=0.99999?1.:step(0.9,z);
+        c*=farMask*smoothstep(.47,1.23,dot(c,vec3(.2126,.7152,.0722)));`
+            : ''
+        }
         sum+=c*weight;
         weights+=weight;
       }
       gl_FragColor=vec4(sum/weights,1.);
     }`,
-      { source: { value: horizontalPass ? frame.texture : small.texture }, resolution: { value: resolution } }
+      horizontalPass
+        ? {
+            source: { value: frame.texture },
+            resolution: { value: resolution },
+            depthMap: { value: frame.depthTexture },
+            invProjection: { value: camera.projectionMatrixInverse },
+          }
+        : { source: { value: small.texture }, resolution: { value: resolution } }
     );
   const horizontal = blur(true);
   const verticalBlur = blur(false);

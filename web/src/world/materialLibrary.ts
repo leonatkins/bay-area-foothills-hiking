@@ -496,27 +496,44 @@ class MaterialLibrary {
     return this.leather;
   }
 
-  /** Realistic human skin PBR (isotropic micro-pores & warm dermal undertones — zero striped banding!) */
+  /** Realistic human skin PBR modeled after sunlit hand/forearm photography (pores, subtle veins, vellus grain, matte dermis) */
   public getSkin(): PBRTextureSet {
     if (this.skinPBR) return this.skinPBR;
     this.skinPBR = buildTileablePBR(
       512,
       9911,
       (u, v, n, rng) => {
-        const pores = tileNoise(n, u, v, 28.0) * 0.14 + tileNoise(n, u + 0.3, v + 0.7, 14.0) * 0.08;
-        const micro = (rng.next() - 0.5) * 0.09;
-        return 0.5 + pores + micro;
+        const pores =
+          tileNoise(n, u, v, 38.0) * 0.14 +
+          tileNoise(n, u + 0.31, v + 0.71, 20.0) * 0.09 +
+          tileNoise(n, u * 1.4 + 0.17, v * 1.4 + 0.53, 10.0) * 0.06;
+        // Organic non-periodic dermal micro-grain (zero diagonal banding!)
+        const hairNoise = tileNoise(n, u * 2.8, v * 0.65, 22.0);
+        const vellus = hairNoise > 0.3 ? -0.025 * (hairNoise - 0.3) : 0;
+        const micro = (rng.next() - 0.5) * 0.05;
+        return 0.52 + pores + vellus + micro;
       },
-      (h, u, v, n) => {
+      (h, u, v, n, rng) => {
         const t = Math.max(0, Math.min(1, h));
-        const blush = tileNoise(n, u, v, 2.8) * 16;
-        const freckle = tileNoise(n, u + 0.2, v + 0.5, 18.0) < -0.22 ? -10 : 0;
-        const r = 208 + (t - 0.5) * 20 + blush + freckle;
-        const g = 156 + (t - 0.5) * 18 + blush * 0.45 + freckle * 0.8;
-        const b = 124 + (t - 0.5) * 15 + blush * 0.3 + freckle * 0.6;
-        return [r, g, b, 0.54 + (1 - t) * 0.16];
+        // Mottled blood-flow warmth + subtle underlying cool blue-green vein drift
+        const warmMottle = tileNoise(n, u, v, 3.2) * 18;
+        const blush = tileNoise(n, u + 0.45, v + 0.25, 6.0) * 10;
+        const veinBand = Math.abs(tileNoise(n, u * 1.1 + 0.1, v * 0.7, 4.2));
+        const vein = veinBand < 0.028 ? (0.028 - veinBand) / 0.028 : 0;
+        const freckleVal = tileNoise(n, u + 0.2, v + 0.5, 20.0);
+        const freckle = freckleVal < -0.25 ? -14 * (-0.25 - freckleVal) * 3 : 0;
+        // Fine dark-blond/brown forearm hairs (very subtle)
+        const hStrand =
+          rng.next() < 0.015 ? -18 : 0;
+
+        let r = 204 + (t - 0.5) * 22 + warmMottle + blush * 0.7 + freckle - vein * 18 + hStrand;
+        let g = 154 + (t - 0.5) * 19 + warmMottle * 0.62 - blush * 0.08 + freckle * 0.85 - vein * 8 + hStrand * 0.9;
+        let b = 122 + (t - 0.5) * 16 + warmMottle * 0.45 - blush * 0.12 + freckle * 0.65 + vein * 6 + hStrand * 0.75;
+
+        const rough = 0.62 + (1 - t) * 0.12 + Math.max(0, warmMottle) * 0.002;
+        return [r, g, b, Math.min(0.76, Math.max(0.58, rough))];
       },
-      0.95,
+      0.85,
       2
     );
     return this.skinPBR;

@@ -22,6 +22,7 @@ import { Journal3D, JournalPrefAction } from './diegetic/journal3d';
 import { Watch3D } from './diegetic/watch3d';
 import { ForecastSheet3D } from './diegetic/forecastSheet3d';
 import { BrassCompass3D, FieldCamera3D } from './diegetic/gear3d';
+import { Binoculars3D } from './diegetic/binoculars3d';
 import { ActionPromptUI } from './ui/actionPrompt';
 import { InteractableBench, InteractableBulletin } from './world/landmarks';
 import { SpottedWildlifeTarget } from './world/wildlife';
@@ -49,6 +50,7 @@ class BayAreaHikingApp {
   private readonly forecastSheet: ForecastSheet3D;
   private readonly compass: BrassCompass3D;
   private readonly fieldCamera: FieldCamera3D;
+  private readonly binoculars: Binoculars3D;
 
   private activeWorld: ActiveTrailWorld | null = null;
   private currentWeather: LiveWeatherSnapshot;
@@ -67,6 +69,7 @@ class BayAreaHikingApp {
   private spottedWildlife: SpottedWildlifeTarget | null = null;
   private isRestingOnBench = false;
   private checkingWatchOnBench = false;
+  private qaBinoOverlay = false;
 
   private readonly clock = new THREE.Clock();
   private readonly frustum = new THREE.Frustum();
@@ -132,6 +135,7 @@ class BayAreaHikingApp {
     this.forecastSheet = new ForecastSheet3D();
     this.compass = new BrassCompass3D();
     this.fieldCamera = new FieldCamera3D();
+    this.binoculars = new Binoculars3D();
 
     this.handRig.root.add(
       this.backpack.group,
@@ -140,7 +144,8 @@ class BayAreaHikingApp {
       this.watch.group,
       this.forecastSheet.group,
       this.compass.group,
-      this.fieldCamera.group
+      this.fieldCamera.group,
+      this.binoculars.group
     );
 
     // Load default starting trail: Stanford Dish Loop
@@ -197,10 +202,13 @@ class BayAreaHikingApp {
         this.camera.fov = s.fovDeg;
         this.camera.updateProjectionMatrix();
         this.activeWorld?.onCameraTeleport?.(camX, s.z, camZ);
+        this.qaBinoOverlay = s.fovDeg <= 22;
         if (s.fovDeg <= 22) {
           this.binoVignetteEl.classList.remove('hidden');
+          this.binoVignetteEl.style.opacity = '1';
         } else {
           this.binoVignetteEl.classList.add('hidden');
+          this.binoVignetteEl.style.opacity = '0';
         }
         return true;
       },
@@ -314,12 +322,13 @@ class BayAreaHikingApp {
     this.forecastSheet.setOpen(next === 'forecast');
     this.compass.setHeld(next === 'compass');
     this.fieldCamera.setHeld(next === 'camera');
+    this.binoculars.setRaised(next === 'binoculars');
+    this.qaBinoOverlay = false;
 
-    // Optical Binoculars zoom & eyepiece vignette (18° crisp FOV matching Desktop verification!)
-    const isBino = next === 'binoculars';
-    this.binoVignetteEl.classList.toggle('hidden', !isBino);
-    if (isBino) this.controller.setZoomFov(18);
-    else this.controller.resetZoom();
+    // Binoculars optical zoom/eyecup mask ramps smoothly in animate() as barrels raise to eyes!
+    if (next !== 'binoculars') {
+      this.controller.setBinocularSway(0);
+    }
 
     // Pointer / movement control mode per diegetic state
     const usesFingerPointer =
@@ -500,6 +509,17 @@ class BayAreaHikingApp {
       this.pointerNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
       this.pointerNDC.y = -(e.clientY / window.innerHeight) * 2 + 1;
     });
+
+    window.addEventListener(
+      'wheel',
+      (e) => {
+        if (this.mode === 'binoculars') {
+          e.preventDefault();
+          this.binoculars.adjustZoom(e.deltaY);
+        }
+      },
+      { passive: false }
+    );
 
     this.renderer.domElement.addEventListener('click', () => {
       unlockAudio();
@@ -917,14 +937,41 @@ class BayAreaHikingApp {
     }
 
     // Update all 3D diegetic gear & paper animations
+    const isNightFactor = this.activeWorld?.atmosphere.isNightFactor ?? 0;
+    this.handRig.updateLighting(isNightFactor, this.currentWeather.condition);
     this.handRig.update(dt, elapsed, this.controller.isWalking());
     this.backpack.update(dt);
     this.paperMaps.update(dt);
     this.journal.update(dt);
-    this.watch.update(dt, pacificTime);
+    this.watch.update(dt, pacificTime, isNightFactor);
     this.forecastSheet.update(dt);
     this.compass.update(dt, snap.yaw);
     this.fieldCamera.update(dt);
+    this.binoculars.update(dt);
+
+    // Smoothly couple camera FOV, figure-8 eyecup optical mask, and breathing sway to Binoculars raise
+    if (!this.qaBinoOverlay) {
+      const zoomBlend = this.binoculars.getZoomBlend();
+      const maskOpacity = this.binoculars.getMaskOpacity();
+      if (this.mode === 'binoculars' || this.binoculars.getRaiseAnim() > 0.005) {
+        this.controller.setZoomFov(
+          THREE.MathUtils.lerp(66, this.binoculars.getTargetFov(), zoomBlend)
+        );
+        this.controller.setBinocularSway(maskOpacity);
+        if (maskOpacity > 0.01) {
+          this.binoVignetteEl.classList.remove('hidden');
+          this.binoVignetteEl.style.opacity = maskOpacity.toFixed(3);
+        } else {
+          this.binoVignetteEl.classList.add('hidden');
+          this.binoVignetteEl.style.opacity = '0';
+        }
+      } else {
+        this.controller.resetZoom();
+        this.controller.setBinocularSway(0);
+        this.binoVignetteEl.classList.add('hidden');
+        this.binoVignetteEl.style.opacity = '0';
+      }
+    }
 
     // Update 3D pointing finger raycasts for Backpack, Paper Maps, and Journal
     this.hoveredPackItem = null;

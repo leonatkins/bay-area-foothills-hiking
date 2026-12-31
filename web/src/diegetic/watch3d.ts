@@ -1,17 +1,21 @@
 import * as THREE from 'three';
 import { PacificTimeParts } from '../weather/liveWeather';
 import { materialLibrary } from '../world/materialLibrary';
+import { buildWatchLeftArm } from './humanArm';
 
 /**
- * Physical 3D Analog Field Wristwatch raised on the hiker's left wrist (`T`).
- * Realistic skin-textured wrist, stitched saddle-leather strap, brushed steel case + lugs,
- * subtle glass crystal, and unobstructed luminous analog dial showing Pacific Time.
+ * Physical 3D 40 mm Field Wristwatch mounted on the hiker's sculpted left wrist & hand (`T`).
+ * Realistic human forearm/wrist/hand proportions, conforming stitched saddle-leather strap,
+ * brushed steel case + lugs, anti-reflective crystal, and crisp high-contrast matte dial.
  */
 export class Watch3D {
   public readonly group = new THREE.Group();
   private readonly hourHand: THREE.Group;
   private readonly minuteHand: THREE.Group;
   private readonly secondHand: THREE.Group;
+  private readonly dialMat: THREE.MeshStandardMaterial;
+  private readonly lumeHandMat: THREE.MeshStandardMaterial;
+  private readonly secHandMat: THREE.MeshStandardMaterial;
 
   private isRaised = false;
   private raiseAnim = 0;
@@ -20,163 +24,211 @@ export class Watch3D {
     this.group.name = 'AnalogWatch3D';
     this.group.visible = false;
 
-    const skinPBR = materialLibrary.getSkin();
-    const skinMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      map: skinPBR.map,
-      normalMap: skinPBR.normalMap,
-      roughnessMap: skinPBR.roughnessMap,
-      roughness: 0.62,
-    });
-    const sleevePBR = materialLibrary.getCanvasFabric();
-    const sleeveMat = new THREE.MeshStandardMaterial({
-      color: 0x475a48,
-      map: sleevePBR.map,
-      normalMap: sleevePBR.normalMap,
-      roughness: 0.92,
-    });
     const leatherPBR = materialLibrary.getLeather();
     const strapMat = new THREE.MeshStandardMaterial({
-      color: 0x7a5030,
+      color: 0x6f4528,
       map: leatherPBR.map,
       normalMap: leatherPBR.normalMap,
-      roughness: 0.72,
+      roughness: 0.78,
+      metalness: 0.0,
+    });
+    const stitchMat = new THREE.MeshStandardMaterial({
+      color: 0xcab896,
+      roughness: 0.9,
+      metalness: 0.0,
     });
     const steelMat = new THREE.MeshStandardMaterial({
-      color: 0xd4dbe0,
-      roughness: 0.24,
-      metalness: 0.88,
+      color: 0xc4ccd2,
+      roughness: 0.34,
+      metalness: 0.84,
+    });
+    const bezelDarkMat = new THREE.MeshStandardMaterial({
+      color: 0x262b2d,
+      roughness: 0.42,
+      metalness: 0.7,
     });
 
-    // Jacket sleeve pulled cleanly back to the left (x = -0.19) so it NEVER clips the watch face!
-    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.044, 0.24, 16), sleeveMat);
-    forearm.rotation.z = Math.PI / 2;
-    forearm.position.set(-0.2, 0, -0.008);
-    this.group.add(forearm);
+    // Sculpted left forearm + bare anatomical wrist + full dorsal left hand & fingers
+    const arm = buildWatchLeftArm();
+    this.group.add(arm);
 
-    // Tapered skin-textured bare wrist flowing seamlessly into back of left hand (no cut stump!)
-    const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.034, 0.16, 18), skinMat);
-    wrist.rotation.z = Math.PI / 2;
-    wrist.scale.set(0.78, 1.0, 1.0);
-    wrist.position.set(-0.01, 0, -0.006);
-    this.group.add(wrist);
+    // Conforming oval saddle-leather watch strap hugging the 58 mm x 37 mm wrist cross-section
+    // Wrist seat sits at local (0, 0, 0) dorsal; wrist axis runs along X, width along Y, thickness along Z.
+    const strapGeo = this.buildConformingStrapGeo(0.02, 0.0285, 0.0188, 0.0028);
+    const strapMesh = new THREE.Mesh(strapGeo, strapMat);
+    strapMesh.position.set(0, 0, -0.019);
+    this.group.add(strapMesh);
 
-    const backHand = new THREE.Mesh(new THREE.SphereGeometry(0.042, 16, 14), skinMat);
-    backHand.scale.set(1.35, 0.85, 0.56);
-    backHand.position.set(0.095, -0.004, -0.006);
-    this.group.add(backHand);
+    // Subtle leather keeper loop flush on lower strap edge
+    const keeper = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.0218, 0.0042), strapMat);
+    keeper.position.set(0, -0.0298, -0.019);
+    this.group.add(keeper);
 
-    // Visible stitched saddle-leather watch band wrapping snugly OUTSIDE the wrist + lug straps
-    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.0085, 10, 28), strapMat);
-    strap.rotation.y = Math.PI / 2;
-    strap.scale.set(1.02, 0.86, 1.65);
-    strap.position.set(0.0, 0.0, -0.004);
-    this.group.add(strap);
-
-    for (const sy of [-0.034, 0.034]) {
-      const lugStrap = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.024, 0.012), strapMat);
-      lugStrap.position.set(0, sy, 0.028);
-      lugStrap.rotation.x = sy > 0 ? 0.52 : -0.52;
-      this.group.add(lugStrap);
+    // Subtle cream saddle stitching ticks running along both top/bottom strap edges approaching lugs
+    for (const sy of [-1, 1]) {
+      for (const sx of [-0.0085, 0.0085]) {
+        for (let k = 0; k < 2; k++) {
+          const st = new THREE.Mesh(new THREE.BoxGeometry(0.0011, 0.0032, 0.0011), stitchMat);
+          st.position.set(sx, sy * (0.022 + k * 0.0052), -0.0015 - k * 0.004);
+          st.rotation.x = sy * (0.65 + k * 0.35);
+          this.group.add(st);
+        }
+      }
     }
 
-    // Watch case sitting prominently atop the wrist facing camera (+Z)
+    // Real-world 40 mm field watch case (bezel radius = 0.0205 m, lug-to-lug = 0.049 m, height = 0.010 m)
     const caseGroup = new THREE.Group();
-    caseGroup.position.set(0.0, 0.0, 0.036);
+    caseGroup.position.set(0.0, 0.0, 0.0042);
     this.group.add(caseGroup);
 
-    // 4 brushed steel watch lugs connecting case to leather band
-    for (const lx of [-0.022, 0.022]) {
-      for (const ly of [-0.038, 0.038]) {
-        const lug = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.016, 0.012), steelMat);
-        lug.position.set(lx, ly, -0.002);
+    // 4 brushed steel contoured lugs connecting case cleanly to the leather strap
+    for (const lx of [-0.0112, 0.0112]) {
+      for (const ly of [-0.0212, 0.0212]) {
+        const lug = new THREE.Mesh(new THREE.BoxGeometry(0.0034, 0.0088, 0.0056), steelMat);
+        lug.position.set(lx, ly, -0.0015);
+        lug.rotation.x = ly > 0 ? 0.14 : -0.14;
         caseGroup.add(lug);
       }
     }
 
-    const bezel = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.044, 0.014, 32), steelMat);
-    bezel.rotation.x = Math.PI / 2;
-    caseGroup.add(bezel);
+    // Brushed stainless steel mid-case & stepped bezel ring
+    const caseBody = new THREE.Mesh(new THREE.CylinderGeometry(0.0205, 0.0212, 0.0084, 40), steelMat);
+    caseBody.rotation.x = Math.PI / 2;
+    caseGroup.add(caseBody);
 
-    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.01, 12), steelMat);
+    const bezelRing = new THREE.Mesh(new THREE.TorusGeometry(0.0195, 0.0019, 12, 40), bezelDarkMat);
+    bezelRing.position.z = 0.0042;
+    caseGroup.add(bezelRing);
+
+    // Knurled winding crown at 3 o'clock
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.0028, 0.0028, 0.0048, 16), steelMat);
     crown.rotation.z = Math.PI / 2;
-    crown.position.set(0.046, 0, 0);
+    crown.position.set(0.0222, 0, 0.0005);
     caseGroup.add(crown);
 
-    // Luminous field watch dial (100% clear of sleeve!)
+    // Crisp 1024x1024 matte anti-glare field watch dial (deep slate/olive + bold ivory indices)
     const dialTex = this.createDialTexture();
-    const dial = new THREE.Mesh(
-      new THREE.CircleGeometry(0.0375, 32),
-      new THREE.MeshStandardMaterial({
-        map: dialTex,
-        emissiveMap: dialTex,
-        emissive: new THREE.Color(0x28362a),
-        emissiveIntensity: 0.45,
-        roughness: 0.42,
-      })
-    );
-    dial.position.z = 0.0076;
+    this.dialMat = new THREE.MeshStandardMaterial({
+      map: dialTex,
+      emissiveMap: dialTex,
+      emissive: new THREE.Color(0x465947),
+      emissiveIntensity: 0.18,
+      roughness: 0.88,
+      metalness: 0.0,
+    });
+    const dial = new THREE.Mesh(new THREE.CircleGeometry(0.0182, 40), this.dialMat);
+    dial.position.z = 0.0045;
     caseGroup.add(dial);
 
-    // Subtle reflective sapphire glass crystal dome
+    // Subtle anti-reflective domed sapphire crystal (never turns into a white glare disc!)
     const crystal = new THREE.Mesh(
-      new THREE.CircleGeometry(0.038, 32),
+      new THREE.CircleGeometry(0.0184, 40),
       new THREE.MeshPhysicalMaterial({
-        color: 0xffffff,
+        color: 0xdcebf0,
         transparent: true,
-        opacity: 0.14,
-        roughness: 0.06,
-        metalness: 0.1,
-        clearcoat: 1.0,
+        opacity: 0.055,
+        roughness: 0.12,
+        metalness: 0.05,
+        clearcoat: 0.35,
+        depthWrite: false,
       })
     );
-    crystal.position.z = 0.0132;
+    crystal.position.z = 0.0074;
     caseGroup.add(crystal);
 
-    const lumeHandMat = new THREE.MeshStandardMaterial({
-      color: 0xf4f2dc,
-      emissive: 0x6f8c68,
-      emissiveIntensity: 0.42,
-      roughness: 0.35,
+    this.lumeHandMat = new THREE.MeshStandardMaterial({
+      color: 0xf4f0dc,
+      emissive: 0x8fb886,
+      emissiveIntensity: 0.22,
+      roughness: 0.45,
+      metalness: 0.1,
     });
-    const secMat = new THREE.MeshStandardMaterial({
-      color: 0xd9452c,
-      emissive: 0x5c1c12,
-      emissiveIntensity: 0.35,
-      roughness: 0.35,
+    this.secHandMat = new THREE.MeshStandardMaterial({
+      color: 0xd63e28,
+      emissive: 0x6b1d14,
+      emissiveIntensity: 0.2,
+      roughness: 0.4,
     });
 
+    // Hour hand (tapered sword silhouette)
     this.hourHand = new THREE.Group();
-    this.hourHand.position.z = 0.0092;
-    const hBar = new THREE.Mesh(new THREE.BoxGeometry(0.0042, 0.02, 0.0012), lumeHandMat);
-    hBar.position.y = 0.009;
-    this.hourHand.add(hBar);
+    this.hourHand.position.z = 0.0054;
+    const hShape = new THREE.Mesh(new THREE.BoxGeometry(0.0022, 0.0102, 0.0006), this.lumeHandMat);
+    hShape.position.y = 0.0044;
+    this.hourHand.add(hShape);
     caseGroup.add(this.hourHand);
 
+    // Minute hand
     this.minuteHand = new THREE.Group();
-    this.minuteHand.position.z = 0.0106;
-    const mBar = new THREE.Mesh(new THREE.BoxGeometry(0.003, 0.029, 0.0012), lumeHandMat);
-    mBar.position.y = 0.013;
-    this.minuteHand.add(mBar);
+    this.minuteHand.position.z = 0.0061;
+    const mShape = new THREE.Mesh(new THREE.BoxGeometry(0.0015, 0.0148, 0.0006), this.lumeHandMat);
+    mShape.position.y = 0.0065;
+    this.minuteHand.add(mShape);
     caseGroup.add(this.minuteHand);
 
+    // Sweeping second hand with counterweight & bright red tip
     this.secondHand = new THREE.Group();
-    this.secondHand.position.z = 0.0118;
-    const sBar = new THREE.Mesh(new THREE.BoxGeometry(0.0013, 0.033, 0.001), secMat);
-    sBar.position.y = 0.012;
+    this.secondHand.position.z = 0.0067;
+    const sBar = new THREE.Mesh(new THREE.BoxGeometry(0.0007, 0.0185, 0.0005), this.secHandMat);
+    sBar.position.y = 0.0058;
     this.secondHand.add(sBar);
     caseGroup.add(this.secondHand);
 
-    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.0028, 0.0028, 0.005, 10), steelMat);
+    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.0014, 0.0014, 0.0028, 12), steelMat);
     pin.rotation.x = Math.PI / 2;
-    pin.position.z = 0.011;
+    pin.position.z = 0.006;
     caseGroup.add(pin);
 
     this.group.position.set(-0.08, -0.45, -0.26);
   }
 
+  /** Builds a rectangular-profile leather strap band wrapping snugly around the oval wrist cross-section. */
+  private buildConformingStrapGeo(widthX: number, radiusY: number, radiusZ: number, thickness: number): THREE.BufferGeometry {
+    const segs = 36;
+    const halfW = widthX * 0.5;
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+
+    // 4-point cross-section around the band loop: [outer-left, outer-right, inner-right, inner-left]
+    for (let i = 0; i <= segs; i++) {
+      const u = i / segs;
+      const theta = u * Math.PI * 2;
+      const cy = Math.cos(theta);
+      const sz = Math.sin(theta);
+      const oy = cy * (radiusY + thickness);
+      const oz = sz * (radiusZ + thickness);
+      const iy = cy * radiusY;
+      const iz = sz * radiusZ;
+
+      positions.push(
+        -halfW, oy, oz,
+        halfW, oy, oz,
+        halfW, iy, iz,
+        -halfW, iy, iz
+      );
+      uvs.push(0, u * 3, 1, u * 3, 1, u * 3, 0, u * 3);
+    }
+
+    for (let i = 0; i < segs; i++) {
+      const a = i * 4;
+      const b = (i + 1) * 4;
+      for (let k = 0; k < 4; k++) {
+        const k2 = (k + 1) % 4;
+        indices.push(a + k, b + k, a + k2, a + k2, b + k, b + k2);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+  }
+
   private createDialTexture(): THREE.CanvasTexture {
-    const size = 512;
+    const size = 1024;
     const c = document.createElement('canvas');
     c.width = size;
     c.height = size;
@@ -184,39 +236,61 @@ export class Watch3D {
     const cx = size / 2;
     const cy = size / 2;
 
-    ctx.fillStyle = '#1b201e';
+    // Deep matte slate-olive field dial with subtle radial vignette
+    const bg = ctx.createRadialGradient(cx, cy, 40, cx, cy, 500);
+    bg.addColorStop(0, '#1e2723');
+    bg.addColorStop(1, '#101613');
+    ctx.fillStyle = bg;
     ctx.beginPath();
-    ctx.arc(cx, cy, 250, 0, Math.PI * 2);
+    ctx.arc(cx, cy, 500, 0, Math.PI * 2);
     ctx.fill();
 
+    // Outer railroad minute chapter ring
+    ctx.strokeStyle = 'rgba(222, 232, 206, 0.42)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 472, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Minute & luminous hour ticks
     for (let i = 0; i < 60; i++) {
       const a = (i / 60) * Math.PI * 2 - Math.PI / 2;
       const isHour = i % 5 === 0;
-      const rOuter = 236;
-      const rInner = isHour ? 204 : 222;
-      ctx.strokeStyle = isHour ? '#dce8c5' : 'rgba(220, 232, 197, 0.45)';
-      ctx.lineWidth = isHour ? 6 : 2.5;
+      const rOuter = 468;
+      const rInner = isHour ? 412 : 444;
+      ctx.strokeStyle = isHour ? '#eef4dc' : 'rgba(220, 232, 200, 0.65)';
+      ctx.lineWidth = isHour ? 12 : 5;
       ctx.beginPath();
       ctx.moveTo(cx + Math.cos(a) * rInner, cy + Math.sin(a) * rInner);
       ctx.lineTo(cx + Math.cos(a) * rOuter, cy + Math.sin(a) * rOuter);
       ctx.stroke();
     }
 
-    ctx.fillStyle = '#eef4dc';
-    ctx.font = 'bold 34px "EB Garamond", Georgia, serif';
+    // Crisp 12-hour bold field numerals
+    ctx.fillStyle = '#f5f6e6';
+    ctx.font = 'bold 74px "EB Garamond", Georgia, serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     for (let h = 1; h <= 12; h++) {
       const a = (h / 12) * Math.PI * 2 - Math.PI / 2;
-      const r = 166;
-      ctx.fillText(String(h), cx + Math.cos(a) * r, cy + Math.sin(a) * r);
+      ctx.fillText(String(h), cx + Math.cos(a) * 336, cy + Math.sin(a) * 336);
     }
 
-    ctx.fillStyle = 'rgba(218, 228, 206, 0.6)';
-    ctx.font = 'bold 14px system-ui, sans-serif';
-    ctx.fillText('FOOTHILLS FIELD', cx, cy - 64);
-    ctx.font = '13px system-ui, sans-serif';
-    ctx.fillText('PACIFIC TIME', cx, cy + 72);
+    // Inner 24-hour military field track (13-24)
+    ctx.fillStyle = 'rgba(210, 224, 194, 0.68)';
+    ctx.font = 'bold 30px system-ui, sans-serif';
+    for (let h = 1; h <= 12; h++) {
+      const a = (h / 12) * Math.PI * 2 - Math.PI / 2;
+      ctx.fillText(String(h + 12), cx + Math.cos(a) * 238, cy + Math.sin(a) * 238);
+    }
+
+    // Minimalist field branding
+    ctx.fillStyle = 'rgba(228, 236, 212, 0.78)';
+    ctx.font = 'bold 26px system-ui, sans-serif';
+    ctx.fillText('FOOTHILLS FIELD', cx, cy - 122);
+    ctx.fillStyle = 'rgba(212, 168, 102, 0.85)';
+    ctx.font = 'bold 22px system-ui, sans-serif';
+    ctx.fillText('PACIFIC TIME', cx, cy + 128);
 
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -229,7 +303,7 @@ export class Watch3D {
     if (raised) this.group.visible = true;
   }
 
-  public update(dt: number, pacificTime: PacificTimeParts): void {
+  public update(dt: number, pacificTime: PacificTimeParts, isNightFactor = 0): void {
     const target = this.isRaised ? 1 : 0;
     this.raiseAnim += (target - this.raiseAnim) * Math.min(1, dt * 11);
     if (!this.isRaised && this.raiseAnim < 0.01) {
@@ -238,16 +312,22 @@ export class Watch3D {
     }
 
     const s = this.raiseAnim * this.raiseAnim * (3 - 2 * this.raiseAnim);
+    // Raised closer at a natural wrist-checking angle so the 40 mm dial is clear and framed by full wrist/hand/arm
     this.group.position.set(
-      THREE.MathUtils.lerp(-0.18, 0.0, s),
-      THREE.MathUtils.lerp(-0.36, -0.03, s),
-      THREE.MathUtils.lerp(-0.22, -0.24, s)
+      THREE.MathUtils.lerp(-0.2, -0.012, s),
+      THREE.MathUtils.lerp(-0.34, -0.022, s),
+      THREE.MathUtils.lerp(-0.22, -0.175, s)
     );
     this.group.rotation.set(
-      THREE.MathUtils.lerp(0.65, -0.05, s),
-      THREE.MathUtils.lerp(0.35, 0.06, s),
-      THREE.MathUtils.lerp(0.2, 0.02, s)
+      THREE.MathUtils.lerp(0.65, -0.04, s),
+      THREE.MathUtils.lerp(0.35, 0.08, s),
+      THREE.MathUtils.lerp(0.24, 0.12, s)
     );
+
+    // Subtle Super-LumiNova glow boost at night without blowing out white
+    this.dialMat.emissiveIntensity = THREE.MathUtils.lerp(0.14, 0.78, isNightFactor);
+    this.lumeHandMat.emissiveIntensity = THREE.MathUtils.lerp(0.18, 0.95, isNightFactor);
+    this.secHandMat.emissiveIntensity = THREE.MathUtils.lerp(0.16, 0.62, isNightFactor);
 
     const secAngle = -((pacificTime.seconds / 60) * Math.PI * 2);
     const minAngle = -(((pacificTime.minutes + pacificTime.seconds / 60) / 60) * Math.PI * 2);

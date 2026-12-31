@@ -326,15 +326,27 @@ export class FirstPersonController {
     this.syncCamera(bobOffset, 0);
   }
 
+  private binoSwayStrength = 0;
+  private binoSwayPhase = 0;
+
+  public setBinocularSway(strength: number): void {
+    this.binoSwayStrength = THREE.MathUtils.clamp(strength, 0, 1);
+  }
+
   private syncCamera(bobOffset: number, cutscenePitchOffset: number): void {
+    this.binoSwayPhase += 0.016;
+    const swayMult = this.binoSwayStrength * (this.isSeated ? 0.3 : 1.0);
+    const swayYaw = (Math.sin(this.binoSwayPhase * 1.15) * 0.0018 + Math.sin(this.binoSwayPhase * 2.7) * 0.0005) * swayMult;
+    const swayPitch = (Math.sin(this.binoSwayPhase * 1.85 + 0.8) * 0.0015 + Math.cos(this.binoSwayPhase * 0.72) * 0.0006) * swayMult;
+
     this.camera.position.set(
       this.pos.x,
       this.pos.y + this.currentEyeHeight + bobOffset,
       this.pos.z
     );
-    this.camera.rotation.y = this.yaw;
+    this.camera.rotation.y = this.yaw + swayYaw;
     this.camera.rotation.x = THREE.MathUtils.clamp(
-      this.pitch + cutscenePitchOffset,
+      this.pitch + cutscenePitchOffset + swayPitch,
       -1.35,
       1.35
     );

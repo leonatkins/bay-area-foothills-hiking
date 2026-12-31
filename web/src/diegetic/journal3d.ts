@@ -92,16 +92,20 @@ export class Journal3D {
     const pageGeoR = this.makeCurvedPageGeo(1);
 
     this.leftMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
+      color: 0xe6dfd0,
       normalMap: paperPBR.normalMap,
-      normalScale: new THREE.Vector2(0.45, 0.45),
-      roughness: 0.94,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughnessMap: paperPBR.roughnessMap,
+      roughness: 0.97,
+      metalness: 0.0,
     });
     this.rightMat = new THREE.MeshStandardMaterial({
-      color: 0xffffff,
+      color: 0xe6dfd0,
       normalMap: paperPBR.normalMap,
-      normalScale: new THREE.Vector2(0.45, 0.45),
-      roughness: 0.94,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughnessMap: paperPBR.roughnessMap,
+      roughness: 0.97,
+      metalness: 0.0,
     });
 
     this.leftPageMesh = new THREE.Mesh(pageGeoL, this.leftMat);
@@ -185,7 +189,7 @@ export class Journal3D {
 
     const hit = hits[0];
     const localPt = camera.worldToLocal(hit.point.clone());
-    localPt.z += 0.012;
+    localPt.z += 0.018;
 
     if (this.currentSpread === this.totalSpreads - 1 && hit.object === this.rightPageMesh) {
       const uv = hit.uv!;
