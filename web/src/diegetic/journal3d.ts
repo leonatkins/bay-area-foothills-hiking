@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BAY_AREA_TRAILS } from '../trails/trailData';
-import { GraphicsQuality, JournalData, WildlifeSpecies } from '../types';
+import { GraphicsQuality, HardwareProbeResult, JournalData, WildlifeSpecies } from '../types';
 import { materialLibrary } from '../world/materialLibrary';
 
 export interface JournalPrefAction {
@@ -42,8 +42,13 @@ export class Journal3D {
   private resetConfirmArmed = false;
 
   private prefRegions: PrefHitRegion[] = [];
+  private hardwareProbe: HardwareProbeResult | null = null;
   private onPreferenceChange: ((patch: Partial<JournalData['preferences']>) => void) | null = null;
   private onResetProgress: (() => void) | null = null;
+
+  public setHardwareProbe(probe: HardwareProbeResult): void {
+    this.hardwareProbe = probe;
+  }
 
   constructor(
     onPreferenceChange: (patch: Partial<JournalData['preferences']>) => void,
@@ -643,24 +648,25 @@ export class Journal3D {
 
     const lines: [string, string][] = [
       ['G', 'Open / Pack Hiking Backpack'],
-      ['M', 'Pull Out Paper Trail Map'],
-      ['R', 'Flip Map / Rest on Bench'],
+      ['M / R', 'Trail Map / Flip Bay Map'],
       ['T', 'Check Analog Wristwatch'],
-      ['F', 'Read Carried Weather Forecast'],
-      ['L', 'Toggle Headlamp'],
-      ['E', 'Record Landmark / Take Forecast / Sit'],
-      ['WASD', 'Walk  •  Shift Jog  •  Space Jump'],
+      ['F', 'Read Weather Forecast Sheet'],
+      ['B', 'Binoculars (Wheel Zoom)'],
+      ['C', 'Instant-Print Camera'],
+      ['K / L', 'Compass / Headlamp'],
+      ['E', 'Record / Bulletin / Sit Bench'],
+      ['WASD', 'Walk • Shift Jog • Space Step'],
     ];
 
-    let y = 148;
+    let y = 140;
     for (const [k, desc] of lines) {
       ctx.fillStyle = '#7c2e1c';
-      ctx.font = `700 22px ${HAND_FONT}`;
+      ctx.font = `700 21px ${HAND_FONT}`;
       ctx.fillText(k, 58, y);
       ctx.fillStyle = '#2a2016';
-      ctx.font = `600 22px ${HAND_FONT}`;
-      ctx.fillText(desc, 128, y);
-      y += 50;
+      ctx.font = `600 21px ${HAND_FONT}`;
+      ctx.fillText(desc, 134, y);
+      y += 45;
     }
 
     ctx.fillStyle = '#5f4d39';
@@ -673,10 +679,10 @@ export class Journal3D {
     const p = data.preferences;
     ctx.fillStyle = '#292016';
     ctx.font = `700 22px ${PRINT_FONT}`;
-    ctx.fillText('FIELD PREFERENCES', 58, 80);
+    ctx.fillText('FIELD PREFERENCES', 58, 78);
     ctx.fillStyle = '#65533e';
-    ctx.font = `500 21px ${HAND_FONT}`;
-    ctx.fillText('Point finger & click an ink box to adjust.', 58, 108);
+    ctx.font = `500 20px ${HAND_FONT}`;
+    ctx.fillText('Point finger & click an ink box to adjust.', 58, 104);
 
     const addBox = (
       x: number,
@@ -687,60 +693,87 @@ export class Journal3D {
       text: string,
       id: string,
       actionLabel: string,
-      apply: () => void
+      apply: () => void,
+      accent?: 'green' | 'red'
     ) => {
-      ctx.strokeStyle = '#3d2f21';
-      ctx.lineWidth = 1.8;
+      const boxStroke = accent === 'green' ? '#1f6b36' : accent === 'red' ? '#9e2a20' : '#3d2f21';
+      const labelColor = accent === 'green' ? '#1a5a2e' : accent === 'red' ? '#8c231a' : '#241b12';
+
+      ctx.strokeStyle = boxStroke;
+      ctx.lineWidth = accent ? 2.1 : 1.8;
       ctx.strokeRect(x, y, 20, 20);
       if (checked) {
-        ctx.fillStyle = '#7c2e1c';
+        ctx.fillStyle = accent === 'green' ? '#1f6b36' : '#7c2e1c';
         ctx.font = `700 24px ${HAND_FONT}`;
         ctx.fillText('✓', x + 2, y + 18);
       }
-      ctx.fillStyle = '#241b12';
-      ctx.font = `600 24px ${HAND_FONT}`;
+      ctx.fillStyle = labelColor;
+      ctx.font = `600 23px ${HAND_FONT}`;
       ctx.fillText(text, x + 28, y + 18);
 
+      if (accent) {
+        ctx.fillStyle = accent === 'green' ? '#258240' : '#b23428';
+        ctx.beginPath();
+        ctx.arc(x - 10, y + 11, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       this.prefRegions.push({
-        uMin: (x - 8) / 512,
+        uMin: (x - 14) / 512,
         uMax: (x + w) / 512,
-        vMin: 1 - (y + h + 8) / 720,
-        vMax: 1 - (y - 8) / 720,
+        vMin: 1 - (y + h + 6) / 720,
+        vMax: 1 - (y - 6) / 720,
         id,
         label: actionLabel,
         apply,
       });
     };
 
-    ctx.fillStyle = '#4e3d2b';
+    ctx.fillStyle = '#32261b';
     ctx.font = `700 14px ${PRINT_FONT}`;
-    ctx.fillText('QUALITY PRESET (F1–F5)', 58, 146);
+    ctx.fillText('QUALITY PRESET (F1–F6)', 58, 140);
     const quals: [GraphicsQuality, string][] = [
       ['battery', 'Battery'],
       ['low', 'Low'],
       ['medium', 'Med'],
       ['high', 'High'],
       ['ultra', 'Ultra'],
+      ['photorealistic', 'Max'],
     ];
     quals.forEach(([q, label], idx) => {
-      const col = idx < 3 ? idx : idx - 3;
-      const row = idx < 3 ? 0 : 1;
+      const col = idx % 3;
+      const row = Math.floor(idx / 3);
+      const rec = this.hardwareProbe?.recommendations[q];
+      const accent = rec === 'recommended' ? 'green' : rec === 'unrecommended' ? 'red' : undefined;
+      const tag = rec === 'recommended' ? ' · Recommended' : rec === 'unrecommended' ? ' · Heavy' : '';
       addBox(
-        58 + col * 134,
-        158 + row * 34,
+        64 + col * 134,
+        152 + row * 34,
         120,
         24,
         p.quality === q,
         label,
         `qual-${q}`,
-        `Set Quality Preset: ${label}`,
-        () => this.onPreferenceChange?.({ quality: q })
+        `Set Quality Preset: ${label}${tag}`,
+        () => this.onPreferenceChange?.({ quality: q }),
+        accent
       );
     });
 
-    ctx.fillStyle = '#4e3d2b';
+    if (this.hardwareProbe) {
+      ctx.fillStyle = '#2b241d';
+      ctx.font = `700 16px ${PRINT_FONT}`;
+      ctx.fillText(
+        `GPU: ${this.hardwareProbe.gpuLabel}  •  Green = 60 FPS target`,
+        58,
+        234,
+        406
+      );
+    }
+
+    ctx.fillStyle = '#32261b';
     ctx.font = `700 14px ${PRINT_FONT}`;
-    ctx.fillText('LOOK SENSITIVITY', 58, 250);
+    ctx.fillText('LOOK SENSITIVITY', 58, 266);
     const sensList: [string, number][] = [
       ['Slow', 0.65],
       ['Normal', 1.0],
@@ -749,7 +782,7 @@ export class Journal3D {
     sensList.forEach(([lbl, val], idx) => {
       addBox(
         58 + idx * 134,
-        264,
+        278,
         120,
         24,
         Math.abs(p.mouseSensitivity - val) < 0.12,
@@ -760,25 +793,25 @@ export class Journal3D {
       );
     });
 
-    ctx.fillStyle = '#4e3d2b';
+    ctx.fillStyle = '#32261b';
     ctx.font = `700 14px ${PRINT_FONT}`;
-    ctx.fillText('INVERT VERTICAL LOOK', 58, 334);
-    addBox(58, 348, 120, 24, !p.invertY, 'Standard', 'inv-no', 'Use Standard Vertical Look', () =>
+    ctx.fillText('INVERT VERTICAL LOOK', 58, 344);
+    addBox(58, 358, 120, 24, !p.invertY, 'Standard', 'inv-no', 'Use Standard Vertical Look', () =>
       this.onPreferenceChange?.({ invertY: false })
     );
-    addBox(212, 348, 120, 24, p.invertY, 'Inverted', 'inv-yes', 'Use Inverted Vertical Look', () =>
+    addBox(212, 358, 120, 24, p.invertY, 'Inverted', 'inv-yes', 'Use Inverted Vertical Look', () =>
       this.onPreferenceChange?.({ invertY: true })
     );
 
-    ctx.fillStyle = '#4e3d2b';
+    ctx.fillStyle = '#32261b';
     ctx.font = `700 14px ${PRINT_FONT}`;
-    ctx.fillText('SOUNDSCAPE AUDIO', 58, 424);
-    addBox(58, 438, 115, 24, p.muted, 'Muted', 'aud-mute', 'Mute All Audio', () =>
+    ctx.fillText('SOUNDSCAPE AUDIO', 58, 430);
+    addBox(58, 444, 115, 24, p.muted, 'Muted', 'aud-mute', 'Mute All Audio', () =>
       this.onPreferenceChange?.({ muted: true })
     );
     addBox(
       190,
-      438,
+      444,
       115,
       24,
       !p.muted && p.masterVolume < 0.55,
@@ -789,7 +822,7 @@ export class Journal3D {
     );
     addBox(
       322,
-      438,
+      444,
       125,
       24,
       !p.muted && p.masterVolume >= 0.55,
@@ -801,10 +834,10 @@ export class Journal3D {
 
     ctx.fillStyle = '#7c2e1c';
     ctx.font = `700 14px ${PRINT_FONT}`;
-    ctx.fillText('JOURNAL ARCHIVE', 58, 534);
+    ctx.fillText('JOURNAL ARCHIVE', 58, 536);
     addBox(
       58,
-      548,
+      550,
       360,
       28,
       this.resetConfirmArmed,
@@ -831,7 +864,12 @@ export class Journal3D {
       return;
     }
     const s = this.openAnim * this.openAnim * (3 - 2 * this.openAnim);
-    this.group.position.set(0, THREE.MathUtils.lerp(-0.56, -0.02, s), THREE.MathUtils.lerp(-0.42, -0.5, s));
+    this.group.scale.setScalar(0.92);
+    this.group.position.set(
+      THREE.MathUtils.lerp(0, -0.04, s),
+      THREE.MathUtils.lerp(-0.56, 0.012, s),
+      THREE.MathUtils.lerp(-0.42, -0.52, s)
+    );
     this.group.rotation.x = THREE.MathUtils.lerp(-0.72, -0.08, s);
   }
 }

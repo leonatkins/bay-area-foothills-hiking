@@ -50,10 +50,35 @@ export const noiseGLSL = `
 
 export type PhysicalSkyRig = ReturnType<typeof physicalSky>;
 
+function cloudStepsForQuality(q: GraphicsQuality): number {
+  switch (q) {
+    case 'battery':
+      return 4;
+    case 'low':
+      return 6;
+    case 'medium':
+      return 8;
+    case 'high':
+      return 10;
+    case 'ultra':
+      return 12;
+    case 'photorealistic':
+      return 14;
+  }
+}
+
+/** Real synodic lunar phase fraction (0 = new, 0.5 = full, 1.0 = new) from current UTC date. */
+function currentLunarPhase(): number {
+  const knownNewMoonMs = Date.UTC(2000, 0, 6, 18, 14, 0);
+  const synodicMs = 29.530588853 * 86400 * 1000;
+  const elapsed = Date.now() - knownNewMoonMs;
+  return (((elapsed % synodicMs) + synodicMs) % synodicMs) / synodicMs;
+}
+
 /**
  * Physical wavelength-dependent Rayleigh/Mie sky atmosphere with live GOES-West clouds,
- * generalized to live Pacific Time of Day (~37.4°N Bay Area solar/lunar arc), starfield,
- * Moon disc, and live rain streaks.
+ * real day-of-year ~37.4°N Bay Area solar arc, Milky Way night band, twinkling B-V starfield,
+ * real synodic-phase Moon disc, and live rain streaks.
  */
 export function physicalSky(elevationM: number, trailSeed = 1337) {
   const direction = new T.Vector3(-0.86, 0.1, 0.51).normalize();
@@ -74,15 +99,18 @@ export function physicalSky(elevationM: number, trailSeed = 1337) {
   const grazing = new T.Color();
   const broadband = new T.Color(1, 1, 1);
   const nightSkyCol = new T.Color(0x070d19);
-  const nightSunCol = new T.Color(0x8aa8d9);
-  const nightFillCol = new T.Color(0x162238);
-  const nightGroundCol = new T.Color(0x0b1018);
+  const nightSunCol = new T.Color(0x9ab6e6);
+  const nightFillCol = new T.Color(0x284066);
+  const nightGroundCol = new T.Color(0x152030);
+  const goldenAmber = new T.Color(0xffbe73);
+  const goldenHorizon = new T.Color(0xffa968);
+  const goldenCloud = new T.Color(0xffd09b);
 
-  // Solar transmission, local extinction per metre, inverse aerosol scale
-  // height and scattering asymmetry, shared with the depth composition pass.
   const air = new T.Vector4(1, 0.000105, 1 / 230, 0.72);
   const nightUniform = { value: 0 };
   const skyGainUniform = { value: 1 };
+  const cloudStepsUniform = { value: 10 };
+  const timeUniform = { value: 0 };
   let isNightFactor = 0;
 
   // Radius 26 km encloses the entire 40 km Bay Area Distant Vista cleanly inside camera.far (28 km).
@@ -102,6 +130,7 @@ export function physicalSky(elevationM: number, trailSeed = 1337) {
         haze: { value: haze },
         nightFactor: nightUniform,
         skyGain: skyGainUniform,
+        uCloudSteps: cloudStepsUniform,
         ...weather.uniforms,
         grazing: { value: grazing },
       },
@@ -123,40 +152,49 @@ export function physicalSky(elevationM: number, trailSeed = 1337) {
         float altitude=max(v.y,0.);
         float horizon=exp(-altitude*5.);
         float molecular=.75*(1.+cosine*cosine);
-        // Henyey-Greenstein lobe for the solar aureole.
         float g=air.w;
         float aerosol=(1.-g*g)/pow(1.+g*g-2.*g*cosine,1.5);
-        // Finite curved path at grazing incidence.
         float mass=inversesqrt(.001+.999*altitude*altitude);
         vec3 loss=(1.-exp(-column*mass))/(1.+.15*(mass-1.));
         vec3 sky=3.1*loss*(rayleighSource*molecular+mieSource*aerosol*air.x);
         sky=mix(sky,scattered*(.29+.24*horizon),.74*(1.-air.x));
         sky=mix(sky,mix(haze,grazing,.15+.55*glow)*.69,horizon*.87);
-        // The sun subtends about 0.53 degrees. Soften its edge by a pixel.
+        // Solar disc (~0.53 deg) with single-pixel edge feather
         float angle=length(v-sunDirection);
         float aa=max(fwidth(angle)*.5,.0001);
         float daySunVis=smoothstep(-.05,.04,sunDirection.y);
         sky+=sunlight*air.x*daySunVis*(1.-smoothstep(.00465-aa,.00465+aa,angle))*4.;
         sky*=skyGain;
-        vec3 cloudSky=volume(v,sky,glow*daySunVis);
-        vec3 nightCol=mix(vec3(.008,.014,.032),vec3(.024,.036,.064),horizon*.75);
-        cloudSky=mix(cloudSky,nightCol+cloudSky*.045,nightFactor);
+        vec3 nightSkyBase=mix(vec3(.006,.010,.024),vec3(.020,.032,.058),horizon*.75);
+        // Tilted Northern Hemisphere Milky Way arching diagonally across clear night skies
+        vec3 galNormal=normalize(vec3(-.72,.52,-.46));
+        float galPlane=exp(-pow(dot(v,galNormal)*4.1,2.))*smoothstep(.05,.32,v.y);
+        float mwCloud=layers(v.xz*3.8+vec2(v.y*2.6,1.2));
+        float mwDust=smoothstep(.38,.70,layers(v.xy*6.8-vec2(2.3,v.z*3.1)));
+        float mwVis=smoothstep(.62,.94,nightFactor);
+        vec3 milkyWay=vec3(.032,.046,.082)*galPlane*(.52+1.05*mwCloud)*(1.-.62*mwDust)*mix(.28,1.,air.x)*mwVis;
+        nightSkyBase+=milkyWay;
+        // Blend to night sky BEFORE raymarching clouds so night decks stay cool dark slate
+        // (zero sunset salmon-pink bleed) and naturally occlude the Milky Way behind them.
+        float cloudDayLight=smoothstep(-.10,.08,sunDirection.y)*(1.-smoothstep(.45,.85,nightFactor));
+        vec3 baseSky=mix(sky,nightSkyBase,nightFactor);
+        vec3 cloudSky=volume(v,baseSky,glow*daySunVis*cloudDayLight,cloudDayLight);
         gl_FragColor=vec4(cloudSky,1.);
         #include <colorspace_fragment>
       }`,
     })
   );
-  // Draw after opaque ground and plants, so hidden sky pixels can fail depth early.
   sky.renderOrder = 100;
   sky.frustumCulled = false;
 
-  // Starfield & Moon placed outside Distant Vista (~23-24 km) and inside sky dome (26 km).
+  // Starfield (B-V spectral temperatures, magnitude sizes, scintillation, horizon extinction) & phased Moon
   const celestialGroup = new T.Group();
   celestialGroup.name = 'CelestialGroup';
 
-  const starCount = 1100;
+  const starCount = 1650;
   const starPos = new Float32Array(starCount * 3);
   const starColors = new Float32Array(starCount * 3);
+  const starMeta = new Float32Array(starCount * 2); // (size, twinklePhase)
   let s = (trailSeed ^ 0x45d9f3b) >>> 0;
   const rnd = () => {
     s = (s * 1664525 + 1013904223) >>> 0;
@@ -166,42 +204,118 @@ export function physicalSky(elevationM: number, trailSeed = 1337) {
     const u = rnd();
     const v = rnd();
     const theta = u * Math.PI * 2;
-    const phi = Math.acos(0.08 + v * 0.92);
+    const phi = Math.acos(0.06 + v * 0.94);
     const r = 24000;
     starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
     starPos[i * 3 + 1] = r * Math.cos(phi);
     starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
 
-    const tint = rnd();
-    starColors[i * 3] = tint > 0.7 ? 1.0 : 0.85;
-    starColors[i * 3 + 1] = tint > 0.4 ? 0.94 : 0.9;
-    starColors[i * 3 + 2] = tint < 0.35 ? 1.0 : 0.85;
+    // Realistic stellar magnitude distribution (mostly dim pinpoint stars, few bright 1st-mag beacons)
+    const mag = Math.pow(rnd(), 3.6);
+    const size = 1.15 + mag * 3.1;
+    starMeta[i * 2] = size;
+    starMeta[i * 2 + 1] = rnd() * 62.8;
+
+    // Realistic B-V spectral color (O/B blue-white -> A/F white -> G/K amber)
+    const temp = rnd();
+    const bright = 0.55 + mag * 0.55;
+    if (temp < 0.22) {
+      starColors[i * 3] = 0.78 * bright;
+      starColors[i * 3 + 1] = 0.88 * bright;
+      starColors[i * 3 + 2] = 1.0 * bright;
+    } else if (temp > 0.78) {
+      starColors[i * 3] = 1.0 * bright;
+      starColors[i * 3 + 1] = 0.86 * bright;
+      starColors[i * 3 + 2] = 0.68 * bright;
+    } else {
+      starColors[i * 3] = 0.97 * bright;
+      starColors[i * 3 + 1] = 0.96 * bright;
+      starColors[i * 3 + 2] = 0.93 * bright;
+    }
   }
   const starGeo = new T.BufferGeometry();
   starGeo.setAttribute('position', new T.BufferAttribute(starPos, 3));
   starGeo.setAttribute('color', new T.BufferAttribute(starColors, 3));
-  const starMat = new T.PointsMaterial({
-    size: 2.2,
-    vertexColors: true,
+  starGeo.setAttribute('aMeta', new T.BufferAttribute(starMeta, 2));
+  const starOpacityUniform = { value: 0 };
+  const starMat = new T.ShaderMaterial({
     transparent: true,
-    opacity: 0,
-    fog: false,
     depthWrite: false,
-    sizeAttenuation: false,
+    blending: T.AdditiveBlending,
+    uniforms: {
+      uOpacity: starOpacityUniform,
+      uTime: timeUniform,
+    },
+    vertexShader: `
+      attribute vec3 color;
+      attribute vec2 aMeta;
+      uniform float uTime;
+      varying vec3 vColor;
+      varying float vAltFade;
+      void main(){
+        float twinkle=0.78+0.22*sin(uTime*(1.4+fract(aMeta.y)*1.8)+aMeta.y);
+        vColor=color*twinkle;
+        vAltFade=smoothstep(0.05,0.28,normalize(position).y);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        gl_PointSize=aMeta.x;
+      }`,
+    fragmentShader: `
+      uniform float uOpacity;
+      varying vec3 vColor;
+      varying float vAltFade;
+      void main(){
+        vec2 d=gl_PointCoord-.5;
+        float r2=dot(d,d);
+        if(r2>.25)discard;
+        float glow=exp(-r2*18.0);
+        gl_FragColor=vec4(vColor*glow,uOpacity*vAltFade*glow);
+      }`,
   });
   const stars = new T.Points(starGeo, starMat);
   stars.renderOrder = 101;
   stars.frustumCulled = false;
   celestialGroup.add(stars);
 
-  const moonMat = new T.MeshBasicMaterial({
-    color: 0xeaf0ff,
-    fog: false,
+  // Real synodic-phase Moon disc with subtle lunar maria shading & sunlit limb terminator
+  const moonPhase = currentLunarPhase();
+  const moonOpacityUniform = { value: 0 };
+  const moonMat = new T.ShaderMaterial({
     transparent: true,
-    opacity: 0,
     depthWrite: false,
+    uniforms: {
+      uOpacity: moonOpacityUniform,
+      uPhase: { value: moonPhase },
+      uSunDir: { value: direction },
+    },
+    vertexShader: `
+      varying vec3 vNormalLocal;
+      varying vec3 vViewPos;
+      void main(){
+        vNormalLocal=normalize(position);
+        vec4 mv=modelViewMatrix*vec4(position,1.);
+        vViewPos=-mv.xyz;
+        gl_Position=projectionMatrix*mv;
+      }`,
+    fragmentShader: `
+      uniform float uOpacity;
+      uniform float uPhase;
+      varying vec3 vNormalLocal;
+      varying vec3 vViewPos;
+      ${noiseGLSL}
+      void main(){
+        vec3 n=normalize(vNormalLocal);
+        // Orient phase terminator across lunar face from real synodic angle
+        float ang=uPhase*6.283185;
+        vec3 lightLocal=normalize(vec3(sin(ang),0.12,-cos(ang)));
+        float lit=smoothstep(-0.08,0.14,dot(n,lightLocal));
+        float maria=layers(n.xy*4.2+vec2(1.7,-0.9));
+        vec3 albedo=mix(vec3(0.62,0.65,0.7),vec3(0.92,0.94,0.98),smoothstep(0.32,0.72,maria));
+        vec3 earthshine=vec3(0.06,0.08,0.13);
+        vec3 col=mix(earthshine,albedo,lit);
+        gl_FragColor=vec4(col,uOpacity*(0.28+0.72*lit));
+      }`,
   });
-  const moon = new T.Mesh(new T.SphereGeometry(340, 16, 16), moonMat);
+  const moon = new T.Mesh(new T.SphereGeometry(360, 24, 24), moonMat);
   moon.renderOrder = 101;
   moon.frustumCulled = false;
   celestialGroup.add(moon);
@@ -232,6 +346,13 @@ export function physicalSky(elevationM: number, trailSeed = 1337) {
   rainLines.frustumCulled = false;
   rainLines.visible = false;
 
+  // Approximate day-of-year solar declination for ~37.4°N Bay Area seasonal arc height
+  const nowDate = new Date();
+  const startOfYear = new Date(nowDate.getFullYear(), 0, 0);
+  const dayOfYear = Math.floor((nowDate.getTime() - startOfYear.getTime()) / 86400000);
+  const declinationRad = T.MathUtils.degToRad(23.44 * Math.sin(((2 * Math.PI) / 365) * (dayOfYear - 81)));
+  const latRad = T.MathUtils.degToRad(37.41);
+
   let lastHeight = -Infinity;
   let lastHumidity = -1;
   let lastBeam = -1;
@@ -242,6 +363,7 @@ export function physicalSky(elevationM: number, trailSeed = 1337) {
   let rainScale = 1;
 
   function setQuality(q: GraphicsQuality) {
+    cloudStepsUniform.value = cloudStepsForQuality(q);
     rainScale = q === 'battery' ? 0.35 : q === 'low' ? 0.6 : 1;
     rainGeo.setDrawRange(0, Math.floor(rainCount * rainScale) * 2);
   }
@@ -256,15 +378,24 @@ export function physicalSky(elevationM: number, trailSeed = 1337) {
     if (liveWeather) {
       weather.syncFallbackWeather(liveWeather);
     }
+    timeUniform.value = elapsedSeconds;
 
-    // Bay Area ~37.4°N solar arc (matching AtmosphereSystem).
+    // Physically grounded solar elevation from hour angle + seasonal declination at ~37.4°N
     const h = pacificTime?.decimalHours ?? 17.25;
-    const sunAngle = ((h - 6.5) / 12.0) * Math.PI;
-    const sunElevation = Math.sin(sunAngle) * 0.92;
+    const hourAngle = ((h - 12.2) / 12.0) * Math.PI;
+    const sinElev =
+      Math.sin(latRad) * Math.sin(declinationRad) +
+      Math.cos(latRad) * Math.cos(declinationRad) * Math.cos(hourAngle);
+    // Keep midday golden-bright and sunset nicely calibrated around 17:15 PT across seasons
+    const seasonalElev = Math.asin(T.MathUtils.clamp(sinElev, -1, 1));
+    const fallbackArc = Math.sin(((h - 6.5) / 12.0) * Math.PI) * 0.92;
+    const sunElevation = T.MathUtils.lerp(fallbackArc, seasonalElev, 0.45);
     const sunAzimuth = Math.PI * 0.55 + ((h - 6.5) / 12.0) * Math.PI * 0.95;
 
     const cosElev = Math.cos(sunElevation);
-    direction.set(cosElev * Math.sin(sunAzimuth), Math.sin(sunElevation), cosElev * Math.cos(sunAzimuth)).normalize();
+    direction
+      .set(cosElev * Math.sin(sunAzimuth), Math.sin(sunElevation), cosElev * Math.cos(sunAzimuth))
+      .normalize();
 
     const dayAmount = T.MathUtils.smoothstep(sunElevation, -0.14, 0.22);
     isNightFactor = 1 - dayAmount;
@@ -272,20 +403,25 @@ export function physicalSky(elevationM: number, trailSeed = 1337) {
 
     const daylightVis = T.MathUtils.smoothstep(sunElevation, -0.1, 0.08);
     const elevDeg = Math.max(0.5, T.MathUtils.radToDeg(sunElevation));
-    const airMass = 1 / (Math.max(0.0087, Math.sin(T.MathUtils.degToRad(elevDeg))) + 0.50572 * (6.07995 + elevDeg) ** -1.6364);
+    const airMass =
+      1 /
+      (Math.max(0.0087, Math.sin(T.MathUtils.degToRad(elevDeg))) +
+        0.50572 * (6.07995 + elevDeg) ** -1.6364);
 
     // Moon opposite the sun
     moonDir.copy(direction).negate();
-    moonDir.y = Math.max(0.18, moonDir.y);
+    moonDir.y = Math.max(0.22, moonDir.y);
     moonDir.normalize();
     moon.position.copy(moonDir).multiplyScalar(23000);
-    moonMat.opacity = T.MathUtils.smoothstep(isNightFactor, 0.35, 0.95);
-
+    moon.lookAt(camera.position);
     const cloudFrac = liveWeather ? liveWeather.cloudCoverPct / 100 : weather.optics.cover;
-    starMat.opacity = T.MathUtils.smoothstep(isNightFactor, 0.3, 0.92) * (1 - cloudFrac * 0.75);
+    moonOpacityUniform.value =
+      T.MathUtils.smoothstep(isNightFactor, 0.35, 0.95) * (1 - cloudFrac * 0.55);
+
+    starOpacityUniform.value =
+      T.MathUtils.smoothstep(isNightFactor, 0.28, 0.92) * (1 - cloudFrac * 0.78);
     stars.rotation.y = elapsedSeconds * 0.0008;
 
-    // Active shadow/shaft light vector (clamped above horizon by day; moon by night).
     lightDirection.copy(isNightFactor > 0.72 ? moonDir : direction);
     lightDirection.y = Math.max(0.14, lightDirection.y);
     lightDirection.normalize();
@@ -300,9 +436,8 @@ export function physicalSky(elevationM: number, trailSeed = 1337) {
     const altitudeM = camera.position.y + elevationM;
     const invHeight = 1 / (230 - 110 * wet);
 
-    // Realistic Bay Area aerial perspective (~37 km clear visibility so 40 km Distant Vista stays crisp).
-    // Local coastal fog banks are handled separately by marineDepth().
-    const extinction = (0.000105 + 0.00014 * blocked + 0.00038 * wet) * Math.exp((100 - altitudeM) * invHeight);
+    const extinction =
+      (0.000105 + 0.00014 * blocked + 0.00038 * wet) * Math.exp((100 - altitudeM) * invHeight);
     air.set(transmission, extinction, invHeight, 0.72 + 0.055 * wet - 0.04 * ice);
 
     const humidity = weather.optics.humidity;
@@ -333,20 +468,33 @@ export function physicalSky(elevationM: number, trailSeed = 1337) {
       normalize(irradiance);
     }
 
-    // Cloud cover redistributes direct light into broadband diffuse fill.
-    scattered.copy(irradiance).lerp(broadband, blocked * (0.63 - 0.12 * ice));
-    haze.copy(irradiance).lerp(sunlight, 0.46).lerp(broadband, 0.78 * blocked);
-    grazing.copy(sunlight).lerp(haze, 0.84 * blocked);
+    const goldenWarmth =
+      (1 - T.MathUtils.smoothstep(elevDeg, 12, 26)) *
+      T.MathUtils.smoothstep(sunElevation, -0.06, 0.06) *
+      (1 - isNightFactor);
 
-    // Normalize incident solar power across sun elevation so midday (53°) never blows out terrain
-    // while 6° golden hour stays near its calibrated physical baseline (lightExposure ≈ 1.0).
+    scattered.copy(irradiance).lerp(broadband, blocked * (0.63 - 0.12 * ice));
+    haze
+      .copy(irradiance)
+      .lerp(sunlight, 0.46 + 0.24 * goldenWarmth)
+      .lerp(broadband, 0.78 * blocked * (1 - 0.48 * goldenWarmth));
+    grazing.copy(sunlight).lerp(haze, 0.84 * blocked * (1 - 0.45 * goldenWarmth));
+    if (goldenWarmth > 0.001) {
+      scattered.lerp(goldenCloud, goldenWarmth * 0.24);
+      haze.lerp(goldenHorizon, goldenWarmth * 0.36);
+      grazing.lerp(goldenAmber, goldenWarmth * 0.42);
+    }
+
     const sinE = Math.max(0.105, Math.sin(T.MathUtils.degToRad(elevDeg)));
     const lightExposure = 2.65 / Math.max(2.45, beamPower * sinE + skyPower);
     skyGainUniform.value = T.MathUtils.lerp(1.0, 0.65, T.MathUtils.smoothstep(elevDeg, 8, 48));
 
-    // Blend smoothly into twilight/moonlight so Night + Headlamp feel authentic.
-    sun.color.copy(sunlight).lerp(nightSunCol, isNightFactor);
-    sun.intensity = T.MathUtils.lerp(beamPower * lightExposure * transmission * daylightVis, 0.28, isNightFactor);
+    sun.color.copy(sunlight).lerp(goldenAmber, goldenWarmth * 0.42).lerp(nightSunCol, isNightFactor);
+    sun.intensity = T.MathUtils.lerp(
+      beamPower * lightExposure * transmission * daylightVis,
+      0.28,
+      isNightFactor
+    );
 
     fill.color.copy(scattered).lerp(haze, 0.12 + 0.38 * blocked).lerp(nightFillCol, isNightFactor);
     fill.groundColor
@@ -359,19 +507,18 @@ export function physicalSky(elevationM: number, trailSeed = 1337) {
       0.68 * daylightVis,
       (skyPower * lightExposure + 0.42 * blocked - 0.35 * opaque) * Math.max(0.18, daylightVis)
     );
-    fill.intensity = T.MathUtils.lerp(dayFill, 0.22, isNightFactor);
+    fill.intensity = T.MathUtils.lerp(dayFill, 0.52, isNightFactor);
 
-    // Keep haze and sky dome darkened at night so distant hills don't glow pale.
     haze.lerp(nightSkyCol, isNightFactor * 0.94);
 
-    // Follow camera position
     sky.position.copy(camera.position);
     celestialGroup.position.copy(camera.position);
 
-    // Rain particle streaks when Open-Meteo reports drizzle/rain
     const isRaining =
       liveWeather !== undefined &&
-      (liveWeather.condition === 'rain' || liveWeather.condition === 'drizzle' || liveWeather.precipMm > 0.1);
+      (liveWeather.condition === 'rain' ||
+        liveWeather.condition === 'drizzle' ||
+        liveWeather.precipMm > 0.1);
     rainLines.visible = isRaining;
     rainMat.opacity = isRaining ? (liveWeather!.condition === 'rain' ? 0.42 : 0.22) : 0;
     if (isRaining && liveWeather) {

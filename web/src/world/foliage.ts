@@ -612,7 +612,9 @@ export function buildProceduralFoliage(
 
   const applyQuality = (q: GraphicsQuality) => {
     const mult =
-      q === 'ultra'
+      q === 'photorealistic'
+        ? 1.15
+        : q === 'ultra'
         ? 1.0
         : q === 'high'
         ? 0.9

@@ -18,6 +18,8 @@ function meadowConfigForQuality(q: GraphicsQuality) {
       return { maxDist: 102, rows: [30, 20, 11] as const, castNear: true };
     case 'ultra':
       return { maxDist: 117, rows: [32, 21, 11] as const, castNear: true };
+    case 'photorealistic':
+      return { maxDist: 132, rows: [34, 22, 12] as const, castNear: true };
   }
 }
 
@@ -25,6 +27,7 @@ export interface MeadowSystem {
   readonly group: T.Group;
   update(p: T.Vector3): void;
   setQuality(q: GraphicsQuality): void;
+  getMaxDist(): number;
   dispose(): void;
 }
 
@@ -188,11 +191,24 @@ export function addMeadow(
       batches.forEach((data, id) => {
         if (!data.length) return;
         const count = data.length / 7;
-        let mesh = pools[id].pop();
-        if (mesh && mesh.instanceMatrix.count < count) {
-          group.remove(mesh);
-          mesh.dispose();
-          mesh = undefined;
+        const pool = pools[id];
+        let bestIdx = -1;
+        let bestCap = Infinity;
+        for (let pi = 0; pi < pool.length; pi++) {
+          const cap = pool[pi].instanceMatrix.count;
+          if (cap >= count && cap < bestCap) {
+            bestCap = cap;
+            bestIdx = pi;
+          }
+        }
+        let mesh: T.InstancedMesh | undefined;
+        if (bestIdx >= 0) {
+          mesh = pool.splice(bestIdx, 1)[0];
+        } else if (pool.length > 0) {
+          // Drop smallest undersized mesh so pool stays bounded
+          const stale = pool.pop()!;
+          group.remove(stale);
+          stale.dispose();
         }
         if (!mesh) {
           const capacity = 2 ** Math.ceil(Math.log2(count));
@@ -241,5 +257,5 @@ export function addMeadow(
     container.remove(group);
   }
 
-  return { group, update, setQuality, dispose };
+  return { group, update, setQuality, getMaxDist: () => cfg.maxDist, dispose };
 }

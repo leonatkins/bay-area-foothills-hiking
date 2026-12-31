@@ -62,12 +62,22 @@ function shadowSizeForQuality(q: GraphicsQuality): number {
     case 'low':
       return 1024;
     case 'medium':
-      return 2048;
     case 'high':
       return 2048;
     case 'ultra':
+    case 'photorealistic':
       return 4096;
   }
+}
+
+function shadowSpanForQuality(q: GraphicsQuality): [number, number] {
+  return q === 'ultra' || q === 'photorealistic' ? [108, 60] : [86, 48];
+}
+
+function msaaForQuality(q: GraphicsQuality, supported: number[]): number {
+  if (q === 'battery' || q === 'low') return 0;
+  if (q === 'medium') return supported.includes(2) ? 2 : 0;
+  return supported.includes(4) ? 4 : supported.includes(2) ? 2 : 0;
 }
 
 function fxFlagsForQuality(q: GraphicsQuality, out: T.Vector4): T.Vector4 {
@@ -80,9 +90,61 @@ function fxFlagsForQuality(q: GraphicsQuality, out: T.Vector4): T.Vector4 {
     case 'medium':
     case 'high':
     case 'ultra':
+    case 'photorealistic':
       return out.set(1, 1, 1, 1);
   }
 }
+
+function qualityParamsForQuality(q: GraphicsQuality, out: T.Vector4): T.Vector4 {
+  // (aoPairs, shaftSteps, binoRim, 0)
+  const binoRim = out.z;
+  switch (q) {
+    case 'battery':
+    case 'low':
+      return out.set(0, 0, binoRim, 0);
+    case 'medium':
+      return out.set(4, 6, binoRim, 0);
+    case 'high':
+    case 'ultra':
+      return out.set(6, 10, binoRim, 0);
+    case 'photorealistic':
+      return out.set(8, 14, binoRim, 0);
+  }
+}
+
+// Compact AgX Filmic tone mapping (Troy Sobotka / Blender AgX inset -> log2 sigmoid -> outset)
+// preserving deep oak foliage shadows and rolling bright clouds/highlights softly without clipping.
+const agxGLSL = `
+  vec3 bafAgxContrastApprox(vec3 x) {
+    vec3 x2 = x * x;
+    vec3 x4 = x2 * x2;
+    return + 15.5 * x4 * x2
+           - 40.14 * x4 * x
+           + 31.96 * x4
+           - 6.868 * x2 * x
+           + 0.4298 * x2
+           + 0.1191 * x
+           - 0.00232;
+  }
+  vec3 bafAgxToneMap(vec3 color) {
+    const mat3 agxInset = mat3(
+      0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+      0.0784335999999992, 0.878468636469772, 0.0784336,
+      0.0792237451477643, 0.0791661274605434, 0.879142973793104
+    );
+    const mat3 agxOutset = mat3(
+      1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+      -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+      -0.0990297440797205, -0.0989611768448433, 1.15107367264116
+    );
+    color = agxInset * max(color, vec3(0.0));
+    color = clamp(log2(max(color, vec3(1e-6))), -12.47393, 4.026069);
+    color = (color + 12.47393) / 16.5;
+    color = bafAgxContrastApprox(color);
+    color = agxOutset * max(color, vec3(0.0));
+    return clamp(pow(max(color, vec3(0.0)), vec3(2.2)), 0.0, 1.0);
+  }
+`;
 
 export function vision(
   renderer: T.WebGLRenderer,
@@ -100,9 +162,18 @@ export function vision(
   shadow.intensity = 0.84;
   shadow.bias = -0.00017;
   shadow.normalBias = 0.024;
+
+  let activeSpan = shadowSpanForQuality(initialQuality);
   const initSize = shadowSizeForQuality(initialQuality);
   shadow.mapSize.set(initSize, initSize);
-  Object.assign(shadow.camera, { left: -43, right: 43, bottom: -24, top: 24, near: 0.1, far: 200 });
+  Object.assign(shadow.camera, {
+    left: -activeSpan[0] / 2,
+    right: activeSpan[0] / 2,
+    bottom: -activeSpan[1] / 2,
+    top: activeSpan[1] / 2,
+    near: 0.1,
+    far: 200,
+  });
   shadow.camera.updateProjectionMatrix();
 
   const across = new T.Vector3();
@@ -127,8 +198,8 @@ export function vision(
     // Keep stationary shadow texels aligned as the hiker moves or the sun shifts.
     const center = sun.target.position.copy(p);
     for (const [axis, span] of [
-      [across, 86],
-      [vertical, 48],
+      [across, activeSpan[0]],
+      [vertical, activeSpan[1]],
     ] as const) {
       const step = span / shadow.mapSize.x;
       const d = center.dot(axis);
@@ -145,13 +216,18 @@ export function vision(
 
   const gl = renderer.getContext() as WebGL2RenderingContext;
   const hdr = renderer.extensions.has('EXT_color_buffer_float');
-  const samples = gl.getInternalformatParameter(gl.RENDERBUFFER, hdr ? gl.RGBA16F : gl.RGBA8, gl.SAMPLES) as Int32Array | null;
+  const rawSamples = gl.getInternalformatParameter(
+    gl.RENDERBUFFER,
+    hdr ? gl.RGBA16F : gl.RGBA8,
+    gl.SAMPLES
+  ) as Int32Array | null;
+  const supportedSamples = rawSamples ? Array.from(rawSamples) : [];
   const type = hdr ? T.HalfFloatType : T.UnsignedByteType;
-  const sampleCount = samples && samples.includes(4) ? 4 : 0;
+  let currentSamples = msaaForQuality(initialQuality, supportedSamples);
 
-  const frame = new T.WebGLRenderTarget(1, 1, {
+  let frame = new T.WebGLRenderTarget(1, 1, {
     type,
-    samples: sampleCount,
+    samples: currentSamples,
     depthTexture: new T.DepthTexture(1, 1),
   });
   const small = new T.WebGLRenderTarget(1, 1, { type, depthBuffer: false });
@@ -170,6 +246,7 @@ export function vision(
       uniforms,
       depthWrite: false,
       depthTest: false,
+      toneMapped: false,
       vertexShader: 'varying vec2 st; void main(){ st=uv; gl_Position=vec4(position.xy,0.,1.); }',
       fragmentShader: 'varying vec2 st;\n' + fragment,
     });
@@ -197,7 +274,7 @@ export function vision(
         vec4 e=invProjection*vec4(sampleUV*2.-1.,d*2.-1.,1.);
         float z=-e.z/e.w;
         float farMask=d>=0.99999?1.:step(0.9,z);
-        c*=farMask*smoothstep(.47,1.23,dot(c,vec3(.2126,.7152,.0722)));`
+        c*=farMask*smoothstep(.92,2.2,dot(c,vec3(.2126,.7152,.0722)));`
             : ''
         }
         sum+=c*weight;
@@ -223,6 +300,7 @@ export function vision(
   const adaptation = { value: new T.Vector2() };
   const nightUniform = { value: 0 };
   const fxFlags = fxFlagsForQuality(initialQuality, new T.Vector4());
+  const qualityParams = qualityParamsForQuality(initialQuality, new T.Vector4());
   let initialized = false;
 
   const readStops = `
@@ -254,7 +332,12 @@ export function vision(
       float v=mix(last,target,target<last?response.x:response.y)+.5;
       gl_FragColor=vec4(floor(v*255.)/255.,fract(v*255.),0.,1.);
     }`,
-    { source: { value: frame.texture }, history: { value: previous.texture }, response: adaptation, nightFactor: nightUniform }
+    {
+      source: { value: frame.texture },
+      history: { value: previous.texture },
+      response: adaptation,
+      nightFactor: nightUniform,
+    }
   );
 
   const exposure = { value: next.texture };
@@ -268,13 +351,14 @@ export function vision(
     uniform sampler2D source,depthMap,bloom,occluders;
     uniform mat4 world,invProjection,lightMatrix;
     uniform vec3 sunDir,direct,ambient,haze;
-    uniform vec4 air,fxFlags;
+    uniform vec4 air,fxFlags,uQualityParams;
     uniform float nightFactor,hasShadow;
     uniform sampler2D exposure;
     ${readStops}
     ${noiseGLSL}
     ${cloudShadowGLSL}
     ${marineGLSL}
+    ${agxGLSL}
 
     uniform vec2 viewport;
     float localDepth(vec2 uv){
@@ -284,14 +368,25 @@ export function vision(
     }
     float contact(vec2 delta,float z){
       float a=z-localDepth(st+delta),b=z-localDepth(st-delta);
-      float gate=1.-smoothstep(.08,.31,max(abs(a),abs(b)));
-      return gate*smoothstep(.002,.052,a+b);
+      float gate=1.-smoothstep(.08,.34,max(abs(a),abs(b)));
+      return gate*smoothstep(.002,.056,a+b);
     }
     float ambientContact(float z){
-      float r=clamp(.038*viewport.y/(z*invProjection[1][1]),1.25,13.);
+      float r=clamp(.046*viewport.y/(z*invProjection[1][1]),1.3,16.);
       vec2 s=r/viewport;
-      return (contact(vec2(.49,0.)*s,z)+contact(vec2(0.,.49)*s,z)
-        +contact(vec2(.75,.75)*s,z)+contact(vec2(.75,-.75)*s,z))*.25;
+      float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))*6.283185;
+      float pairs=uQualityParams.x;
+      float occ=0., wSum=0.;
+      for(int i=0;i<8;i++){
+        if(float(i)>=pairs)break;
+        float fi=float(i);
+        float ang=jitter+fi*2.39996;
+        float radScale=mod(fi,2.)<.5?.48:1.;
+        vec2 dir=vec2(cos(ang),sin(ang))*s*radScale;
+        occ+=contact(dir,z);
+        wSum+=1.;
+      }
+      return wSum>0.?occ/wSum:0.;
     }
 
     float airColumn(float distanceM,float vertical){
@@ -312,17 +407,20 @@ export function vision(
       float nearDepth=air.y*airColumn(nearM,ray.y)+fogDepth*nearM/max(distanceM,.001);
       float nearLoss=1.-exp(-nearDepth);
       float blocked=0.;
-      if(fxFlags.y>.5 && hasShadow>.5 && air.x>.025 && nightFactor<.75){
+      float shaftSteps=uQualityParams.y;
+      if(fxFlags.y>.5 && shaftSteps>.5 && hasShadow>.5 && air.x>.025 && nightFactor<.75){
         vec3 start=(lightMatrix*world[3]).xyz;
         vec3 segment=mat3(lightMatrix)*ray*nearM;
         float jitter=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
-        for(int i=0;i<10;i++){
-          float t=(float(i)+jitter)*.1;
+        float invSteps=1./shaftSteps;
+        for(int i=0;i<14;i++){
+          if(float(i)>=shaftSteps)break;
+          float t=(float(i)+jitter)*invSteps;
           vec3 q=start+segment*t;
           vec3 border=abs(q*2.-1.);
           float outside=smoothstep(.72,1.,max(border.x,max(border.y,border.z)));
           float shadow=step(unpackRGBAToDepth(texture2D(occluders,q.xy)),q.z-.0002);
-          blocked+=shadow*(1.-outside)*exp(-t*nearDepth)*nearDepth*.1;
+          blocked+=shadow*(1.-outside)*exp(-t*nearDepth)*nearDepth*invSteps;
         }
       }
       float mu=dot(ray,sunDir);
@@ -330,11 +428,21 @@ export function vision(
       float phase=(1.-g*g)/pow(1.+g*g-2.*g*mu,1.5);
       vec3 diffuse=mix(ambient,haze,.7)*(.34+.11*air.x);
       vec3 beam=direct*(.12+.084*phase)*(1.-nightFactor);
+
       vec3 sourceColor=texture2D(source,st).rgb;
+      // Subtle binocular ED glass chromatic edge dispersion only when raised against eyes.
+      if(uQualityParams.z>.02){
+        vec2 cOff=st-.5;
+        float edge=dot(cOff,cOff)*uQualityParams.z;
+        float ca=edge*0.0042;
+        sourceColor.r=texture2D(source,st+cOff*ca).r;
+        sourceColor.b=texture2D(source,st-cOff*ca).b;
+      }
+
       // Exclude held diegetic 3D gear & pointer hand (< 0.9 m) from contact AO halos.
-      if(fxFlags.x>.5 && !isSky && distanceM>0.9 && distanceM<26.){
+      if(fxFlags.x>.5 && uQualityParams.x>.5 && !isSky && distanceM>0.9 && distanceM<30.){
         float occlusion=ambientContact(-eye.z/eye.w);
-        sourceColor*=1.-.38*occlusion*(1.-smoothstep(12.,26.,distanceM));
+        sourceColor*=1.-.42*occlusion*(1.-smoothstep(14.,30.,distanceM));
       }
       float cloudLight=1.;
       if(fxFlags.w>.5 && !isSky && air.x>.01 && nightFactor<.85){
@@ -346,12 +454,11 @@ export function vision(
         c+=beam*mix(1.,cloudLight,.65)*max(vec3(0.),1.-transmission-min(nearLoss,blocked));
       }
       if(fxFlags.z>.5 && (isSky || distanceM>0.9)){
-        c+=(.048+.043*air.x)*texture2D(bloom,st).rgb;
+        c+=(.026+.022*air.x)*texture2D(bloom,st).rgb;
       }
-      c*=exp2(stops(exposure));
-      // Smooth shoulder for bright clouds, preserving the darker foliage.
-      vec3 excess=max(c-.62,0.);
-      c=min(c,vec3(.62))+.38*(1.-exp(-excess/.38));
+      // Exposure gain calibrated for AgX mid-grey (preserves crisp daylight & dark starry night).
+      c*=exp2(stops(exposure))*1.22;
+      c=bafAgxToneMap(c);
       gl_FragColor=vec4(c,1.);
       #include <colorspace_fragment>
     }`,
@@ -374,12 +481,45 @@ export function vision(
       air: { value: rig.air },
       haze: { value: rig.haze },
       fxFlags: { value: fxFlags },
+      uQualityParams: { value: qualityParams },
       nightFactor: nightUniform,
     }
   );
 
+  function rebuildFrameTarget(samples: number, w: number, h: number) {
+    frame.depthTexture?.dispose();
+    frame.dispose();
+    currentSamples = samples;
+    frame = new T.WebGLRenderTarget(w, h, {
+      type,
+      samples: currentSamples,
+      depthTexture: new T.DepthTexture(w, h),
+    });
+    horizontal.material.uniforms.source.value = frame.texture;
+    horizontal.material.uniforms.depthMap.value = frame.depthTexture;
+    meter.material.uniforms.source.value = frame.texture;
+    compose.material.uniforms.source.value = frame.texture;
+    compose.material.uniforms.depthMap.value = frame.depthTexture;
+  }
+
   function setQuality(q: GraphicsQuality) {
     fxFlagsForQuality(q, fxFlags);
+    qualityParamsForQuality(q, qualityParams);
+
+    const newSpan = shadowSpanForQuality(q);
+    if (newSpan[0] !== activeSpan[0] || newSpan[1] !== activeSpan[1]) {
+      activeSpan = newSpan;
+      Object.assign(shadow.camera, {
+        left: -activeSpan[0] / 2,
+        right: activeSpan[0] / 2,
+        bottom: -activeSpan[1] / 2,
+        top: activeSpan[1] / 2,
+      });
+      shadow.camera.updateProjectionMatrix();
+      lastLightDir.set(0, 0, 0);
+      renderer.shadowMap.needsUpdate = true;
+    }
+
     const sz = shadowSizeForQuality(q);
     if (shadow.mapSize.width !== sz) {
       shadow.mapSize.set(sz, sz);
@@ -388,6 +528,15 @@ export function vision(
       lastLightDir.set(0, 0, 0);
       renderer.shadowMap.needsUpdate = true;
     }
+
+    const targetSamples = msaaForQuality(q, supportedSamples);
+    if (targetSamples !== currentSamples) {
+      rebuildFrameTarget(targetSamples, Math.max(1, frame.width), Math.max(1, frame.height));
+    }
+  }
+
+  function setBinocularOptics(strength: number) {
+    qualityParams.z = T.MathUtils.clamp(strength, 0, 1);
   }
 
   function render(scene: T.Scene, dt: number) {
@@ -397,9 +546,13 @@ export function vision(
     renderer.getDrawingBufferSize(resolution);
     const w = Math.max(1, resolution.x);
     const h = Math.max(1, resolution.y);
-    frame.setSize(w, h);
-    small.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
-    blurred.setSize(small.width, small.height);
+    if (frame.width !== w || frame.height !== h) {
+      frame.setSize(w, h);
+      const sw = Math.ceil(w / 4);
+      const sh = Math.ceil(h / 4);
+      small.setSize(sw, sh);
+      blurred.setSize(sw, sh);
+    }
 
     renderer.setRenderTarget(frame);
     renderer.render(scene, camera);
@@ -447,5 +600,5 @@ export function vision(
     for (const m of materialsToDispose) m.dispose();
   }
 
-  return { anchor, forceAnchor, setQuality, render, dispose };
+  return { anchor, forceAnchor, setQuality, setBinocularOptics, render, dispose };
 }

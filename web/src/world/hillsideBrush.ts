@@ -27,6 +27,8 @@ function shrubFarForQuality(q: GraphicsQuality): number {
       return 580;
     case 'ultra':
       return 640;
+    case 'photorealistic':
+      return 700;
   }
 }
 
@@ -40,6 +42,8 @@ function oakFarForQuality(q: GraphicsQuality): number {
     case 'high':
     case 'ultra':
       return 1050;
+    case 'photorealistic':
+      return 1150;
   }
 }
 
@@ -64,10 +68,12 @@ function grove(
   const up = new T.Vector3(0, 1, 0);
   const transform = new T.Object3D();
   const color = new T.Color();
-  const ranges = oak ? [43, 158, 385, 1050] : [22, 86, 640];
+  const tmpOffset = new T.Vector3();
+  const ranges = oak ? [43, 158, 385, 1150] : [22, 86, 700];
   let far = oak ? oakFarForQuality(initialQuality) : shrubFarForQuality(initialQuality);
   let allowShrubShadow = initialQuality !== 'battery' && initialQuality !== 'low';
   let allowCloseSprays = initialQuality !== 'battery';
+  let closeSprayRange = initialQuality === 'photorealistic' ? 22 : initialQuality === 'ultra' ? 19 : 16;
 
   // Batch separately by azimuth so Three can cull entire swaths behind the viewer
   // on every turn, including a distinct culling pass for the sun camera.
@@ -109,7 +115,7 @@ function grove(
         const scale = oak ? Math.max(0.94, site.scale) : Math.max(0.58, site.scale);
         const range = d / (scale * scale);
         const level =
-          oak && allowCloseSprays && range < 16 ** 2
+          oak && allowCloseSprays && range < closeSprayRange ** 2
             ? 4
             : range < ranges[0] ** 2
             ? 0
@@ -121,9 +127,9 @@ function grove(
         const sector = Math.floor(((Math.atan2(dz, dx) + Math.PI) * sectors) / (Math.PI * 2)) % sectors;
         const variant = site.variant;
         if (sources && d < 38 ** 2) {
-          const offset = new T.Vector3(site.x, site.y, site.z);
+          tmpOffset.set(site.x, site.y, site.z);
           for (const bud of sockets[variant]) {
-            sources.push(bud.clone().multiplyScalar(site.scale).applyAxisAngle(up, site.yaw).add(offset));
+            sources.push(bud.clone().multiplyScalar(site.scale).applyAxisAngle(up, site.yaw).add(tmpOffset));
           }
         }
         groups[(level * variants + variant) * sectors + sector].list.push(site);
@@ -188,9 +194,9 @@ function grove(
       let k = 0;
       for (const site of group.list) {
         const rng = new SeededRandom(variant + 293);
-        const offset = new T.Vector3(site.x, site.y, site.z);
+        tmpOffset.set(site.x, site.y, site.z);
         for (const bud of buds) {
-          transform.position.copy(bud).multiplyScalar(site.scale).applyAxisAngle(up, site.yaw).add(offset);
+          transform.position.copy(bud).multiplyScalar(site.scale).applyAxisAngle(up, site.yaw).add(tmpOffset);
           transform.rotation.set(rng.range(-0.75, 0.75), site.yaw + rng.next() * 6.28, rng.range(-0.7, 0.7));
           transform.scale.setScalar(rng.range(0.91, 1.12));
           transform.updateMatrix();
@@ -211,6 +217,7 @@ function grove(
     far = oak ? oakFarForQuality(q) : shrubFarForQuality(q);
     allowShrubShadow = q !== 'battery' && q !== 'low';
     allowCloseSprays = q !== 'battery';
+    closeSprayRange = q === 'photorealistic' ? 22 : q === 'ultra' ? 19 : 16;
   }
 
   function dispose() {

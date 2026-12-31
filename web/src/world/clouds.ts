@@ -153,17 +153,23 @@ export const cloudShadowGLSL = `
 
 export const cloudGLSL = `
   ${densityGLSL}
-  vec3 deck(vec3 ray,vec3 background,float glow) {
+  uniform float uCloudSteps;
+  vec3 deck(vec3 ray,vec3 background,float glow,float dayLight) {
     if(ray.y<=.015)return background;
 
     float transmission=1.;
     vec3 radiance=vec3(0.);
     float jitter=hash21(floor(ray.xz*2400.))*.08+.46;
-    vec3 skyLight=mix(scattered,haze,.57);
-    vec3 direct=mix(sunlight,grazing,.14+.46*glow);
+    // Drop warm sunset/daylight scatter cleanly to zero at full night (dayLight == 0),
+    // leaving cool dark-slate cloud undersides and faint moonlit silver-blue rims.
+    vec3 nightSkyLight=vec3(.009,.014,.028);
+    vec3 nightDirect=vec3(.018,.027,.048);
+    vec3 skyLight=mix(nightSkyLight,mix(scattered,haze,.57),dayLight);
+    vec3 direct=mix(nightDirect,mix(sunlight,grazing,.14+.46*glow),dayLight);
     vec2 span=bounds[band];
-    // Concentrate the work on decks with the greatest height variation.
-    float steps=mapSize>0.?ceil(clamp(8.*span.y/layer.y,8.,14.)):8.;
+    // Concentrate the work on decks with the greatest height variation, capped by quality preset.
+    float maxSteps=uCloudSteps>0.?uCloudSteps:8.;
+    float steps=mapSize>0.?min(maxSteps,ceil(clamp(8.*span.y/layer.y,6.,14.))):min(maxSteps,8.);
     for(int i=0;i<14;i++){
       if(float(i)>=steps)break;
       float t=(float(i)+jitter)/steps;
@@ -229,11 +235,11 @@ export const cloudGLSL = `
     }
     return mix(background,radiance+transmission*background,smoothstep(.015,.09,ray.y));
   }
-  vec3 volume(vec3 ray,vec3 background,float glow){
+  vec3 volume(vec3 ray,vec3 background,float glow,float dayLight){
     vec3 color=background;
     for(int i=2;i>=0;i--){
       band=i;layer=decks[i];form=forms[i];drift=shifts[i];
-      if(mapSize>0.||form.y>.005)color=deck(ray,color,glow);
+      if(mapSize>0.||form.y>.005)color=deck(ray,color,glow,dayLight);
     }
     return color;
   }

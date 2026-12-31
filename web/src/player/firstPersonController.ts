@@ -7,6 +7,7 @@ export interface ControllerCallbacks {
   onPointerLockChange?: (locked: boolean) => void;
   onFootstep?: (surface: SurfaceKind, isJogging: boolean) => void;
   onWalkStep?: (deltaMeters: number, deltaMilesDisplay: number, elevationFt: number, dt: number) => void;
+  onUphillExertion?: (effort: number) => void;
 }
 
 // Tobler’s hiking function, normalized to preserve our chosen flat-ground speeds.
@@ -55,6 +56,11 @@ export class FirstPersonController {
   private lastStepHalfCycle = 0;
   private distanceWalkedMeters = 0;
 
+  private readonly stepOverDuration = 0.34;
+  private stepOverTimer = 0;
+  private uphillTime = 0;
+  private breathCooldown = 0;
+
   constructor(
     camera: THREE.PerspectiveCamera,
     domElement: HTMLElement,
@@ -85,6 +91,8 @@ export class FirstPersonController {
     this.lookEnabled = lookEnabled;
     if (!moveEnabled) {
       this.keys.clear();
+      this.stepOverTimer = 0;
+      this.uphillTime = 0;
     }
     if (!lookEnabled) {
       this.isDragging = false;
@@ -132,6 +140,8 @@ export class FirstPersonController {
 
   public sitOnBench(seatPos: THREE.Vector3, lookDirX: number, lookDirZ: number): void {
     this.isSeated = true;
+    this.stepOverTimer = 0;
+    this.uphillTime = 0;
     this.pos.set(seatPos.x, seatPos.y, seatPos.z);
     this.yaw = Math.atan2(-lookDirX, -lookDirZ);
     this.pitch = -0.02;
@@ -170,6 +180,8 @@ export class FirstPersonController {
   ): void {
     if (!this.terrain) return;
     this.isSeated = false;
+    this.stepOverTimer = 0;
+    this.uphillTime = 0;
     this.currentEyeHeight = this.standingEyeHeight;
     const groundY = this.terrain.getHeight(x, z);
     this.pos.set(x, groundY, z);
@@ -233,9 +245,15 @@ export class FirstPersonController {
     const targetEye = this.isSeated ? this.seatedEyeHeight : this.standingEyeHeight;
     this.currentEyeHeight += (targetEye - this.currentEyeHeight) * Math.min(1, clampedDt * 8);
 
+    this.breathCooldown = Math.max(0, this.breathCooldown - clampedDt);
+    if (this.stepOverTimer > 0) {
+      this.stepOverTimer = Math.max(0, this.stepOverTimer - clampedDt);
+    }
+
     let moving = false;
     let speedFactor = 0;
     let isJogging = false;
+    let climbedSlope = 0;
 
     if (this.moveEnabled && !this.isSeated) {
       const turnSpeed = 1.85;
@@ -267,16 +285,60 @@ export class FirstPersonController {
         const currY = this.terrain.getHeight(this.pos.x, this.pos.z);
         const aheadY = this.terrain.getHeight(this.pos.x + dirX * 1.2, this.pos.z + dirZ * 1.2);
         const slope = (aheadY - currY) / 1.2;
+
+        // Steep-slope blocking: project movement along the contour tangent when facing cliffs (> 0.72 grade)
+        let moveDirX = dirX;
+        let moveDirZ = dirZ;
+        let effectiveSlope = slope;
+        if (slope > 0.72) {
+          const gx =
+            (this.terrain.getHeight(this.pos.x + 0.8, this.pos.z) -
+              this.terrain.getHeight(this.pos.x - 0.8, this.pos.z)) /
+            1.6;
+          const gz =
+            (this.terrain.getHeight(this.pos.x, this.pos.z + 0.8) -
+              this.terrain.getHeight(this.pos.x, this.pos.z - 0.8)) /
+            1.6;
+          const gLen = Math.hypot(gx, gz);
+          if (gLen > 1e-4) {
+            const nx = gx / gLen;
+            const nz = gz / gLen;
+            const uphillProj = moveDirX * nx + moveDirZ * nz;
+            if (uphillProj > 0) {
+              moveDirX -= nx * uphillProj;
+              moveDirZ -= nz * uphillProj;
+            }
+            const slideLen = Math.hypot(moveDirX, moveDirZ);
+            if (slideLen > 0.01) {
+              const slideAheadY = this.terrain.getHeight(
+                this.pos.x + (moveDirX / slideLen) * 1.2,
+                this.pos.z + (moveDirZ / slideLen) * 1.2
+              );
+              effectiveSlope = (slideAheadY - currY) / 1.2;
+              if (effectiveSlope > 0.72) {
+                moveDirX = 0;
+                moveDirZ = 0;
+              }
+            } else {
+              moveDirX = 0;
+              moveDirZ = 0;
+            }
+          } else {
+            moveDirX = 0;
+            moveDirZ = 0;
+          }
+        }
+
         const surface = this.terrain.getSurfaceAt(this.pos.x, this.pos.z);
-        const speed = hikingPace(baseSpeed, slope, surface, wet);
+        const speed = hikingPace(baseSpeed, effectiveSlope, surface, wet);
         const step = speed * clampedDt;
         let nextX = THREE.MathUtils.clamp(
-          this.pos.x + dirX * step,
+          this.pos.x + moveDirX * step,
           -(this.terrain.worldHalfSize - 12),
           this.terrain.worldHalfSize - 12
         );
         let nextZ = THREE.MathUtils.clamp(
-          this.pos.z + dirZ * step,
+          this.pos.z + moveDirZ * step,
           -(this.terrain.worldHalfSize - 12),
           this.terrain.worldHalfSize - 12
         );
@@ -297,12 +359,26 @@ export class FirstPersonController {
           speedFactor = Math.sqrt(speed / this.walkSpeed);
 
           if (moving) {
+            climbedSlope = effectiveSlope;
             const milesDelta = this.terrain.metersToDisplayMiles(moved);
             const elev = this.terrain.heightToElevationFt(this.terrain.getHeight(nextX, nextZ));
             this.callbacks.onWalkStep?.(moved, milesDelta, elev, clampedDt);
           }
         }
       }
+    }
+
+    // Subtle uphill exertion breath cue on sustained climbs (no stamina bar or HUD)
+    if (moving && climbedSlope > 0.09) {
+      this.uphillTime += clampedDt;
+      if (this.uphillTime >= 1.8 && this.breathCooldown <= 0) {
+        const gradeEffort = THREE.MathUtils.clamp((climbedSlope - 0.06) / 0.3, 0.2, 1.0);
+        const effort = THREE.MathUtils.clamp(gradeEffort * (isJogging ? 1.25 : 0.85), 0.2, 1.0);
+        this.callbacks.onUphillExertion?.(effort);
+        this.breathCooldown = 5.0;
+      }
+    } else {
+      this.uphillTime = Math.max(0, this.uphillTime - clampedDt * 1.5);
     }
 
     this.isMovingNow = moving;
@@ -339,9 +415,14 @@ export class FirstPersonController {
     const swayYaw = (Math.sin(this.binoSwayPhase * 1.15) * 0.0018 + Math.sin(this.binoSwayPhase * 2.7) * 0.0005) * swayMult;
     const swayPitch = (Math.sin(this.binoSwayPhase * 1.85 + 0.8) * 0.0015 + Math.cos(this.binoSwayPhase * 0.72) * 0.0006) * swayMult;
 
+    const stepOverOffset =
+      this.stepOverTimer > 0
+        ? Math.sin(Math.PI * (1 - this.stepOverTimer / this.stepOverDuration)) * 0.14
+        : 0;
+
     this.camera.position.set(
       this.pos.x,
-      this.pos.y + this.currentEyeHeight + bobOffset,
+      this.pos.y + this.currentEyeHeight + bobOffset + stepOverOffset,
       this.pos.z
     );
     this.camera.rotation.y = this.yaw + swayYaw;
@@ -393,6 +474,15 @@ export class FirstPersonController {
         e.code === 'ArrowRight'
       ) {
         e.preventDefault();
+      }
+      if (
+        e.code === 'Space' &&
+        !e.repeat &&
+        this.moveEnabled &&
+        !this.isSeated &&
+        this.stepOverTimer <= 0
+      ) {
+        this.stepOverTimer = this.stepOverDuration;
       }
       this.keys.add(e.code);
     });

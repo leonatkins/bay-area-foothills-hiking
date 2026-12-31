@@ -5,6 +5,7 @@ import {
   ActionPromptItem,
   DiegeticMode,
   GraphicsQuality,
+  HardwareProbeResult,
   LiveWeatherSnapshot,
   ResolvedLandmark,
   TrailDefinition,
@@ -12,6 +13,8 @@ import {
 import { ActiveTrailWorld, buildTrailWorld } from './world/worldBuilder';
 import { FirstPersonController } from './player/firstPersonController';
 import { ProgressionManager } from './game/progression';
+import { probeGraphicsHardware } from './game/hardwareProbe';
+import { hasSavedPreferences } from './game/storage';
 import { WeatherAndClockSystem } from './weather/liveWeather';
 import { SoundscapeAudio } from './audio/soundscape';
 import { HandRig } from './diegetic/handRig';
@@ -21,7 +24,7 @@ import { TravelCutscene } from './diegetic/travelCutscene';
 import { Journal3D, JournalPrefAction } from './diegetic/journal3d';
 import { Watch3D } from './diegetic/watch3d';
 import { ForecastSheet3D } from './diegetic/forecastSheet3d';
-import { BrassCompass3D, FieldCamera3D } from './diegetic/gear3d';
+import { bayAreaDeclinationDeg, BrassCompass3D, FieldCamera3D } from './diegetic/gear3d';
 import { Binoculars3D } from './diegetic/binoculars3d';
 import { ActionPromptUI } from './ui/actionPrompt';
 import { InteractableBench, InteractableBulletin } from './world/landmarks';
@@ -32,6 +35,7 @@ class BayAreaHikingApp {
   private readonly binoVignetteEl = document.getElementById('binoculars-vignette')!;
 
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly hardwareProbe: HardwareProbeResult;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly controller: FirstPersonController;
@@ -55,6 +59,7 @@ class BayAreaHikingApp {
   private activeWorld: ActiveTrailWorld | null = null;
   private currentWeather: LiveWeatherSnapshot;
   private mode: DiegeticMode = 'hiking';
+  private isPageHidden = false;
 
   // Pointer NDC for physical 3D hand / finger hovering over Backpack, Paper Maps, Journal
   private readonly pointerNDC = new THREE.Vector2(0, 0);
@@ -74,6 +79,9 @@ class BayAreaHikingApp {
   private readonly clock = new THREE.Clock();
   private readonly frustum = new THREE.Frustum();
   private readonly projMatrix = new THREE.Matrix4();
+  private readonly tmpCamPos = new THREE.Vector3();
+  private readonly tmpCamDir = new THREE.Vector3();
+  private readonly tmpToObj = new THREE.Vector3();
 
   constructor() {
     this.progression = new ProgressionManager();
@@ -81,19 +89,24 @@ class BayAreaHikingApp {
     this.audio = new SoundscapeAudio();
     this.promptUI = new ActionPromptUI();
 
-    const prefs = this.progression.getPreferences();
+    let prefs = this.progression.getPreferences();
     this.audio.setPreferences(prefs.masterVolume, prefs.muted);
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: 'high-performance',
     });
+    this.renderer.toneMapping = THREE.AgXToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    this.hardwareProbe = probeGraphicsHardware(this.renderer);
+    if (!hasSavedPreferences()) {
+      this.progression.updatePreferences({ quality: this.hardwareProbe.recommendedMaxQuality });
+      prefs = this.progression.getPreferences();
+    }
     this.applyRendererQuality(prefs.quality);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
     this.viewport.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
@@ -108,6 +121,9 @@ class BayAreaHikingApp {
       },
       onWalkStep: (deltaMeters, deltaMiles, elevFt, dt) => {
         this.progression.onWalkStep(deltaMeters, deltaMiles, elevFt, dt);
+      },
+      onUphillExertion: (effort) => {
+        this.audio.playUphillBreath(effort);
       },
     });
     this.controller.setSensitivity(prefs.mouseSensitivity, prefs.invertY);
@@ -131,6 +147,7 @@ class BayAreaHikingApp {
         this.promptUI.showSubtleNote('Journal entries erased');
       }
     );
+    this.journal.setHardwareProbe(this.hardwareProbe);
     this.watch = new Watch3D();
     this.forecastSheet = new ForecastSheet3D();
     this.compass = new BrassCompass3D();
@@ -163,6 +180,20 @@ class BayAreaHikingApp {
     (window as unknown as Record<string, unknown>).__HIKING_QA__ = {
       isReady: () => Boolean(this.activeWorld),
       getManifest: () => this.activeWorld?.sharedManifest ?? null,
+      getStats: () => ({
+        quality: this.progression.getPreferences().quality,
+        probe: this.hardwareProbe,
+        calls: this.renderer.info.render.calls,
+        triangles: this.renderer.info.render.triangles,
+        geometries: this.renderer.info.memory.geometries,
+        textures: this.renderer.info.memory.textures,
+      }),
+      flipJournalToBackCover: () => {
+        this.setMode('journal');
+        const d = this.progression.getData();
+        while (this.journal.nextPage(d)) {}
+        return this.journal.getSpreadInfo();
+      },
       setQuality: (q: GraphicsQuality) => {
         this.progression.updatePreferences({ quality: q });
         this.applyPreferences();
@@ -228,12 +259,14 @@ class BayAreaHikingApp {
 
   private applyRendererQuality(quality: GraphicsQuality): void {
     const maxPr =
-      quality === 'ultra'
+      quality === 'photorealistic'
         ? 2.0
-        : quality === 'high'
+        : quality === 'ultra'
         ? 1.75
+        : quality === 'high'
+        ? 1.5
         : quality === 'medium'
-        ? 1.35
+        ? 1.25
         : quality === 'low'
         ? 1.0
         : 0.85;
@@ -266,6 +299,7 @@ class BayAreaHikingApp {
     this.activeWorld = world;
     this.controller.setTerrain(world.terrain, world.colliders);
     this.paperMaps.setTrailTerrain(world.terrain);
+    this.compass.setDeclinationDeg(bayAreaDeclinationDeg(trail.lat, trail.lon));
 
     // Sync Trail Bulletin physical paper stacks with persisted state
     for (const b of world.bulletins) {
@@ -499,7 +533,9 @@ class BayAreaHikingApp {
     const unlockAudio = () => this.audio.unlock();
     window.addEventListener('pagehide', () => this.progression.flush());
     document.addEventListener('visibilitychange', () => {
+      this.isPageHidden = document.hidden;
       if (document.hidden) this.progression.flush();
+      else this.clock.getDelta();
     });
     window.addEventListener('blur', () => {
       this.isRestingOnBench = false;
@@ -588,13 +624,14 @@ class BayAreaHikingApp {
         return;
       }
 
-      // 5 Quality Presets via F1-F5 (matching Desktop Edition!)
+      // 6 Quality Presets via F1-F6 (matching Desktop Edition!)
       const presetMap: Record<string, [GraphicsQuality, string]> = {
         F1: ['battery', 'Quality Preset: Battery (F1)'],
         F2: ['low', 'Quality Preset: Low (F2)'],
         F3: ['medium', 'Quality Preset: Medium (F3)'],
         F4: ['high', 'Quality Preset: High (F4)'],
         F5: ['ultra', 'Quality Preset: Ultra (F5)'],
+        F6: ['photorealistic', 'Quality Preset: Photorealistic Max (F6)'],
       };
       if (presetMap[e.code]) {
         e.preventDefault();
@@ -706,10 +743,8 @@ class BayAreaHikingApp {
 
     if (!this.activeWorld) return;
 
-    const camPos = new THREE.Vector3();
-    const camDir = new THREE.Vector3();
-    this.camera.getWorldPosition(camPos);
-    this.camera.getWorldDirection(camDir);
+    this.camera.getWorldPosition(this.tmpCamPos);
+    this.camera.getWorldDirection(this.tmpCamDir);
 
     // Update camera frustum for unobserved 15-minute Trail Bulletin refill checks!
     this.camera.updateMatrixWorld();
@@ -719,14 +754,12 @@ class BayAreaHikingApp {
     );
     this.frustum.setFromProjectionMatrix(this.projMatrix);
 
-    const toObj = new THREE.Vector3();
-
     // 1. Check Trail Bulletins (interaction + 15-min unobserved replenishment)
     let bestBulletinDist = 4.4;
     for (const b of this.activeWorld.bulletins) {
-      toObj.subVectors(b.position, camPos);
-      const dist = toObj.length();
-      const dirDot = dist > 0.01 ? camDir.dot(toObj.clone().divideScalar(dist)) : 1;
+      this.tmpToObj.subVectors(b.position, this.tmpCamPos);
+      const dist = this.tmpToObj.length();
+      const dirDot = dist > 0.01 ? this.tmpCamDir.dot(this.tmpToObj) / dist : 1;
 
       const isObserved = dist < 110 && dirDot > 0.25 && this.frustum.containsPoint(b.position);
       const hasSheetNow = this.weatherClock.checkBulletinRefill(b.id, isObserved);
@@ -895,6 +928,7 @@ class BayAreaHikingApp {
 
   private animate = (): void => {
     requestAnimationFrame(this.animate);
+    if (this.isPageHidden) return;
     const dt = Math.min(this.clock.getDelta(), 0.05);
     const elapsed = this.clock.elapsedTime;
 
@@ -913,6 +947,8 @@ class BayAreaHikingApp {
     this.controller.update(dt, cutscenePose, wet);
     const snap = this.controller.getSnapshot();
 
+    this.audio.updateListener(this.camera);
+
     if (this.activeWorld) {
       this.activeWorld.update(
         dt,
@@ -922,7 +958,8 @@ class BayAreaHikingApp {
         snap.z,
         pacificTime,
         this.currentWeather,
-        () => this.audio.playHawkCry()
+        (pos) => this.audio.playHawkCry(pos),
+        (info) => this.audio.updateAircraft(info)
       );
 
       this.audio.updateAmbient(
@@ -945,7 +982,7 @@ class BayAreaHikingApp {
     this.journal.update(dt);
     this.watch.update(dt, pacificTime, isNightFactor);
     this.forecastSheet.update(dt);
-    this.compass.update(dt, snap.yaw);
+    this.compass.update(dt, snap.yaw, isNightFactor);
     this.fieldCamera.update(dt);
     this.binoculars.update(dt);
 
@@ -958,6 +995,7 @@ class BayAreaHikingApp {
           THREE.MathUtils.lerp(66, this.binoculars.getTargetFov(), zoomBlend)
         );
         this.controller.setBinocularSway(maskOpacity);
+        this.activeWorld?.setBinocularOptics?.(maskOpacity);
         if (maskOpacity > 0.01) {
           this.binoVignetteEl.classList.remove('hidden');
           this.binoVignetteEl.style.opacity = maskOpacity.toFixed(3);
@@ -968,9 +1006,12 @@ class BayAreaHikingApp {
       } else {
         this.controller.resetZoom();
         this.controller.setBinocularSway(0);
+        this.activeWorld?.setBinocularOptics?.(0);
         this.binoVignetteEl.classList.add('hidden');
         this.binoVignetteEl.style.opacity = '0';
       }
+    } else {
+      this.activeWorld?.setBinocularOptics?.(1);
     }
 
     // Update 3D pointing finger raycasts for Backpack, Paper Maps, and Journal

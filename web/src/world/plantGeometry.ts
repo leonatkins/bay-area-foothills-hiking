@@ -319,4 +319,87 @@ export function woodyGeometry(oak:boolean,level:number,variant:number,sockets?:T
   return mesh.finish();
 }
 
-export const plantMaterial = new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
+export const plantMaterial = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
+
+const plantUniforms = {
+  uTime: { value: 0 },
+  uWind: { value: 1.0 },
+  uSunDir: { value: new T.Vector3(-0.6, 0.35, -0.7).normalize() },
+  uSunColor: { value: new T.Color(0xfff1d6) },
+};
+
+plantMaterial.customProgramCacheKey = () => 'plant-sss-breeze-v1';
+plantMaterial.onBeforeCompile = (shader) => {
+  shader.uniforms.uPlantTime = plantUniforms.uTime;
+  shader.uniforms.uPlantWind = plantUniforms.uWind;
+  shader.uniforms.uPlantSunDir = plantUniforms.uSunDir;
+  shader.uniforms.uPlantSunColor = plantUniforms.uSunColor;
+
+  shader.vertexShader =
+    `
+    uniform float uPlantTime;
+    uniform float uPlantWind;
+    varying vec3 vPlantWPos;
+    varying vec3 vPlantTint;
+    ` +
+    shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `
+      #include <begin_vertex>
+      float swayMask = clamp((position.y - 1.1) * 0.25, 0.0, 1.0);
+      vec4 pInst = vec4(0.0, 0.0, 0.0, 1.0);
+      #ifdef USE_INSTANCING
+        pInst = instanceMatrix * pInst;
+      #endif
+      float pPhase = uPlantTime * 1.45 + pInst.x * 0.14 + pInst.z * 0.17 + position.x * 0.35;
+      transformed.x += sin(pPhase) * 0.055 * uPlantWind * swayMask;
+      transformed.z += cos(pPhase * 0.87 + 0.6) * 0.042 * uPlantWind * swayMask;
+      `
+    ).replace(
+      '#include <project_vertex>',
+      `
+      #include <project_vertex>
+      #ifdef USE_INSTANCING
+        vPlantWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;
+      #else
+        vPlantWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+      #endif
+      #ifdef USE_COLOR
+        vPlantTint = color;
+      #else
+        vPlantTint = vec3(0.5);
+      #endif
+      `
+    );
+
+  shader.fragmentShader =
+    `
+    uniform vec3 uPlantSunDir;
+    uniform vec3 uPlantSunColor;
+    varying vec3 vPlantWPos;
+    varying vec3 vPlantTint;
+    ` +
+    shader.fragmentShader.replace(
+      '#include <dithering_fragment>',
+      `
+      // Warm backlit leaf subsurface scattering (weighted by green chroma so bark stays opaque)
+      float leafChroma = clamp((vPlantTint.g - vPlantTint.r * 0.72) * 3.8, 0.0, 1.0);
+      vec3 viewToCam = normalize(cameraPosition - vPlantWPos);
+      float backLit = pow(clamp(dot(-viewToCam, normalize(uPlantSunDir)), 0.0, 1.0), 3.0);
+      gl_FragColor.rgb += vPlantTint * uPlantSunColor * backLit * leafChroma * 0.42;
+      #include <dithering_fragment>
+      `
+    );
+};
+
+export function syncPlantAtmosphere(
+  sunDir: T.Vector3,
+  sunColor: T.Color,
+  elapsed: number,
+  windStrength: number
+): void {
+  plantUniforms.uSunDir.value.copy(sunDir);
+  plantUniforms.uSunColor.value.copy(sunColor);
+  plantUniforms.uTime.value = elapsed;
+  plantUniforms.uWind.value = windStrength;
+}

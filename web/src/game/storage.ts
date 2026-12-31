@@ -27,6 +27,14 @@ export function createEmptyJournal(): JournalData {
   };
 }
 
+export function hasSavedPreferences(): boolean {
+  try {
+    return localStorage.getItem(KEY_JOURNAL) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function loadJournalData(): JournalData {
   try {
     const raw = localStorage.getItem(KEY_JOURNAL);

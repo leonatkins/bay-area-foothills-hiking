@@ -46,12 +46,27 @@ export function wind(
   const sway = { value: 0 };
   const flow = new T.Vector2();
   const grassWind = new T.Vector2();
+  const grassPlayerPos = new T.Vector2(0, 0);
+  const grassFar = { value: 102 };
   const grass = new T.MeshLambertMaterial({ side: T.DoubleSide, vertexColors: true });
+  grass.customProgramCacheKey = () => 'meadow-grass-sss-bend-v2';
   grass.onBeforeCompile = (shader) => {
     shader.uniforms.windTime = sway;
     shader.uniforms.grassWind = { value: grassWind };
+    shader.uniforms.uPlayerXZ = { value: grassPlayerPos };
+    shader.uniforms.uMeadowFar = grassFar;
+    shader.uniforms.uSunDir = { value: rig.lightDirection };
+    shader.uniforms.uSunCol = { value: rig.sun.color };
     shader.vertexShader =
-      'uniform vec2 grassWind; uniform float windTime;\n' +
+      `
+      uniform vec2 grassWind;
+      uniform float windTime;
+      uniform vec2 uPlayerXZ;
+      uniform float uMeadowFar;
+      varying vec3 vGrassWPos;
+      varying float vGrassDistFade;
+      varying float vGrassFlex;
+      ` +
       shader.vertexShader.replace(
         '#include <project_vertex>',
         `
@@ -61,9 +76,41 @@ export function wind(
       float ripple=sin(dot(root,grassWind)/max(.01,length(grassWind))-windTime*2.1);
       float flex=max(0.,blade.y-instanceMatrix[3].y);
       blade.xz+=grassWind*flex*flex*(wind+.65*ripple);
+      // Hiker-boot proximity parting / bending
+      vec2 fromFoot=root-uPlayerXZ;
+      float fDist=length(fromFoot);
+      float push=(1.-smoothstep(0.18,0.92,fDist))*clamp(flex*1.6,0.,1.);
+      if(push>0.001){
+        vec2 pushDir=fDist>0.01?fromFoot/fDist:vec2(1.,0.);
+        blade.xz+=pushDir*push*0.36;
+        blade.y-=push*0.18*flex;
+      }
+      vGrassWPos=blade.xyz;
+      vGrassFlex=clamp(flex*1.8,0.,1.);
+      float camDistG=length(cameraPosition.xz-root);
+      vGrassDistFade=1.-smoothstep(uMeadowFar*0.76,uMeadowFar,camDistG);
       vec4 mvPosition=modelViewMatrix*blade;
       gl_Position=projectionMatrix*mvPosition;
     `
+      );
+    shader.fragmentShader =
+      `
+      uniform vec3 uSunDir;
+      uniform vec3 uSunCol;
+      varying vec3 vGrassWPos;
+      varying float vGrassDistFade;
+      varying float vGrassFlex;
+      ` +
+      shader.fragmentShader.replace(
+        '#include <dithering_fragment>',
+        `
+      if(vGrassDistFade<=0.02)discard;
+      vec3 gV=normalize(cameraPosition-vGrassWPos);
+      float gBack=pow(clamp(dot(-gV,normalize(uSunDir)),0.,1.),3.2);
+      gl_FragColor.rgb+=diffuseColor.rgb*uSunCol*gBack*vGrassFlex*0.38;
+      gl_FragColor.rgb*=mix(0.88,1.0,vGrassDistFade);
+      #include <dithering_fragment>
+      `
       );
   };
   featherShadow(grass);
@@ -153,14 +200,35 @@ export function wind(
     group.add(obj);
   }
 
-  let dustScale = initialQuality === 'battery' ? 0 : initialQuality === 'low' ? 0.45 : 1;
+  function dustScaleForQuality(q: GraphicsQuality): number {
+    switch (q) {
+      case 'battery':
+        return 0;
+      case 'low':
+        return 0.45;
+      case 'medium':
+        return 0.75;
+      case 'high':
+        return 1;
+      case 'ultra':
+        return 1.15;
+      case 'photorealistic':
+        return 1.25;
+    }
+  }
+
+  let dustScale = dustScaleForQuality(initialQuality);
   let leafScale = initialQuality === 'battery' ? 0.4 : 1;
   dust.visible = dustScale > 0;
 
   function setQuality(q: GraphicsQuality) {
-    dustScale = q === 'battery' ? 0 : q === 'low' ? 0.45 : 1;
+    dustScale = dustScaleForQuality(q);
     leafScale = q === 'battery' ? 0.4 : 1;
     dust.visible = dustScale > 0;
+  }
+
+  function setMeadowFar(dist: number) {
+    grassFar.value = Math.max(24, dist);
   }
 
   function particle(large: boolean) {
@@ -233,6 +301,7 @@ export function wind(
       flow.set(-Math.sin(rad) * speedMs, Math.cos(rad) * speedMs);
     }
     grassWind.copy(flow).multiplyScalar(windRatio(0.35) * 0.14).clampLength(0, 0.27);
+    grassPlayerPos.set(playerX, playerZ);
     time += dt * Math.min(2, 0.55 + 0.26 * flow.length());
     sway.value = time;
 
@@ -374,5 +443,5 @@ export function wind(
     container.remove(group);
   }
 
-  return { grass, update, setQuality, dispose };
+  return { grass, update, setQuality, setMeadowFar, dispose };
 }

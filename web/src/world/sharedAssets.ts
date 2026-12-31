@@ -179,7 +179,9 @@ export function loadDishBundle(): Promise<SharedDishBundleData> {
  * into a single ultra-fast merged BufferGeometry mesh with Stanford terracotta roofs, Palo Alto gables,
  * and crisp architectural window-band UVs — legible clearly when zoomed in with Binoculars!
  */
-export async function buildProceduralRealBayBuildings(): Promise<THREE.Mesh> {
+export async function buildProceduralRealBayBuildings(
+  buildingNightUniform: { value: number } = { value: 0 }
+): Promise<THREE.Mesh> {
   const res = await fetch(assetUrl('common/vista/bay_buildings.bin'));
   const buf = await res.arrayBuffer();
   const dv = new DataView(buf);
@@ -190,10 +192,14 @@ export async function buildProceduralRealBayBuildings(): Promise<THREE.Mesh> {
   const maxIdx = count * 42;
   const pos = new Float32Array(maxVerts * 3);
   const uvs = new Float32Array(maxVerts * 2);
+  const cols = new Float32Array(maxVerts * 3);
   const idx = new Uint32Array(maxIdx);
 
   let vCur = 0;
   let iCur = 0;
+  let curR = 1;
+  let curG = 1;
+  let curB = 1;
 
   const pushV = (x: number, y: number, z: number, u: number, v: number): number => {
     const id = vCur++;
@@ -202,6 +208,9 @@ export async function buildProceduralRealBayBuildings(): Promise<THREE.Mesh> {
     pos[id * 3 + 2] = z;
     uvs[id * 2] = u;
     uvs[id * 2 + 1] = v;
+    cols[id * 3] = curR;
+    cols[id * 3 + 1] = curG;
+    cols[id * 3 + 2] = curB;
     return id;
   };
   const pushT = (a: number, b: number, c: number) => {
@@ -229,7 +238,15 @@ export async function buildProceduralRealBayBuildings(): Promise<THREE.Mesh> {
     const ca = Math.cos(yaw);
     const sa = Math.sin(yaw);
 
-    // Local corners in (east, north)
+    // Deterministic per-building stucco/sandstone/warm-grey variation
+    const hash = Math.sin(i * 12.9898 + e * 0.013 + n * 0.017) * 43758.5453;
+    const frac = hash - Math.floor(hash);
+    const warm = 0.84 + frac * 0.28;
+    const cool = 0.88 + ((i * 29) % 19) * 0.012;
+    curR = Math.min(1.12, warm);
+    curG = Math.min(1.08, warm * 0.96 + (cool - 0.95) * 0.35);
+    curB = Math.min(1.06, cool * (style === 2 ? 1.05 : 0.92));
+
     const corners: [number, number][] = [
       [-hw, -hd],
       [hw, -hd],
@@ -261,7 +278,12 @@ export async function buildProceduralRealBayBuildings(): Promise<THREE.Mesh> {
       pushT(a, c, dd);
     }
 
-    // Roof (terracotta red tile / slate gable / flat commercial)
+    // Subtle roof tint shift (warmer terracotta / cooler slate)
+    const roofTint = roof === 1 || roof === 2 ? 0.95 + (frac - 0.5) * 0.22 : 0.86 + frac * 0.18;
+    curR = roofTint * (roof === 1 ? 1.08 : 0.96);
+    curG = roofTint * (roof === 1 ? 0.92 : 0.97);
+    curB = roofTint * (roof === 1 ? 0.86 : 1.0);
+
     const ru0 = style * 0.25 + 0.01;
     const ru1 = style * 0.25 + 0.24;
     const rv0 = 0.02;
@@ -306,16 +328,45 @@ export async function buildProceduralRealBayBuildings(): Promise<THREE.Mesh> {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos.subarray(0, vCur * 3), 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs.subarray(0, vCur * 2), 2));
+  geo.setAttribute('color', new THREE.BufferAttribute(cols.subarray(0, vCur * 3), 3));
   geo.setIndex(new THREE.BufferAttribute(idx.subarray(0, iCur), 1));
   geo.computeVertexNormals();
 
   const atlasTex = getSharedTexture('common/vista/building_atlas.webp', true, 8, false);
   const mat = new THREE.MeshStandardMaterial({
     map: atlasTex,
+    vertexColors: true,
     roughness: 0.78,
     metalness: 0.08,
     side: THREE.DoubleSide,
   });
+  mat.customProgramCacheKey = () => 'bay-osm-buildings-night-v1';
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uNight = buildingNightUniform;
+    shader.vertexShader = `varying vec3 vBldgWPos;\n` + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `
+      #include <begin_vertex>
+      vBldgWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+      `
+    );
+    shader.fragmentShader =
+      `uniform float uNight;\nvarying vec3 vBldgWPos;\n` +
+      shader.fragmentShader.replace(
+        '#include <emissivemap_fragment>',
+        `
+        #include <emissivemap_fragment>
+        if (uNight > 0.04) {
+          float isWall = step(0.49, vMapUv.y);
+          vec2 winCell = floor(vec2(vBldgWPos.x + vBldgWPos.z, vBldgWPos.y) * vec2(0.14, 0.28));
+          float wHash = fract(sin(dot(winCell, vec2(127.1, 311.7))) * 43758.5453);
+          float lit = step(0.76, wHash) * isWall;
+          vec3 winCol = mix(vec3(1.0, 0.78, 0.45), vec3(0.85, 0.92, 1.0), fract(wHash * 7.3));
+          totalEmissiveRadiance += winCol * lit * uNight * 0.75;
+        }
+        `
+      );
+  };
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'RealOSM_BayAreaBuildings';
   mesh.frustumCulled = false;
@@ -328,7 +379,13 @@ export interface SharedDishPropsResult {
   benches: InteractableBench[];
   beacons: THREE.Mesh[];
   setQuality(q: GraphicsQuality): void;
-  update(elapsedSeconds: number, windMph: number): void;
+  update(
+    elapsedSeconds: number,
+    windMph: number,
+    isNightFactor?: number,
+    sunDir?: THREE.Vector3,
+    sunColor?: THREE.Color
+  ): void;
   dispose(): void;
 }
 
@@ -344,6 +401,8 @@ export function qualityGrassMultiplier(q: GraphicsQuality): number {
       return 1.15;
     case 'ultra':
       return 1.5;
+    case 'photorealistic':
+      return 1.75;
   }
 }
 
@@ -405,6 +464,9 @@ export async function buildSharedDishObjectsAndVista(
   const beacons: THREE.Mesh[] = [];
   const scalableGrassMeshes: { mesh: THREE.InstancedMesh; fullCount: number }[] = [];
   const windUniforms = { uTime: { value: 0 }, uWind: { value: 1.0 } };
+  const buildingNightUniform = { value: 0 };
+  const bayWaterSunDir = { value: new THREE.Vector3(-0.6, 0.3, -0.7).normalize() };
+  const bayWaterSunColor = { value: new THREE.Color(0xfff1d6) };
 
   const season = getLiveBayAreaSeason();
 
@@ -416,7 +478,7 @@ export async function buildSharedDishObjectsAndVista(
   const [backdropScene, heroScene, buildingsMesh] = await Promise.all([
     loadSharedModel('common/vista/bay_backdrop.glb'),
     loadSharedModel('common/vista/bay_hero_landmarks.glb'),
-    buildProceduralRealBayBuildings(),
+    buildProceduralRealBayBuildings(buildingNightUniform),
   ]);
   const backdropClone = backdropScene.clone(true);
   backdropClone.traverse((o) => {
@@ -424,10 +486,67 @@ export async function buildSharedDishObjectsAndVista(
       o.frustumCulled = false;
       o.receiveShadow = false;
       o.castShadow = false;
+      const meshName = o.name.toLowerCase();
       const mats = Array.isArray(o.material) ? o.material : [o.material];
-      for (const m of mats) {
-        if (m) m.side = THREE.DoubleSide;
-      }
+      const newMats = mats.map((orig) => {
+        if (!orig) return orig;
+        const m = orig.clone();
+        m.side = THREE.DoubleSide;
+        const mName = (m.name || '').toLowerCase();
+        const isBlueWater =
+          m instanceof THREE.MeshStandardMaterial &&
+          m.color.b > m.color.r * 1.25 &&
+          m.color.b > 0.14;
+        if (
+          m instanceof THREE.MeshStandardMaterial &&
+          (meshName.includes('water') || meshName.includes('bay') || mName.includes('water') || mName.includes('bay') || isBlueWater)
+        ) {
+          m.roughness = 0.2;
+          m.metalness = 0.25;
+          m.customProgramCacheKey = () => 'sf-bay-water-anim-v1';
+          m.onBeforeCompile = (shader) => {
+            shader.uniforms.uTime = windUniforms.uTime;
+            shader.uniforms.uNight = buildingNightUniform;
+            shader.uniforms.uSunDir = bayWaterSunDir;
+            shader.uniforms.uSunColor = bayWaterSunColor;
+            shader.vertexShader =
+              `varying vec3 vBayWPos;\n` +
+              shader.vertexShader.replace(
+                '#include <begin_vertex>',
+                `
+                #include <begin_vertex>
+                vBayWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+                `
+              );
+            shader.fragmentShader =
+              `
+              uniform float uTime, uNight;
+              uniform vec3 uSunDir, uSunColor;
+              varying vec3 vBayWPos;
+              ` +
+              shader.fragmentShader.replace(
+                '#include <dithering_fragment>',
+                `
+                vec3 V = normalize(cameraPosition - vBayWPos);
+                vec2 wp = vBayWPos.xz * 0.018;
+                float w1 = sin(wp.x * 2.1 + wp.y * 1.4 + uTime * 1.15);
+                float w2 = cos(wp.x * -1.7 + wp.y * 2.9 - uTime * 0.85);
+                float w3 = sin(wp.x * 4.3 + wp.y * 3.7 + uTime * 1.75);
+                vec3 wNorm = normalize(vec3((w1 + w3 * 0.4) * 0.06, 1.0, (w2 + w3 * 0.35) * 0.06));
+                float fresnel = pow(1.0 - max(0.0, dot(wNorm, V)), 4.0);
+                vec3 H = normalize(normalize(uSunDir) + V);
+                float glitter = pow(max(0.0, dot(wNorm, H)), 180.0) * (1.0 - uNight * 0.72);
+                vec3 skyRefl = mix(vec3(0.46, 0.62, 0.82), vec3(0.04, 0.07, 0.14), uNight);
+                gl_FragColor.rgb = mix(gl_FragColor.rgb, skyRefl, fresnel * 0.52);
+                gl_FragColor.rgb += uSunColor * glitter * 1.35;
+                #include <dithering_fragment>
+                `
+              );
+          };
+        }
+        return m;
+      });
+      o.material = Array.isArray(o.material) ? newMats : newMats[0];
     }
   });
   const heroClone = heroScene.clone(true);
@@ -436,7 +555,209 @@ export async function buildSharedDishObjectsAndVista(
       o.frustumCulled = false;
     }
   });
-  vistaGroup.add(backdropClone, heroClone, buildingsMesh);
+
+  // Replace stair-stepped sub-pixel-thin distant bridge boxes (3.8-4.5 m tall at 10-21 km)
+  // with smooth continuous arched girders and evenly grounded piers extending below Bay water (y=-101.12).
+  const bridgeMat = new THREE.MeshStandardMaterial({
+    color: 0xc4cbd2,
+    roughness: 0.9,
+    metalness: 0.02,
+    side: THREE.DoubleSide,
+  });
+  const tmpBox = new THREE.Box3();
+  const buildContinuousBridge = (prefix: string, deckHalfH: number, deckHalfW: number, pierW: number) => {
+    const decks: { idx: number; center: THREE.Vector3 }[] = [];
+    const toHide: THREE.Object3D[] = [];
+    heroClone.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      if (o.name.startsWith(`${prefix}Deck_`)) {
+        const idx = parseInt(o.name.slice(`${prefix}Deck_`.length), 10);
+        if (!Number.isNaN(idx)) {
+          tmpBox.setFromObject(o);
+          const center = new THREE.Vector3();
+          tmpBox.getCenter(center);
+          decks.push({ idx, center });
+          toHide.push(o);
+        }
+      } else if (o.name.startsWith(`${prefix}Pier_`)) {
+        toHide.push(o);
+      }
+    });
+    if (decks.length < 2) return;
+    decks.sort((a, b) => a.idx - b.idx);
+    for (const o of toHide) o.visible = false;
+
+    const centers = decks.map((d) => d.center);
+    const startExt = centers[0].clone().sub(centers[1]).multiplyScalar(0.5).add(centers[0]);
+    const endExt = centers[centers.length - 1]
+      .clone()
+      .sub(centers[centers.length - 2])
+      .multiplyScalar(0.5)
+      .add(centers[centers.length - 1]);
+    const stations = [startExt, ...centers, endExt];
+
+    const pos: number[] = [];
+    const idxArr: number[] = [];
+    const pushQuad = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3) => {
+      const base = pos.length / 3;
+      pos.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, d.x, d.y, d.z);
+      idxArr.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    };
+
+    const up = new THREE.Vector3(0, 1, 0);
+    const tangent = new THREE.Vector3();
+    const right = new THREE.Vector3();
+    const ringPts: THREE.Vector3[][] = [];
+    for (let i = 0; i < stations.length; i++) {
+      const pPrev = stations[Math.max(0, i - 1)];
+      const pNext = stations[Math.min(stations.length - 1, i + 1)];
+      tangent.subVectors(pNext, pPrev);
+      tangent.y = 0;
+      if (tangent.lengthSq() < 1e-6) tangent.set(1, 0, 0);
+      tangent.normalize();
+      right.crossVectors(tangent, up).normalize();
+      const s = stations[i];
+      ringPts.push([
+        s.clone().addScaledVector(right, -deckHalfW).add(new THREE.Vector3(0, deckHalfH, 0)),
+        s.clone().addScaledVector(right, deckHalfW).add(new THREE.Vector3(0, deckHalfH, 0)),
+        s.clone().addScaledVector(right, deckHalfW).add(new THREE.Vector3(0, -deckHalfH, 0)),
+        s.clone().addScaledVector(right, -deckHalfW).add(new THREE.Vector3(0, -deckHalfH, 0)),
+      ]);
+    }
+    for (let i = 0; i < ringPts.length - 1; i++) {
+      const r0 = ringPts[i];
+      const r1 = ringPts[i + 1];
+      for (let k = 0; k < 4; k++) {
+        const k2 = (k + 1) & 3;
+        pushQuad(r0[k], r0[k2], r1[k2], r1[k]);
+      }
+    }
+
+    // Grounded concrete piers under every deck station reaching 5 m below SFBayWater (y=-101.12).
+    const waterFloorY = -106.5;
+    const pHalfT = pierW * 0.5;
+    const pHalfR = deckHalfW * 0.85;
+    for (let i = 0; i < centers.length; i++) {
+      const c = centers[i];
+      const pPrev = stations[i];
+      const pNext = stations[i + 2];
+      tangent.subVectors(pNext, pPrev);
+      tangent.y = 0;
+      tangent.normalize();
+      right.crossVectors(tangent, up).normalize();
+      const topY = c.y - deckHalfH * 0.3;
+      const mk = (st: number, sr: number, y: number) =>
+        new THREE.Vector3(c.x, y, c.z).addScaledVector(tangent, st).addScaledVector(right, sr);
+      const b0 = mk(-pHalfT, -pHalfR, waterFloorY);
+      const b1 = mk(pHalfT, -pHalfR, waterFloorY);
+      const b2 = mk(pHalfT, pHalfR, waterFloorY);
+      const b3 = mk(-pHalfT, pHalfR, waterFloorY);
+      const t0 = mk(-pHalfT, -pHalfR, topY);
+      const t1 = mk(pHalfT, -pHalfR, topY);
+      const t2 = mk(pHalfT, pHalfR, topY);
+      const t3 = mk(-pHalfT, pHalfR, topY);
+      pushQuad(b0, b1, t1, t0);
+      pushQuad(b1, b2, t2, t1);
+      pushQuad(b2, b3, t3, t2);
+      pushQuad(b3, b0, t0, t3);
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idxArr);
+    geo.computeVertexNormals();
+    const bridgeMesh = new THREE.Mesh(geo, bridgeMat);
+    bridgeMesh.name = `${prefix}ContinuousSpan`;
+    bridgeMesh.frustumCulled = false;
+    bridgeMesh.castShadow = false;
+    bridgeMesh.receiveShadow = false;
+    heroClone.add(bridgeMesh);
+  };
+  buildContinuousBridge('Dumbarton_', 4.4, 14.0, 12.0);
+  buildContinuousBridge('SanMateo_', 5.2, 16.0, 14.0);
+
+  // Geographically grounded Bay valley / US-101 / I-280 / Dumbarton & San Mateo bridge lights at night
+  const nlPositions: number[] = [];
+  const nlColors: number[] = [];
+  const nlSizes: number[] = [];
+  let nlSeed = 0x2468ace1;
+  const nlRnd = () => {
+    nlSeed = (nlSeed * 1664525 + 1013904223) >>> 0;
+    return nlSeed / 4294967296;
+  };
+  const pushLight = (x: number, y: number, z: number, r: number, g: number, b: number, sz: number) => {
+    nlPositions.push(x, y, z);
+    nlColors.push(r, g, b);
+    nlSizes.push(sz);
+  };
+  const baseValleyY = -bundle.manifest.midElevM + 8;
+
+  // Palo Alto / Stanford / Menlo Park / East Bay plain city grid glow
+  for (let i = 0; i < 1050; i++) {
+    const eastBay = i >= 700;
+    const x = eastBay ? 9500 + nlRnd() * 7500 : 1200 + nlRnd() * 4800;
+    const z = (nlRnd() - 0.5) * (eastBay ? 18000 : 13500) - 1800;
+    const y = eastBay ? baseValleyY + 6 + nlRnd() * 90 : baseValleyY + nlRnd() * 14;
+    const warm = nlRnd();
+    if (warm > 0.28) pushLight(x, y, z, 1.0, 0.78, 0.44, 2.0 + nlRnd() * 1.8);
+    else pushLight(x, y, z, 0.88, 0.94, 1.0, 1.8 + nlRnd() * 1.4);
+  }
+  // US-101 corridor & I-280 peninsula ribbon
+  for (let i = 0; i < 150; i++) {
+    const f = i / 150;
+    const z101 = -9500 + f * 18000;
+    const x101 = 3850 + Math.sin(f * 3.1) * 900;
+    pushLight(x101 + (nlRnd() - 0.5) * 45, baseValleyY + 4, z101, 1.0, 0.84, 0.56, 2.8);
+    const z280 = -9000 + f * 17000;
+    const x280 = -1650 + Math.cos(f * 2.7) * 550;
+    pushLight(x280 + (nlRnd() - 0.5) * 40, baseValleyY + 48, z280, 1.0, 0.86, 0.62, 2.4);
+  }
+  // Dumbarton Bridge & San Mateo-Hayward Bridge amber deck spans
+  for (let i = 0; i < 42; i++) {
+    const f = i / 41;
+    pushLight(5400 + f * 4200, baseValleyY + 8, -3200 - f * 900, 1.0, 0.72, 0.32, 2.6);
+    pushLight(4800 + f * 5200, baseValleyY + 9, -8600 - f * 1200, 1.0, 0.72, 0.32, 2.5);
+  }
+  // East Bay / Peninsula ridge red aviation beacons
+  for (let i = 0; i < 12; i++) {
+    pushLight(12500 + nlRnd() * 4500, baseValleyY + 240 + nlRnd() * 340, -8000 + nlRnd() * 14000, 1.0, 0.22, 0.16, 3.6);
+  }
+
+  const nlGeo = new THREE.BufferGeometry();
+  nlGeo.setAttribute('position', new THREE.Float32BufferAttribute(nlPositions, 3));
+  nlGeo.setAttribute('color', new THREE.Float32BufferAttribute(nlColors, 3));
+  nlGeo.setAttribute('aSize', new THREE.Float32BufferAttribute(nlSizes, 1));
+  const nlMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: { uOpacity: buildingNightUniform },
+    vertexShader: `
+      attribute vec3 color;
+      attribute float aSize;
+      varying vec3 vColor;
+      void main() {
+        vColor = color;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = aSize;
+      }`,
+    fragmentShader: `
+      uniform float uOpacity;
+      varying vec3 vColor;
+      void main() {
+        vec2 d = gl_PointCoord - 0.5;
+        float r2 = dot(d, d);
+        if (r2 > 0.25) discard;
+        float g = exp(-r2 * 14.0);
+        gl_FragColor = vec4(vColor * g, uOpacity * g * 0.9);
+      }`,
+  });
+  const nightLights = new THREE.Points(nlGeo, nlMat);
+  nightLights.name = 'BayNightLights';
+  nightLights.frustumCulled = false;
+  nightLights.visible = false;
+
+  vistaGroup.add(backdropClone, heroClone, buildingsMesh, nightLights);
 
   // 2. Group instances by asset type and load all required shared GLB models in parallel!
   //    Hybrid flora hand-off: procedural 4-LOD oaks, brush, and 3-species meadow replace GLB
@@ -507,16 +828,35 @@ export async function buildSharedDishObjectsAndVista(
           if (o instanceof THREE.Mesh) {
             o.castShadow = true;
             o.receiveShadow = true;
+            const meshName = (o.name || '').toLowerCase();
+            const tuneHeroMat = (m: THREE.Material) => {
+              const cm = m.clone();
+              if (cm instanceof THREE.MeshStandardMaterial) {
+                featherShadow(cm);
+                if (name === 'landmark_stanford_dish') {
+                  const matName = (cm.name || '').toLowerCase();
+                  if (matName.includes('steellight') || meshName.includes('steellight')) {
+                    // Prevent unshadowed midday sun specular along the horizontal back-truss spoke
+                    // from reading as a neon-white bar across the shadowed Dish back.
+                    cm.roughness = 0.82;
+                    cm.metalness = 0.16;
+                    cm.color.multiplyScalar(0.74);
+                  } else if (matName.includes('steeldark') || meshName.includes('steeldark')) {
+                    cm.roughness = 0.76;
+                    cm.metalness = 0.26;
+                  } else if (matName.includes('dishaluminum') || meshName.includes('reflector')) {
+                    cm.roughness = 0.72;
+                    cm.metalness = 0.14;
+                    cm.color.multiplyScalar(0.92);
+                  }
+                }
+              }
+              return cm;
+            };
             if (Array.isArray(o.material)) {
-              o.material = o.material.map((m) => {
-                const cm = m.clone();
-                if (cm instanceof THREE.MeshStandardMaterial) featherShadow(cm);
-                return cm;
-              });
+              o.material = o.material.map(tuneHeroMat);
             } else if (o.material) {
-              const cm = (o.material as THREE.Material).clone();
-              if (cm instanceof THREE.MeshStandardMaterial) featherShadow(cm);
-              o.material = cm;
+              o.material = tuneHeroMat(o.material as THREE.Material);
             }
           }
         });
@@ -681,15 +1021,29 @@ export async function buildSharedDishObjectsAndVista(
     benches,
     beacons,
     setQuality: applyQuality,
-    update(elapsedSeconds: number, windMph: number) {
+    update(
+      elapsedSeconds: number,
+      windMph: number,
+      isNightFactor = 0,
+      sunDir?: THREE.Vector3,
+      sunColor?: THREE.Color
+    ) {
       windUniforms.uTime.value = elapsedSeconds;
       windUniforms.uWind.value = THREE.MathUtils.clamp(windMph / 8, 0.45, 2.8);
+      buildingNightUniform.value = THREE.MathUtils.smoothstep(isNightFactor, 0.12, 0.85);
+      nightLights.visible = isNightFactor > 0.08;
+      if (sunDir) bayWaterSunDir.value.copy(sunDir);
+      if (sunColor) bayWaterSunColor.value.copy(sunColor);
     },
     dispose() {
+      nlGeo.dispose();
+      nlMat.dispose();
       group.traverse((obj) => {
         if (obj instanceof THREE.Mesh || obj instanceof THREE.InstancedMesh) {
           if (obj instanceof THREE.InstancedMesh) obj.dispose();
-          if (obj.name === 'RealOSM_BayAreaBuildings') obj.geometry.dispose();
+          if (obj.name === 'RealOSM_BayAreaBuildings' || obj.name.endsWith('ContinuousSpan')) {
+            obj.geometry.dispose();
+          }
           if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
           else obj.material?.dispose();
         }
