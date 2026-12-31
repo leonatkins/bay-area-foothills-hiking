@@ -4,10 +4,19 @@ import { GraphicsQuality } from '../types';
 import { CollisionWorld } from './colliders';
 import { InteractableBench, InteractableBulletin } from './landmarks';
 import { getLiveBayAreaSeason } from '../weather/season';
+import { featherShadow } from './vision';
 
 export const SHARED_ASSET_BASE: string =
   (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_ASSET_BASE_URL ||
   '/shared';
+
+// Only the portable build injects this local data URL table. Hosted builds stream normally.
+function assetUrl(path: string): string {
+  const embedded = (window as Window & { __HIKE_ASSETS__?: Record<string, string> }).__HIKE_ASSETS__;
+  if (!embedded) return `${SHARED_ASSET_BASE}/${path}`;
+  if (!embedded[path]) throw new Error(`Missing portable asset: ${path}`);
+  return embedded[path];
+}
 
 export interface VerificationShotSpec {
   id: string;
@@ -90,7 +99,7 @@ export function getSharedTexture(
     existing.anisotropy = anisotropy;
     return existing;
   }
-  const tex = texLoader.load(`${SHARED_ASSET_BASE}/${relPath}`);
+  const tex = texLoader.load(assetUrl(relPath));
   tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   tex.wrapS = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
   tex.wrapT = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
@@ -112,7 +121,7 @@ export function loadSharedModel(relPath: string): Promise<THREE.Group> {
   if (existing) return existing;
   const p = new Promise<THREE.Group>((resolve, reject) => {
     gltfLoader.load(
-      `${SHARED_ASSET_BASE}/${relPath}`,
+      assetUrl(relPath),
       (gltf) => resolve(gltf.scene),
       undefined,
       (err) => reject(err)
@@ -126,9 +135,9 @@ export function loadDishBundle(): Promise<SharedDishBundleData> {
   if (cachedDishBundle) return cachedDishBundle;
   cachedDishBundle = (async () => {
     const [manifestRes, heightRes, instRes] = await Promise.all([
-      fetch(`${SHARED_ASSET_BASE}/dish/dish_manifest.json`),
-      fetch(`${SHARED_ASSET_BASE}/dish/height_513.bin`),
-      fetch(`${SHARED_ASSET_BASE}/dish/dish_instances.bin`),
+      fetch(assetUrl('dish/dish_manifest.json')),
+      fetch(assetUrl('dish/height_513.bin')),
+      fetch(assetUrl('dish/dish_instances.bin')),
     ]);
     if (!manifestRes.ok || !heightRes.ok || !instRes.ok) {
       throw new Error('Failed to load Stanford Dish shared bundle');
@@ -171,7 +180,7 @@ export function loadDishBundle(): Promise<SharedDishBundleData> {
  * and crisp architectural window-band UVs — legible clearly when zoomed in with Binoculars!
  */
 export async function buildProceduralRealBayBuildings(): Promise<THREE.Mesh> {
-  const res = await fetch(`${SHARED_ASSET_BASE}/common/vista/bay_buildings.bin`);
+  const res = await fetch(assetUrl('common/vista/bay_buildings.bin'));
   const buf = await res.arrayBuffer();
   const dv = new DataView(buf);
   const count = dv.getUint32(4, true);
@@ -338,6 +347,46 @@ export function qualityGrassMultiplier(q: GraphicsQuality): number {
   }
 }
 
+// The boulder scans contain positions and indices only. Project the same
+// Franciscan rock samples as the terrain with continuous scale across instances.
+function applyRockSurface(material: THREE.MeshStandardMaterial) {
+  const albedo = getSharedTexture('common/textures/T_FranciscanRock_Albedo.webp', true, 8);
+  material.roughness = 0.93;
+  material.metalness = 0;
+  material.flatShading = false;
+  material.onBeforeCompile = shader => {
+    shader.uniforms.uRockColor = { value: albedo };
+    const varyings = 'varying vec3 vRockPos; varying vec3 vRockNormal;\n';
+    shader.vertexShader = varyings + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      vRockPos = (instanceMatrix * vec4(position, 1.0)).xyz;
+      vRockNormal = normalize(mat3(instanceMatrix) * normal);
+    `);
+    shader.fragmentShader = varyings + 'uniform sampler2D uRockColor;\n' +
+      shader.fragmentShader.replace('#include <map_fragment>', `
+        vec3 weights = pow(abs(normalize(vRockNormal)), vec3(4.0));
+        weights /= max(0.0001, dot(weights, vec3(1.0)));
+        vec3 p = vRockPos * 0.14;
+        diffuseColor.rgb = texture2D(uRockColor, p.yz).rgb * weights.x
+                         + texture2D(uRockColor, p.xz).rgb * weights.y
+                         + texture2D(uRockColor, p.xy).rgb * weights.z;
+      `);
+  };
+}
+
+// Give static scans local bounds so both the player and the sun can cull whole
+// groups. Keep original placement, geometry and shadow casters at every distance.
+function staticCells(instances: ParsedInstance[]): ParsedInstance[][] {
+  const cells = new Map<string, ParsedInstance[]>();
+  for (const instance of instances) {
+    const key = Math.floor(instance.east / 128) + ',' + Math.floor(instance.north / 128);
+    const cell = cells.get(key);
+    if (cell) cell.push(instance);
+    else cells.set(key, [instance]);
+  }
+  return [...cells.values()];
+}
+
 /**
  * Populates the real 2km Stanford Dish terrain with the EXACT shared GLB flora, boulders,
  * 46m Stanford Dish telescope, trail furniture, outer ranch perimeter fences, AND
@@ -390,13 +439,25 @@ export async function buildSharedDishObjectsAndVista(
   vistaGroup.add(backdropClone, heroClone, buildingsMesh);
 
   // 2. Group instances by asset type and load all required shared GLB models in parallel!
+  //    Hybrid flora hand-off: procedural 4-LOD oaks, brush, and 3-species meadow replace GLB
+  //    flora visually, while oak trunk colliders remain registered from the Dish manifest.
   const { assetTypes, instances } = bundle.manifest ? { assetTypes: bundle.manifest.assetTypes, instances: bundle.instances } : { assetTypes: [], instances: [] };
+  const isProceduralFlora = (name: string) =>
+    name.startsWith('oak_') ||
+    name.startsWith('wild_oat') ||
+    name.startsWith('grass_') ||
+    name.startsWith('coyote_brush') ||
+    name.startsWith('shrub_') ||
+    name === 'wildflower_patch';
   const byType = new Map<string, ParsedInstance[]>();
   for (const inst of instances) {
     const name = assetTypes[inst.typeId];
     if (!name) continue;
-    // Live Bay Area calendar Season controls spring wildflowers!
-    if (name === 'wildflower_patch' && season.wildflowerBloom < 0.05) continue;
+    if (name.startsWith('oak_')) {
+      colliders.addCircle(inst.east, -inst.north, 0.58 * inst.scale);
+      continue;
+    }
+    if (isProceduralFlora(name)) continue;
     let list = byType.get(name);
     if (!list) {
       list = [];
@@ -446,6 +507,17 @@ export async function buildSharedDishObjectsAndVista(
           if (o instanceof THREE.Mesh) {
             o.castShadow = true;
             o.receiveShadow = true;
+            if (Array.isArray(o.material)) {
+              o.material = o.material.map((m) => {
+                const cm = m.clone();
+                if (cm instanceof THREE.MeshStandardMaterial) featherShadow(cm);
+                return cm;
+              });
+            } else if (o.material) {
+              const cm = (o.material as THREE.Material).clone();
+              if (cm instanceof THREE.MeshStandardMaterial) featherShadow(cm);
+              o.material = cm;
+            }
           }
         });
         group.add(clone);
@@ -506,6 +578,10 @@ export async function buildSharedDishObjectsAndVista(
           ? obj.material[0].clone()
           : (obj.material as THREE.Material).clone();
         if (clonedMat instanceof THREE.MeshStandardMaterial) {
+          if (isBoulder && !clonedMat.map) {
+            if (!obj.geometry.hasAttribute('normal')) obj.geometry.computeVertexNormals();
+            applyRockSurface(clonedMat);
+          }
           if (isGrass || name.includes('Leaf') || clonedMat.alphaTest > 0 || clonedMat.transparent) {
             clonedMat.alphaTest = Math.max(clonedMat.alphaTest || 0.35, 0.35);
             clonedMat.transparent = false;
@@ -535,49 +611,52 @@ export async function buildSharedDishObjectsAndVista(
               );
             };
           }
+          if (isBoulder || isFence) {
+            featherShadow(clonedMat);
+          }
         }
         subMeshes.push({ geo: obj.geometry, mat: clonedMat, localMat: obj.matrixWorld.clone() });
       }
     });
 
-    for (const sub of subMeshes) {
-      const imesh = new THREE.InstancedMesh(sub.geo, sub.mat, list.length);
-      imesh.castShadow = !isGrass && !isFence;
-      imesh.receiveShadow = !isGrass;
-      imesh.frustumCulled = false;
+    const staticScan = isBoulder || name.startsWith('shrub_cc0_');
+    const batches = staticScan ? staticCells(list) : [list];
+    for (const batch of batches) {
+      for (const sub of subMeshes) {
+        const imesh = new THREE.InstancedMesh(sub.geo, sub.mat, batch.length);
+        imesh.castShadow = !isGrass && !isFence;
+        imesh.receiveShadow = !isGrass;
+        imesh.frustumCulled = staticScan;
 
-      const tmpMat = new THREE.Matrix4();
-      for (let i = 0; i < list.length; i++) {
-        const inst = list[i];
-        dummy.position.set(inst.east, inst.z, -inst.north);
-        dummy.rotation.set(0, -inst.yawRad, 0);
-        dummy.scale.setScalar(inst.scale);
-        dummy.updateMatrix();
-        tmpMat.multiplyMatrices(dummy.matrix, sub.localMat);
-        imesh.setMatrixAt(i, tmpMat);
+        const tmpMat = new THREE.Matrix4();
+        for (let i = 0; i < batch.length; i++) {
+          const inst = batch[i];
+          dummy.position.set(inst.east, inst.z, -inst.north);
+          dummy.rotation.set(0, -inst.yawRad, 0);
+          dummy.scale.setScalar(inst.scale);
+          dummy.updateMatrix();
+          tmpMat.multiplyMatrices(dummy.matrix, sub.localMat);
+          imesh.setMatrixAt(i, tmpMat);
 
-        // Subtle organic per-instance color variation so groves never look identical!
-        if (isOak || isGrass || name.startsWith('coyote_')) {
-          const jitter = 0.88 + ((i * 73) % 25) * 0.01;
-          colorTmp.setRGB(jitter, jitter * (0.98 + ((i * 31) % 7) * 0.006), jitter * 0.96);
-          imesh.setColorAt(i, colorTmp);
+          // Subtle organic per-instance color variation so groves never look identical!
+          if (isOak || isGrass || name.startsWith('coyote_')) {
+            const jitter = 0.88 + ((i * 73) % 25) * 0.01;
+            colorTmp.setRGB(jitter, jitter * (0.98 + ((i * 31) % 7) * 0.006), jitter * 0.96);
+            imesh.setColorAt(i, colorTmp);
+          }
         }
-      }
-      imesh.instanceMatrix.needsUpdate = true;
-      if (imesh.instanceColor) imesh.instanceColor.needsUpdate = true;
-      group.add(imesh);
+        imesh.instanceMatrix.needsUpdate = true;
+        if (imesh.instanceColor) imesh.instanceColor.needsUpdate = true;
+        group.add(imesh);
 
-      if (isGrass) {
-        scalableGrassMeshes.push({ mesh: imesh, fullCount: list.length });
+        if (isGrass) {
+          scalableGrassMeshes.push({ mesh: imesh, fullCount: batch.length });
+        }
       }
     }
 
-    // Physical collisions for trunks, boulders, and outer 2km ranch fences!
-    if (isOak) {
-      for (const inst of list) {
-        colliders.addCircle(inst.east, -inst.north, 0.58 * inst.scale);
-      }
-    } else if (isBoulder) {
+    // Physical collisions for boulders and outer 2km ranch fences!
+    if (isBoulder) {
       for (const inst of list) {
         colliders.addCircle(inst.east, -inst.north, 0.95 * inst.scale);
       }
@@ -609,6 +688,7 @@ export async function buildSharedDishObjectsAndVista(
     dispose() {
       group.traverse((obj) => {
         if (obj instanceof THREE.Mesh || obj instanceof THREE.InstancedMesh) {
+          if (obj instanceof THREE.InstancedMesh) obj.dispose();
           if (obj.name === 'RealOSM_BayAreaBuildings') obj.geometry.dispose();
           if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
           else obj.material?.dispose();

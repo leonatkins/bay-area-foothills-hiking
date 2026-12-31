@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { SurfaceKind, TrailDefinition } from '../types';
+import { DISTANCE_RANGE_M, trailDistances } from './trailDistance';
 import { TrailTerrain } from './terrain';
 import { SharedDishBundleData, getSharedTexture } from './sharedAssets';
 import { getLiveBayAreaSeason } from '../weather/season';
@@ -16,6 +17,8 @@ import { getLiveBayAreaSeason } from '../weather/season';
  *   Y = elev_m - midElevM
  */
 export class RealHeightmapTerrain extends TrailTerrain {
+  private readonly segments = 256;
+  private readonly route: THREE.DataTexture;
   private readonly gridN: number;
   private readonly halfM: number;
   private readonly spanM: number;
@@ -38,6 +41,7 @@ export class RealHeightmapTerrain extends TrailTerrain {
     this.spanM = bundle.manifest.spanM;
     this.midElevM = bundle.manifest.midElevM;
     this.heightU16 = bundle.heightU16;
+    this.route = trailDistances(this.samples, bundle.manifest.worldSizeM);
 
     // Override worldHalfSize to exact real 2.016km playable extent (±970m ranch fence border!)
     (this as unknown as { worldHalfSize: number }).worldHalfSize = 968;
@@ -48,7 +52,7 @@ export class RealHeightmapTerrain extends TrailTerrain {
     }
     this.landmarks.length = 0;
     for (const lm of bundle.manifest.landmarks) {
-      const def = trail.landmarks.find((d) => d.kind === lm.kind) ?? {
+      const def = trail.landmarks.find((d) => d.id === lm.id) ?? {
         id: lm.id,
         name: lm.name,
         kind: lm.kind as TrailDefinition['landmarks'][number]['kind'],
@@ -57,7 +61,7 @@ export class RealHeightmapTerrain extends TrailTerrain {
         hasBulletin: lm.hasBulletin,
       };
       this.landmarks.push({
-        def: { ...def, id: lm.id, name: lm.name, hasBulletin: lm.hasBulletin },
+        def: { ...def, t: lm.t, name: lm.name, hasBulletin: lm.hasBulletin },
         teleportPos: { x: lm.roadEast, y: lm.roadZ, z: -lm.roadNorth },
         propPos: { x: lm.propEast, y: lm.propZ, z: -lm.propNorth },
         tangent: { x: lm.tanEast, z: -lm.tanNorth },
@@ -91,9 +95,38 @@ export class RealHeightmapTerrain extends TrailTerrain {
     return this.getRawHeight(x, z);
   }
 
+  // Interpolate the exact rendered triangles, including the diagonal shared
+  // by each pair. The underlying elevation field has finer detail.
+  public meshHeight(x: number, z: number): number {
+    const step = 2 * this.halfM / this.segments;
+    const gx = (x + this.halfM) / step, gz = (z + this.halfM) / step;
+    const ix = Math.floor(gx), iz = Math.floor(gz);
+    const u = gx - ix, v = gz - iz;
+    const x0 = ix * step - this.halfM, z0 = iz * step - this.halfM;
+    const right = this.getHeight(x0 + step, z0);
+    const bottom = this.getHeight(x0, z0 + step);
+    if (u + v < 1) {
+      return (1 - u - v) * this.getHeight(x0, z0) + u * right + v * bottom;
+    }
+    return (u + v - 1) * this.getHeight(x0 + step, z0 + step) + (1 - v) * right + (1 - u) * bottom;
+  }
+
+  public distanceToPaving(x: number, z: number): number {
+    const { width } = this.route.image;
+    const data = this.route.image.data as Uint8Array;
+    const scale = width / (2 * this.halfM);
+    const u = (x + this.halfM) * scale - 0.5, v = (z + this.halfM) * scale - 0.5;
+    const ix = Math.floor(u), iz = Math.floor(v);
+    if (ix < 0 || ix >= width - 1 || iz < 0 || iz >= width - 1) return -1;
+    const dx = u - ix, dz = v - iz, k = iz * width + ix;
+    const top = (1 - dx) * data[k] + dx * data[k + 1];
+    const bottom = (1 - dx) * data[k + width] + dx * data[k + width + 1];
+    return ((1 - dz) * top + dz * bottom) * DISTANCE_RANGE_M / 255 - this.trail.biome.trailWidth / 2;
+  }
+
   public override getSurfaceAt(x: number, z: number): SurfaceKind {
     const q = this.queryTrail(x, z);
-    if (q.dist <= 3.0) return 'paved';
+    if (q.dist <= this.trail.biome.trailWidth / 2) return 'paved';
     if (q.dist <= 5.5) return 'dirt';
     return 'grass';
   }
@@ -101,6 +134,10 @@ export class RealHeightmapTerrain extends TrailTerrain {
   public override heightToElevationFt(y: number): number {
     const trueMeters = y + this.midElevM;
     return Math.round(trueMeters * 3.28084);
+  }
+
+  public get material(): THREE.MeshStandardMaterial | null {
+    return this.realMat;
   }
 
   public override updateAtmosphereEffects(dt: number, isWet: boolean): void {
@@ -117,7 +154,7 @@ export class RealHeightmapTerrain extends TrailTerrain {
     group.name = 'RealStanfordDishTerrainGroup';
 
     const size = this.halfM * 2; // 2016m x 2016m
-    const segs = 256; // 131k crisp triangles matching real USGS ridges & graded Dish road!
+    const segs = this.segments; // 131k crisp triangles matching real USGS ridges & graded Dish road!
     const geo = new THREE.PlaneGeometry(size, size, segs, segs);
     geo.rotateX(-Math.PI / 2);
 
@@ -148,7 +185,12 @@ export class RealHeightmapTerrain extends TrailTerrain {
       flatShading: false,
     });
 
+    // The geological masks are too coarse for the edges of a narrow paved Trail.
+    const distances = this.route;
+    this.realMat.addEventListener('dispose', () => distances.dispose());
     this.realMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uRoute = { value: distances };
+      shader.uniforms.uPavedHalfWidth = { value: this.trail.biome.trailWidth / 2 };
       shader.uniforms.uSplat = { value: splatTex };
       shader.uniforms.uAsph = { value: asphAlb };
       shader.uniforms.uDirt = { value: dirtAlb };
@@ -176,6 +218,8 @@ export class RealHeightmapTerrain extends TrailTerrain {
       shader.fragmentShader =
         `
         uniform sampler2D uSplat;
+        uniform sampler2D uRoute;
+        uniform float uPavedHalfWidth;
         uniform sampler2D uAsph;
         uniform sampler2D uDirt;
         uniform sampler2D uMead;
@@ -206,6 +250,9 @@ export class RealHeightmapTerrain extends TrailTerrain {
         vec2 mUV = clamp((vWorldPos.xz + uHalfSize) / (uHalfSize * 2.0), 0.0, 1.0);
         // Flip V because WebP top row (y=0) is North (z = -uHalfSize)
         vec4 sp = texture2D(uSplat, vec2(mUV.x, 1.0 - mUV.y));
+        float distToPath = texture2D(uRoute, mUV).r * ${DISTANCE_RANGE_M.toFixed(1)};
+        float softEdge = clamp(0.12 + fwidth(distToPath) * 0.5, 0.12, 2.0);
+        float paving = 1.0 - smoothstep(-softEdge, softEdge, distToPath - uPavedHalfWidth);
         float wAsph = sp.r;
         float wDirt = sp.g;
         float wBed  = max(sp.b, clamp((0.86 - abs(vWorldNorm.y)) * 4.5, 0.0, 1.0));
@@ -228,8 +275,8 @@ export class RealHeightmapTerrain extends TrailTerrain {
         float luma = dot(cMead, vec3(0.299, 0.587, 0.114));
         vec3 tintSummer = vec3(1.22, 1.06, 0.68);
         vec3 tintWinter = vec3(0.56, 0.96, 0.40);
-        vec3 mulSummer  = vec3(1.26, 1.14, 0.84);
-        vec3 mulWinter  = vec3(0.88, 1.08, 0.62);
+        vec3 mulSummer  = vec3(1.58, 1.22, 0.61);
+        vec3 mulWinter  = vec3(0.78, 1.34, 0.38);
         vec3 sTint = mix(tintSummer, tintWinter, uSeasonGreen);
         vec3 sMul  = mix(mulSummer, mulWinter, uSeasonGreen);
         cMead = mix(cMead, luma * sTint, 0.62) * sMul;
@@ -237,6 +284,7 @@ export class RealHeightmapTerrain extends TrailTerrain {
         float macro = 0.89 + 0.11 * sin(vWorldPos.x * 0.019 + vWorldPos.z * 0.007) * cos(vWorldPos.z * 0.023);
         vec3 col = (cAsph * wAsph + cDirt * wDirt + cRock * wBed + cSilt * wSed + cMead * wMead) * mix(macro, 1.0, wAsph);
 
+        col = mix(col, cAsph, paving);
         float wet = clamp(uWetness + wSed * 0.22, 0.0, 1.0);
         col = mix(col, pow(max(col, vec3(0.001)), vec3(1.55)) * 0.72, wet * 0.82);
         diffuseColor.rgb = col;
@@ -247,7 +295,7 @@ export class RealHeightmapTerrain extends TrailTerrain {
         '#include <normal_fragment_maps>',
         `
         vec2 mUVn = clamp((vWorldPos.xz + uHalfSize) / (uHalfSize * 2.0), 0.0, 1.0);
-        float isA = texture2D(uSplat, vec2(mUVn.x, 1.0 - mUVn.y)).r;
+        float isA = max(paving, texture2D(uSplat, vec2(mUVn.x, 1.0 - mUVn.y)).r);
         vec3 nD = texture2D(uDirtNrm, vWorldPos.xz * 0.22).xyz * 2.0 - 1.0;
         vec3 nA = texture2D(uAsphNrm, vWorldPos.xz * 0.28).xyz * 2.0 - 1.0;
         vec3 nMix = mix(nD, nA, isA);

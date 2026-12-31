@@ -236,12 +236,14 @@ export class FieldCamera3D {
     renderer: THREE.WebGLRenderer,
     scene: THREE.Scene,
     camera: THREE.PerspectiveCamera,
-    trailSlug: string
+    trailSlug: string,
+    renderFrame?: () => void
   ): void {
     // Temporarily hide camera viewmodel body so the photograph is pure unobstructed view!
     const wasVis = this.group.visible;
     this.group.visible = false;
-    renderer.render(scene, camera);
+    if (renderFrame) renderFrame();
+    else renderer.render(scene, camera);
     const dataUrl = renderer.domElement.toDataURL('image/png');
     this.group.visible = wasVis;
 

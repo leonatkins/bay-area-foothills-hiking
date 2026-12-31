@@ -66,6 +66,7 @@ class BayAreaHikingApp {
   private recordableLandmark: ResolvedLandmark | null = null;
   private spottedWildlife: SpottedWildlifeTarget | null = null;
   private isRestingOnBench = false;
+  private checkingWatchOnBench = false;
 
   private readonly clock = new THREE.Clock();
   private readonly frustum = new THREE.Frustum();
@@ -102,8 +103,8 @@ class BayAreaHikingApp {
       onFootstep: (surface, isJogging) => {
         this.audio.playFootstep(surface, isJogging);
       },
-      onWalkStep: (deltaMeters, deltaMiles, elevFt) => {
-        this.progression.onWalkStep(deltaMeters, deltaMiles, elevFt, 0.016);
+      onWalkStep: (deltaMeters, deltaMiles, elevFt, dt) => {
+        this.progression.onWalkStep(deltaMeters, deltaMiles, elevFt, dt);
       },
     });
     this.controller.setSensitivity(prefs.mouseSensitivity, prefs.invertY);
@@ -195,6 +196,7 @@ class BayAreaHikingApp {
         this.controller.setZoomFov(s.fovDeg);
         this.camera.fov = s.fovDeg;
         this.camera.updateProjectionMatrix();
+        this.activeWorld?.onCameraTeleport?.(camX, s.z, camZ);
         if (s.fovDeg <= 22) {
           this.binoVignetteEl.classList.remove('hidden');
         } else {
@@ -248,7 +250,7 @@ class BayAreaHikingApp {
     }
 
     const prefs = this.progression.getPreferences();
-    const world = await buildTrailWorld(this.scene, this.renderer, trail, prefs.quality);
+    const world = await buildTrailWorld(this.scene, this.renderer, this.camera, trail, prefs.quality);
     if (seq !== this.loadSeq) {
       world.dispose();
       return;
@@ -272,6 +274,11 @@ class BayAreaHikingApp {
         trailhead.tangent.z,
         -0.03
       );
+      world.onCameraTeleport?.(
+        trailhead.teleportPos.x,
+        trailhead.teleportPos.y,
+        trailhead.teleportPos.z
+      );
     }
 
     // Sync real-time Bay Area weather for this trail!
@@ -285,7 +292,10 @@ class BayAreaHikingApp {
 
   private setMode(next: DiegeticMode): void {
     if (this.mode === 'cutscene' && next !== 'hiking') return;
-    if (this.mode === 'bench' && next !== 'bench' && next !== 'watch') {
+    if (this.checkingWatchOnBench && next === 'hiking') next = 'bench';
+    const seated = this.mode === 'bench' || this.checkingWatchOnBench;
+    this.checkingWatchOnBench = seated && next === 'watch';
+    if (seated && next !== 'bench' && next !== 'watch') {
       this.controller.standUpFromBench();
       this.isRestingOnBench = false;
     }
@@ -316,7 +326,7 @@ class BayAreaHikingApp {
       next === 'backpack' || next === 'trail-map' || next === 'regional-map' || next === 'journal';
     if (usesFingerPointer) {
       this.controller.setControlMode(false, false);
-    } else if (next === 'bench') {
+    } else if (next === 'bench' || this.checkingWatchOnBench) {
       this.controller.setControlMode(false, true);
     } else if (next === 'cutscene') {
       this.controller.setControlMode(false, false);
@@ -386,6 +396,7 @@ class BayAreaHikingApp {
         () => {
           this.controller.teleportToLandmark(lm);
           this.progression.onFastTravel(lm.def.id);
+          this.activeWorld?.onCameraTeleport?.(lm.teleportPos.x, lm.teleportPos.y, lm.teleportPos.z);
         },
         () => {
           this.setMode('hiking');
@@ -419,7 +430,8 @@ class BayAreaHikingApp {
         this.renderer,
         this.scene,
         this.camera,
-        this.activeWorld.trail.id
+        this.activeWorld.trail.id,
+        () => this.renderScene(0)
       );
       this.promptUI.showSubtleNote('Photograph saved');
       return;
@@ -476,6 +488,13 @@ class BayAreaHikingApp {
 
   private bindInputs(): void {
     const unlockAudio = () => this.audio.unlock();
+    window.addEventListener('pagehide', () => this.progression.flush());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.progression.flush();
+    });
+    window.addEventListener('blur', () => {
+      this.isRestingOnBench = false;
+    });
 
     window.addEventListener('mousemove', (e) => {
       this.pointerNDC.x = (e.clientX / window.innerWidth) * 2 - 1;
@@ -527,9 +546,27 @@ class BayAreaHikingApp {
       this.controller.requestPointerLock();
     });
 
+    const gearKeys: Partial<Record<string, DiegeticMode>> = {
+      KeyB: 'binoculars',
+      KeyC: 'camera',
+      KeyJ: 'journal',
+      KeyK: 'compass',
+    };
     window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
       unlockAudio();
       if (this.mode === 'cutscene') return;
+
+      const gear = gearKeys[e.code];
+      if (gear) {
+        e.preventDefault();
+        this.setMode(this.mode === gear ? 'hiking' : gear);
+        return;
+      }
+      if (e.code === 'KeyH') {
+        document.querySelector('.action-corner')?.classList.toggle('hidden');
+        return;
+      }
 
       // 5 Quality Presets via F1-F5 (matching Desktop Edition!)
       const presetMap: Record<string, [GraphicsQuality, string]> = {
@@ -751,7 +788,7 @@ class BayAreaHikingApp {
         }
         if (info.current > 1) actions.push({ key: 'A', label: 'Previous Page' });
         if (info.current < info.total) actions.push({ key: 'D', label: 'Next Page' });
-        actions.push({ key: 'G', label: 'Close Journal' });
+        actions.push({ key: 'J', label: 'Close Journal' });
         break;
       }
 
@@ -828,6 +865,14 @@ class BayAreaHikingApp {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
   }
 
+  private renderScene(dt: number): void {
+    if (this.activeWorld?.render) {
+      this.activeWorld.render(this.scene, this.camera, dt);
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
+  }
+
   private animate = (): void => {
     requestAnimationFrame(this.animate);
     const dt = Math.min(this.clock.getDelta(), 0.05);
@@ -841,7 +886,11 @@ class BayAreaHikingApp {
     const pacificTime = this.weatherClock.getPacificTime();
     const cutscenePose = this.cutscene.update(dt);
 
-    this.controller.update(dt, cutscenePose);
+    const wet =
+      this.currentWeather.condition === 'rain' ||
+      this.currentWeather.condition === 'drizzle' ||
+      this.currentWeather.precipMm > 0.1;
+    this.controller.update(dt, cutscenePose, wet);
     const snap = this.controller.getSnapshot();
 
     if (this.activeWorld) {
@@ -912,7 +961,7 @@ class BayAreaHikingApp {
     this.updateWorldInteractables(snap);
     this.updateBottomRightActionPrompt();
 
-    this.renderer.render(this.scene, this.camera);
+    this.renderScene(dt);
   };
 }
 

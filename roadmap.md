@@ -2,7 +2,7 @@
 
 AAA photorealistic, 100% diegetic first-person hiking game across 12 iconic San Francisco Bay Area foothill **Trails**, developed and deployed **100% in the cloud** for modern browsers (**Web Edition** on Vercel). The archived Unreal Engine 5.3 **Desktop Edition** (Milestones 1–2) is preserved on the `desktop` branch.
 
-References: [CONTEXT.md](CONTEXT.md) · [Realism Assurance Plan](docs/REALISM_ASSURANCE.md) · [Reference Photos](docs/references/README.md) · [ADR 0010 (Open 3D Vista + Live World)](docs/adr/0010-baked-open-3d-distant-vista-and-live-world.md) · [ADR 0011 (Gear Models + Instant Camera)](docs/adr/0011-extensible-gear-models-and-instant-print-camera.md) · [ADR 0012 (Cloud-Native Web Flagship & AAA Visuals)](docs/adr/0012-cloud-native-web-flagship-aaa-visuals-and-parked-desktop.md)
+References: [Game design](docs/GAME_DESIGN.md) · [CONTEXT.md](CONTEXT.md) · [Realism Assurance Plan](docs/REALISM_ASSURANCE.md) · [Reference Photos](docs/references/README.md) · [ADR 0010 (Open 3D Vista + Live World)](docs/adr/0010-baked-open-3d-distant-vista-and-live-world.md) · [ADR 0011 (Gear Models + Instant Camera)](docs/adr/0011-extensible-gear-models-and-instant-print-camera.md) · [ADR 0012 (Cloud-Native Web Flagship & AAA Visuals)](docs/adr/0012-cloud-native-web-flagship-aaa-visuals-and-parked-desktop.md)
 
 ---
 
@@ -22,7 +22,7 @@ References: [CONTEXT.md](CONTEXT.md) · [Realism Assurance Plan](docs/REALISM_AS
 | **Web v2.0** | Living Foothills (12 Trails, diegetic gear, live weather) | Web (`web/`) | **Done** |
 | **Milestone 1** | UE 5.3 reference renderer, USGS LiDAR erosion, 4K photogrammetry | Archived (`desktop` branch) | **Done** |
 | **Milestone 2** | Shared Asset Pool, hybrid flora, real 3D Distant Vista, Stanford Dish Web upgrade | Web + Cloud `tools/` | **Done** |
-| **Milestone 3** | **AAA Photorealistic Browser Rendering Overhaul** (`F1`–`F6`, GPU probe, progressive streaming, WebGPU/WebGL2, 4K KTX2 PBR, POM, LOD0 flora, volumetric atmosphere, CSM, GTAO, AgX HDR, blind real-photo judge) | Web (`web/`) + `tools/` | **Next (Priority #1)** |
+| **[Milestone 3](docs/MILESTONE_3.md)** | **AAA Photorealistic Browser Rendering Overhaul** (`F1`–`F6`, GPU probe, progressive streaming, WebGPU/WebGL2, 4K KTX2 PBR, POM, LOD0 flora, volumetric atmosphere, CSM, GTAO, AgX HDR, blind real-photo judge) | Web (`web/`) + `tools/` | **Next (Priority #1)** |
 | **Milestone 4** | Living World & Physical Realism: human pace/Tobler/step-over, `~13.0°E` Compass, volumetric weather, wet surfaces/creeks, realistic Wildlife + Dish grazing cattle, live 3D GPS Aircraft w/ Doppler & CC0 field audio | Web (`web/`) | Planned |
 | **Milestone 5** | Extensible Gear Models, face-held instant-print Camera + Journal Prints, physical diegetic polish | Web (`web/`) | Planned |
 | **Milestone 6** | All 11 remaining Bay Area Trails (gated on Stanford Dish passing all 4 Assurance gates), CDN streaming (`VITE_ASSET_BASE_URL`), & public release | Web (`web/`) + `tools/` | Planned |
@@ -48,10 +48,16 @@ References: [CONTEXT.md](CONTEXT.md) · [Realism Assurance Plan](docs/REALISM_AS
 
 ---
 
+## Immediate priority • Playable Web Edition
+
+Deliver a [browser playtest](docs/PLAYTEST.md) within days from the existing build. AI handles engineering, verification and documentation. Keep each improvement independently playable and push tested increments to the working branch. The full Milestone 3 review applies to the upgraded renderer. Leave the Desktop Edition parked.
+
 ## Upcoming
 
 ### Milestone 3 — AAA Photorealistic Browser Rendering Overhaul *(Priority #1)*
-*Goal: Pass the visual and performance gates for Stanford Dish under [`docs/REALISM_ASSURANCE.md`](docs/REALISM_ASSURANCE.md) — WebGPU-first rendering, 6 playable presets (`F1`–`F6`) hitting `>= 60 FPS` on RTX 5080, progressive tiered streaming, and blind real-photo judge parity.*
+Follow the [13-phase upgrade plan](docs/MILESTONE_3.md). Start with the [Stanford Dish evidence gaps](docs/references/dish/COVERAGE.md) and a reproducible benchmark. Use the oak grove as the first detailed environment. Apply the [Realism Assurance Plan](docs/REALISM_ASSURANCE.md) throughout.
+
+- [ ] **Baseline and diagnostics (3.1)** — Match field photographs to the seven shot IDs, record a walking route and retain independent test views. Track provenance, coverage and performance from the first pass.
 
 - [ ] **Next-Gen Renderer, Hardware Probe & 6-Preset Ladder (`F1`–`F6`)**:
   - Adopt Three.js WebGPU renderer (with seamless WebGL2 fallback) + 16-bit HDR render target, **AgX / ACES Filmic** tone mapping, physical exposure / auto-exposure, subtle optical bloom, and crisp anti-aliasing (TAA / MSAA / SMAA) across **6 playable presets** (`F1 Battery` → **`F6 Photorealistic Max`**, `>= 60 FPS` on RTX 5080).
@@ -70,6 +76,9 @@ References: [CONTEXT.md](CONTEXT.md) · [Realism Assurance Plan](docs/REALISM_AS
   - **Cascaded Shadow Maps (CSM)** with PCSS/VSM soft contact-hardening shadows, screen-space/ground-truth ambient occlusion (**GTAO**), and crisp bounced sky/sun indirect lighting (PMREM HDR environment probes dynamically updated by Time of Day & weather).
 - [ ] **Real-Photo Blind-Judge Cloud Visual QA**:
   - Curate GPS/heading/FOV/time/season-matched real Stanford Dish photos in `docs/references/dish/`; capture all 7 canonical cameras (`dish_manifest.json`) in a headless cloud browser and evaluate side-by-side via a **fresh blinded AI vision-judge subagent** + final owner sign-off.
+
+- [ ] **Asset continuity and close inspection (3.3–3.11)** — Preserve individual features across streaming, offline use, regeneration and rollback. Verify the same generator at a second Stanford Dish location.
+- [ ] **Integration and sign-off (3.12–3.13)** — Run automated walking and close inspection tests, review held-out views and verify locked F6 at 3840 × 2160 output on the owner's RTX 5080. Require sustained ≥60 rendered FPS, allowing high-quality upscaling and excluding generated frames. Complete the [Milestone 3 checklist](docs/MILESTONE_3.md#completion-checklist).
 
 ### Milestone 4 — Living World, Physical Locomotion & Audio Realism
 *Goal: Pass the mechanical and audio Realism Assurance gates on Stanford Dish — realistic movement & Compass declination, live weather/water, photorealistic wildlife + Dish grazing cattle, live 3D GPS Aircraft Doppler, and real CC0 field recordings.*

@@ -6,7 +6,16 @@ import { CollisionWorld } from '../world/colliders';
 export interface ControllerCallbacks {
   onPointerLockChange?: (locked: boolean) => void;
   onFootstep?: (surface: SurfaceKind, isJogging: boolean) => void;
-  onWalkStep?: (deltaMeters: number, deltaMilesDisplay: number, elevationFt: number) => void;
+  onWalkStep?: (deltaMeters: number, deltaMilesDisplay: number, elevationFt: number, dt: number) => void;
+}
+
+// Tobler’s hiking function, normalized to preserve our chosen flat-ground speeds.
+// Footing factors are gameplay estimates. Uphill and steep downhill slow the stride.
+export function hikingPace(base: number, grade: number, surface: SurfaceKind, wet: boolean): number {
+  const slope = Math.exp(-3.5 * (Math.abs(grade + 0.05) - 0.05));
+  const loose = surface === 'gravel' || surface === 'grass' || surface === 'redwood-duff';
+  const grip = (loose ? 0.9 : 1) * (wet ? (surface === 'paved' ? 0.95 : 0.8) : 1);
+  return base * slope * grip;
 }
 
 export class FirstPersonController {
@@ -17,18 +26,14 @@ export class FirstPersonController {
   private callbacks: ControllerCallbacks;
 
   private pos = new THREE.Vector3(0, 2, 0);
-  private velY = 0;
-  private isGrounded = true;
   private yaw = 0;
   private pitch = 0;
 
   private readonly standingEyeHeight = 1.72;
   private readonly seatedEyeHeight = 1.16;
   private currentEyeHeight = 1.72;
-  private readonly walkSpeed = 7.4;
-  private readonly jogSpeed = 13.0;
-  private readonly jumpSpeed = 7.2;
-  private readonly gravity = 21.0;
+  private readonly walkSpeed = 1.5;
+  private readonly jogSpeed = 3.2;
 
   private keys = new Set<string>();
   private isPointerLocked = false;
@@ -128,8 +133,6 @@ export class FirstPersonController {
   public sitOnBench(seatPos: THREE.Vector3, lookDirX: number, lookDirZ: number): void {
     this.isSeated = true;
     this.pos.set(seatPos.x, seatPos.y, seatPos.z);
-    this.velY = 0;
-    this.isGrounded = true;
     this.yaw = Math.atan2(-lookDirX, -lookDirZ);
     this.pitch = -0.02;
     this.moveEnabled = false;
@@ -170,8 +173,6 @@ export class FirstPersonController {
     this.currentEyeHeight = this.standingEyeHeight;
     const groundY = this.terrain.getHeight(x, z);
     this.pos.set(x, groundY, z);
-    this.velY = 0;
-    this.isGrounded = true;
     this.yaw = Math.atan2(-lookDirX, -lookDirZ);
     this.pitch = THREE.MathUtils.clamp(pitchRad, -1.35, 1.35);
     this.syncCamera(0, 0);
@@ -211,7 +212,7 @@ export class FirstPersonController {
     }
   }
 
-  public update(dt: number, cutsceneOverride?: { position: THREE.Vector3; yaw: number; pitch: number } | null): void {
+  public update(dt: number, cutsceneOverride?: { position: THREE.Vector3; yaw: number; pitch: number } | null, wet = false): void {
     if (!this.terrain) return;
     const clampedDt = Math.min(dt, 0.05);
 
@@ -234,6 +235,7 @@ export class FirstPersonController {
 
     let moving = false;
     let speedFactor = 0;
+    let isJogging = false;
 
     if (this.moveEnabled && !this.isSeated) {
       const turnSpeed = 1.85;
@@ -251,7 +253,7 @@ export class FirstPersonController {
         moveForward /= len;
         moveRight /= len;
 
-        const isJogging = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+        isJogging = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
         const baseSpeed = isJogging ? this.jogSpeed : this.walkSpeed;
 
         const fwdX = -Math.sin(this.yaw);
@@ -265,9 +267,9 @@ export class FirstPersonController {
         const currY = this.terrain.getHeight(this.pos.x, this.pos.z);
         const aheadY = this.terrain.getHeight(this.pos.x + dirX * 1.2, this.pos.z + dirZ * 1.2);
         const slope = (aheadY - currY) / 1.2;
-        const slopeMult = THREE.MathUtils.clamp(1.0 - slope * 0.45, 0.56, 1.14);
-
-        const step = baseSpeed * slopeMult * clampedDt;
+        const surface = this.terrain.getSurfaceAt(this.pos.x, this.pos.z);
+        const speed = hikingPace(baseSpeed, slope, surface, wet);
+        const step = speed * clampedDt;
         let nextX = THREE.MathUtils.clamp(
           this.pos.x + dirX * step,
           -(this.terrain.worldHalfSize - 12),
@@ -292,54 +294,35 @@ export class FirstPersonController {
           this.pos.z = nextZ;
           this.distanceWalkedMeters += moved;
           moving = moved > 0.001;
-          speedFactor = isJogging ? 1.45 : 1.0;
+          speedFactor = Math.sqrt(speed / this.walkSpeed);
 
           if (moving) {
             const milesDelta = this.terrain.metersToDisplayMiles(moved);
-            const elev = this.terrain.heightToElevationFt(this.pos.y);
-            this.callbacks.onWalkStep?.(moved, milesDelta, elev);
+            const elev = this.terrain.heightToElevationFt(this.terrain.getHeight(nextX, nextZ));
+            this.callbacks.onWalkStep?.(moved, milesDelta, elev, clampedDt);
           }
         }
       }
-
-      if (this.keys.has('Space') && this.isGrounded) {
-        this.velY = this.jumpSpeed;
-        this.isGrounded = false;
-      }
     }
 
-    this.isMovingNow = moving && this.isGrounded;
-
-    // Terrain grounding & jump gravity
-    const groundY = this.terrain.getHeight(this.pos.x, this.pos.z);
-    if (!this.isGrounded) {
-      this.velY -= this.gravity * clampedDt;
-      this.pos.y += this.velY * clampedDt;
-      if (this.pos.y <= groundY) {
-        this.pos.y = groundY;
-        this.velY = 0;
-        this.isGrounded = true;
-        this.callbacks.onFootstep?.(this.terrain.getSurfaceAt(this.pos.x, this.pos.z), true);
-      }
-    } else {
-      this.pos.y = groundY;
-    }
+    this.isMovingNow = moving;
+    if (!this.isSeated) this.pos.y = this.terrain.getHeight(this.pos.x, this.pos.z);
 
     // Stride head-bob + synced surface-aware footsteps
     if (this.isMovingNow) {
-      this.bobPhase += clampedDt * (7.4 * speedFactor);
+      this.bobPhase += clampedDt * (6.3 * speedFactor);
       const halfCycle = Math.floor(this.bobPhase / Math.PI);
       if (halfCycle !== this.lastStepHalfCycle) {
         this.lastStepHalfCycle = halfCycle;
         const surface = this.terrain.getSurfaceAt(this.pos.x, this.pos.z);
-        this.callbacks.onFootstep?.(surface, speedFactor > 1.2);
+        this.callbacks.onFootstep?.(surface, isJogging);
       }
     } else {
       this.bobPhase = Math.round(this.bobPhase / Math.PI) * Math.PI;
       this.lastStepHalfCycle = Math.floor(this.bobPhase / Math.PI);
     }
 
-    const bobOffset = this.isMovingNow ? Math.sin(this.bobPhase) * 0.048 * speedFactor : 0;
+    const bobOffset = this.isMovingNow ? Math.sin(this.bobPhase) * 0.026 * speedFactor : 0;
     this.syncCamera(bobOffset, 0);
   }
 

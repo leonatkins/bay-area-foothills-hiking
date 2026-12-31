@@ -8,3 +8,4 @@
   - Keep `F6 Photorealistic Max` playable at `>= 60 FPS` on RTX 5080 (WebGPU-first, WebGL2 fallback) with GPU probe green/red recommendations (`F1`–`F6`) and progressive tiered streaming.
   - Keep Stanford Dish as the vertical-slice gate before scaling to the other 11 Trails, and never silently ship fake/plastic shortcuts (log blockers in `docs/REALISM_ASSURANCE.md` instead).
 - **Cloud-Native Pipeline:** Run builds in `web/` (`npm run build`) and asset scripts on Linux in [`tools/`](tools/README.md). Archived UE 5.3 files live on branch `origin/desktop`.
+- **Live Vercel Testing Link:** Always host the most recent change on `https://bay-area-foothills-hiking-testing.vercel.app` (Vercel project `bay-area-foothills-hiking`, team `leon-2d74`). Every push to `main` auto-updates it; when pushing work on any other branch, also alias `bay-area-foothills-hiking-testing.vercel.app` to that latest ready deployment.
