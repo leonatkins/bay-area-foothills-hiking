@@ -82,6 +82,7 @@ class BayAreaHikingApp {
   private readonly tmpCamPos = new THREE.Vector3();
   private readonly tmpCamDir = new THREE.Vector3();
   private readonly tmpToObj = new THREE.Vector3();
+  private readonly tmpPointerFallback = new THREE.Vector3();
 
   constructor() {
     this.progression = new ProgressionManager();
@@ -1021,27 +1022,24 @@ class BayAreaHikingApp {
 
     if (this.mode === 'backpack') {
       this.hoveredPackItem = this.backpack.hoverAtNDC(this.pointerNDC, this.camera);
-      if (this.hoveredPackItem) {
-        this.handRig.pointerHand.setTargetLocal(this.hoveredPackItem.localPoint, true);
-      } else {
-        this.handRig.pointerHand.hide();
-      }
+      const target =
+        this.hoveredPackItem?.localPoint ??
+        this.projectPointerToLocalPlane(-0.02, -0.56, -0.14, 0.02);
+      this.handRig.pointerHand.setTargetLocal(target, true);
     } else if (this.mode === 'trail-map' || this.mode === 'regional-map') {
       const sample = this.paperMaps.samplePointer(this.pointerNDC, this.camera);
       this.pointedMapDest = sample.destination;
-      if (sample.fingerLocalPos) {
-        this.handRig.pointerHand.setTargetLocal(sample.fingerLocalPos, true);
-      } else {
-        this.handRig.pointerHand.hide();
-      }
+      const target =
+        sample.fingerLocalPos ??
+        this.projectPointerToLocalPlane(-0.018, -0.51, -0.06, 0.018);
+      this.handRig.pointerHand.setTargetLocal(target, true);
     } else if (this.mode === 'journal') {
       const sample = this.journal.samplePointer(this.pointerNDC, this.camera);
       this.hoveredJournalPref = sample.prefAction;
-      if (sample.fingerLocalPos) {
-        this.handRig.pointerHand.setTargetLocal(sample.fingerLocalPos, true);
-      } else {
-        this.handRig.pointerHand.hide();
-      }
+      const target =
+        sample.fingerLocalPos ??
+        this.projectPointerToLocalPlane(0.012, -0.52, -0.08, 0.018);
+      this.handRig.pointerHand.setTargetLocal(target, true);
     } else {
       this.handRig.pointerHand.hide();
     }
@@ -1051,6 +1049,27 @@ class BayAreaHikingApp {
 
     this.renderScene(dt);
   };
+
+  private projectPointerToLocalPlane(
+    planeCenterY: number,
+    planeCenterZ: number,
+    planeRotX: number,
+    zOffset: number
+  ): THREE.Vector3 {
+    const cx = THREE.MathUtils.clamp(this.pointerNDC.x, -0.92, 0.92);
+    const cy = THREE.MathUtils.clamp(this.pointerNDC.y, -0.82, 0.88);
+    const halfTan = Math.tan(THREE.MathUtils.degToRad(this.camera.fov * 0.5));
+    const rayX = cx * halfTan * this.camera.aspect;
+    const rayY = cy * halfTan;
+    const ny = -Math.sin(planeRotX);
+    const nz = Math.cos(planeRotX);
+    const denom = ny * rayY - nz;
+    const t =
+      Math.abs(denom) > 1e-4
+        ? THREE.MathUtils.clamp((ny * planeCenterY + nz * planeCenterZ) / denom, 0.36, 0.68)
+        : -planeCenterZ;
+    return this.tmpPointerFallback.set(rayX * t, rayY * t, -t + zOffset);
+  }
 }
 
 new BayAreaHikingApp();
