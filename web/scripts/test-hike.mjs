@@ -112,7 +112,9 @@ try {
   assert.ok(skyRig.sun.intensity > 0.5 && skyRig.sun.intensity < 12, `Unexpected midday sun intensity: ${skyRig.sun.intensity}`);
   assert.ok(skyRig.air.y > 0 && skyRig.air.y < 0.0008, 'Distant Vista clear-air extinction too opaque');
   const middaySun = skyRig.sun.intensity;
-  skyRig.update(skyCam, 0.016, 2, { decimalHours: 17.25 }, fallbackWeather);
+  const { dayOfYear, findGoldenHourDecimalHours } = await load('world/ephemeris');
+  const goldenHourH = findGoldenHourDecimalHours(trail.lat, trail.lon, dayOfYear(), 7.5);
+  skyRig.update(skyCam, 0.016, 2, { decimalHours: goldenHourH }, fallbackWeather);
   assert.ok(skyRig.sun.intensity > 0.3 && Math.abs(skyRig.sun.intensity - middaySun) > 0.01);
   skyRig.update(skyCam, 0.016, 3, { decimalHours: 22.5 }, fallbackWeather);
   assert.ok(skyRig.isNightFactor > 0.9, 'Late evening should be night');

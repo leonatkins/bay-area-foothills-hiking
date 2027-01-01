@@ -45,6 +45,7 @@ export interface ActiveTrailWorld {
   setQuality(quality: GraphicsQuality): void;
   onCameraTeleport?(x: number, y: number, z: number): void;
   getSceneRenderInfo?(): { calls: number; triangles: number; geometries: number; textures: number; programs: number };
+  setBinocularsOptical?(v: number): void;
   render?(scene: THREE.Scene, camera: THREE.PerspectiveCamera, dt: number): void;
   update(
     dt: number,
@@ -112,7 +113,7 @@ export async function buildTrailWorld(
       scene.environment = null;
       scene.background = null;
 
-      const skyRig = physicalSky(bundle.manifest.midElevM, trail.seed);
+      const skyRig = physicalSky(bundle.manifest.midElevM, trail.seed, trail.lat, trail.lon);
       skyRig.setQuality(quality);
       skyRig.connect();
       root.add(skyRig.sun, skyRig.sun.target, skyRig.fill, skyRig.sky, skyRig.celestialGroup, skyRig.rainLines);
@@ -135,6 +136,7 @@ export async function buildTrailWorld(
         skyRig.sun.color
       );
       const brush = hillsideBrush(root, bundle, terrain, quality);
+      terrain.setOakCanopyTexture(brush.oakCanopyTex);
       const windSys = wind(root, skyRig, (x, z) => terrain.meshHeight(x, z), brush.sources, quality);
       const meadow = addMeadow(root, terrain, windSys.grass, quality, brush.mask);
 
@@ -195,6 +197,7 @@ export async function buildTrailWorld(
           refreshLocalBatches(tmpPos, true);
         },
         getSceneRenderInfo: hdrVision.getSceneRenderInfo,
+        setBinocularsOptical: hdrVision.setBinocularsOptical,
         render(renderScene, _renderCamera, dt) {
           hdrVision.render(renderScene, dt);
         },

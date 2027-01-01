@@ -202,11 +202,17 @@ export function addMeadow(
           group.add(mesh);
         }
         mesh.visible = mesh.receiveShadow = true;
-        mesh.castShadow = cfg.castNear && level < 2;
+        mesh.castShadow = cfg.castNear && level === 0;
         for (let i = 0, k = 0; i < count; i++, k += 7) {
           transform.position.fromArray(data, k);
           transform.rotation.y = data[k + 3];
-          transform.scale.set(data[k + 4], data[k + 5], data[k + 4]);
+          let yScale = data[k + 5];
+          if (level === 2) {
+            const dist = Math.hypot(data[k] - p.x, data[k + 2] - p.z);
+            const fade = 1 - T.MathUtils.smoothstep(dist, maxDist * 0.78, maxDist);
+            yScale *= 0.15 + 0.85 * fade;
+          }
+          transform.scale.set(data[k + 4], yScale, data[k + 4]);
           transform.updateMatrix();
           mesh.setMatrixAt(i, transform.matrix);
           const dryness = data[k + 6];

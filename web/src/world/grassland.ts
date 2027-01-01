@@ -26,8 +26,8 @@ export function grassGeometry(level:number,species:number){
     if(level===0&&!outer){
       const side=polar(a+1.57,width,0);
       const mid=root.clone().add(polar(a,reach*.28,h*.75));
-      const k=mesh.vertex(root.clone().sub(side),white,.24);
-      mesh.vertex(root.clone().add(side),white,.28);
+      const k=mesh.vertex(root.clone().sub(side),white,.42);
+      mesh.vertex(root.clone().add(side),white,.46);
       side.multiplyScalar(.63);
       mesh.vertex(mid.clone().sub(side),white,.92);
       mesh.vertex(mid.add(side),white,1.1);
@@ -35,9 +35,11 @@ export function grassGeometry(level:number,species:number){
       mesh.indices.push(k,k+1,k+2,k+1,k+3,k+2,k+2,k+3,k+4);
     }else{
       const side=polar(a+1.57,width,0);
-      const k=mesh.vertex(root.clone().sub(side),white,.21);
-      mesh.vertex(root.clone().add(side),white,.32);
-      mesh.vertex(root.add(polar(a,reach,h)),white,outer?.86:1.02);
+      const rootLo=level===2?.68:.52;
+      const rootHi=level===2?.74:.58;
+      const k=mesh.vertex(root.clone().sub(side),white,rootLo);
+      mesh.vertex(root.clone().add(side),white,rootHi);
+      mesh.vertex(root.add(polar(a,reach,h)),white,outer?.88:1.02);
       mesh.indices.push(k,k+1,k+2);
     }
   }
@@ -76,7 +78,7 @@ export function seedHead(species:number){
 export function wildflower(poppy:boolean){
   const mesh=new Plant();
   const green=leaf(.065), pollen=new T.Color(.96,.49,.018);
-  const petal=poppy?new T.Color(1,.27,.007):new T.Color(.32,.22,.88);
+  const petal=poppy?new T.Color(.92,.33,.028):new T.Color(.32,.22,.88);
   const n=poppy?4:6;
   for(let j=0;j<3;j++){
     const angle=j*2.4;

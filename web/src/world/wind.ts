@@ -77,15 +77,27 @@ export function wind(
       );
     shader.fragmentShader =
       'uniform vec3 uSunDir, uSunCol;\nvarying vec3 vGrassWPos;\n' +
-      shader.fragmentShader.replace(
-        '#include <lights_fragment_end>',
-        `
-      #include <lights_fragment_end>
-      vec3 gView=normalize(cameraPosition-vGrassWPos);
-      float gBack=pow(clamp(dot(gView,-uSunDir),0.0,1.0),3.5);
-      reflectedLight.directDiffuse+=uSunCol*diffuseColor.rgb*gBack*0.45;
+      shader.fragmentShader
+        .replace(
+          '#include <normal_fragment_begin>',
+          `
+      #include <normal_fragment_begin>
+      vec3 gUpView=normalize((viewMatrix*vec4(0.0,1.0,0.0,0.0)).xyz);
+      normal=normalize(mix(normal,gUpView,0.78));
       `
-      );
+        )
+        .replace(
+          '#include <lights_fragment_end>',
+          `
+      #include <lights_fragment_end>
+      vec3 toCam=cameraPosition-vGrassWPos;
+      vec3 gView=toCam*inversesqrt(max(1e-6,dot(toCam,toCam)));
+      float gDot=clamp(dot(gView,-uSunDir),0.0,1.0);
+      float gBack=gDot*gDot*gDot;
+      reflectedLight.directDiffuse+=uSunCol*diffuseColor.rgb*(gBack*0.58+0.22*clamp(dot(gView,uSunDir)*0.5+0.5,0.0,1.0));
+      reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(0.11,0.13,0.09);
+      `
+        );
   };
   featherShadow(grass);
 

@@ -70,7 +70,7 @@ export function weatherSky(elevation: number) {
   };
   let scanClock = 0;
   let last = performance.now();
-  let shade = 0.35;
+  let shade = 0.05;
 
   function sampleLocal(field: ReturnType<typeof cloudMap>) {
     const { cover, motion: mot, types } = field;
@@ -220,7 +220,7 @@ export function weatherSky(elevation: number) {
       optics.low = levels[0].cover;
       optics.ice = levels[2].cover;
     }
-    shade = field ? 0.8 * field.local + 0.2 * (1 - transmission) : 1 - transmission;
+    shade = field ? 0.8 * field.local + 0.2 * (1 - transmission) : (1 - transmission) * 0.65;
   }
 
   /**

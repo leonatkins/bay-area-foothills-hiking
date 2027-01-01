@@ -157,7 +157,7 @@ export function oakSpray(blue:boolean){
       const petiole=node.clone().add(radial(a,blue?.011:.007,.003));
       mesh.stem(node,petiole,.0009,.00055,3);
       const tone=new T.Color().setScalar(rng.range(.74,1.22)*(1-.04*j));
-      mesh.oakLeaf(petiole,a,rng.range(-.95,.76),blue?rng.range(.054,.086):rng.range(.049,.075),tone,blue);
+      mesh.oakLeaf(petiole,a,rng.range(-.95,.76),blue?rng.range(.062,.096):rng.range(.056,.086),tone,blue);
     }
   }
   // Short lateral shoots fill the interior of the crown. Folded
@@ -378,23 +378,24 @@ export function enhancePlantMaterial(
       uniform vec3 uSunDir, uSunCol;
       varying vec3 vPlantWPos, vPlantWNorm;
       vec3 plantTri(sampler2D t, vec3 p, vec3 n) {
-        vec3 w = pow(abs(n), vec3(4.0));
+        vec3 a = abs(n);
+        vec3 w = a * a; w *= w;
         w /= max(0.0001, w.x + w.y + w.z);
         vec3 q = p * 0.65;
         return texture2D(t, q.yz).rgb * w.x + texture2D(t, q.xz).rgb * w.y + texture2D(t, q.xy).rgb * w.z;
       }
       ` + shader.fragmentShader;
     shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <map_fragment>',
+      '#include <color_fragment>',
       `
-      #include <map_fragment>
+      #include <color_fragment>
       float gRatio = diffuseColor.g / max(0.0001, diffuseColor.r);
       float isLeaf = smoothstep(1.06, 1.22, gRatio);
       float isBark = 1.0 - isLeaf;
       if (isBark > 0.01) {
         vec3 bAlb = plantTri(uBarkAlb, vPlantWPos, vPlantWNorm);
-        float vShade = clamp(dot(diffuseColor.rgb, vec3(0.333)) * 5.2, 0.45, 1.35);
-        diffuseColor.rgb = mix(diffuseColor.rgb, bAlb * vShade * 1.15, isBark * 0.85);
+        float vShade = clamp(dot(diffuseColor.rgb, vec3(0.333)) * 6.8, 0.58, 1.38);
+        diffuseColor.rgb = mix(diffuseColor.rgb, bAlb * vec3(1.28, 1.24, 1.18) * vShade, isBark * 0.88);
       }
       `
     );
@@ -405,7 +406,8 @@ export function enhancePlantMaterial(
       float isBarkN = 1.0 - smoothstep(1.06, 1.22, diffuseColor.g / max(0.0001, diffuseColor.r));
       if (isBarkN > 0.05) {
         vec3 bN = plantTri(uBarkNrm, vPlantWPos, vPlantWNorm) * 2.0 - 1.0;
-        normal = normalize(normal + vec3(bN.x * 0.48, bN.y * 0.22, bN.x * 0.30) * isBarkN);
+        vec3 bWorld = vec3(bN.x * 0.44, bN.y * 0.20, bN.x * 0.28) * isBarkN;
+        normal = normalize(normal + (viewMatrix * vec4(bWorld, 0.0)).xyz);
       }
       `
     );
@@ -417,12 +419,12 @@ export function enhancePlantMaterial(
       if (leafW > 0.01) {
         vec3 vDir = normalize(vViewPosition);
         vec3 sView = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
-        float back = pow(clamp(dot(vDir, -sView), 0.0, 1.0), 2.6);
+        float back = pow(max(1e-4, clamp(dot(vDir, -sView), 0.0, 1.0)), 2.6);
         float wrap = max(0.0, dot(normal, sView) * 0.5 + 0.5);
-        reflectedLight.directDiffuse += uSunCol * diffuseColor.rgb * (back * 1.35 + wrap * 0.36) * leafW;
+        reflectedLight.directDiffuse += uSunCol * diffuseColor.rgb * (back * 1.45 + wrap * 0.42) * leafW;
         reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.18, 0.22, 0.16) * leafW;
       } else {
-        reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.06, 0.055, 0.05);
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.11, 0.10, 0.09);
       }
       `
     );

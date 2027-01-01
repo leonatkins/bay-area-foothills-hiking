@@ -19,8 +19,8 @@ const softShadow = T.ShaderChunk.shadowmap_pars_fragment.replace(
   `
   #elif defined( SHADOWMAP_TYPE_PCF_SOFT )
     float front=unpackRGBAToDepth(texture2D(shadowMap,shadowCoord.xy));
-    float gap=clamp((shadowCoord.z-front)*199.9,0.,23.);
-    vec2 radiusUV=(.054+.00465*gap)/vec2(86.,48.);
+    float gap=clamp((shadowCoord.z-front)*239.9,0.,23.);
+    vec2 radiusUV=(.054+.00465*gap)/vec2(116.,72.);
     shadow=0.;
     ${disk}
     shadow/=12.;
@@ -72,7 +72,7 @@ function shadowSizeForQuality(q: GraphicsQuality): number {
 }
 
 function fxFlagsForQuality(q: GraphicsQuality, out: T.Vector4): T.Vector4 {
-  // (enableAO, enableShafts, enableBloom, enableCloudShadow)
+  // (aoMode: 0=off 1=contact 2=dual-radius GTAO, enableShafts, enableBloom, enableCloudShadow)
   switch (q) {
     case 'battery':
       return out.set(0, 0, 0, 1);
@@ -80,9 +80,10 @@ function fxFlagsForQuality(q: GraphicsQuality, out: T.Vector4): T.Vector4 {
       return out.set(0, 0, 1, 1);
     case 'medium':
     case 'high':
+      return out.set(1, 1, 1, 1);
     case 'ultra':
     case 'photorealistic':
-      return out.set(1, 1, 1, 1);
+      return out.set(2, 1, 1, 1);
   }
 }
 
@@ -99,13 +100,13 @@ export function vision(
   renderer.shadowMap.type = T.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
   sun.castShadow = true;
-  shadow.intensity = 0.96;
-  shadow.bias = -0.00017;
-  shadow.normalBias = 0.024;
+  shadow.intensity = 1.0;
+  shadow.bias = -0.00022;
+  shadow.normalBias = 0.032;
   const lastSceneInfo = { calls: 0, triangles: 0, geometries: 0, textures: 0, programs: 0 };
   const initSize = shadowSizeForQuality(initialQuality);
   shadow.mapSize.set(initSize, initSize);
-  Object.assign(shadow.camera, { left: -43, right: 43, bottom: -24, top: 24, near: 0.1, far: 200 });
+  Object.assign(shadow.camera, { left: -58, right: 58, bottom: -36, top: 36, near: 0.1, far: 240 });
   shadow.camera.updateProjectionMatrix();
 
   const across = new T.Vector3();
@@ -130,14 +131,14 @@ export function vision(
     // Keep stationary shadow texels aligned as the hiker moves or the sun shifts.
     const center = sun.target.position.copy(p);
     for (const [axis, span] of [
-      [across, 86],
-      [vertical, 48],
+      [across, 116],
+      [vertical, 72],
     ] as const) {
       const step = span / shadow.mapSize.x;
       const d = center.dot(axis);
       center.addScaledVector(axis, Math.round(d / step) * step - d);
     }
-    sun.position.copy(center).addScaledVector(lightDirection, 100);
+    sun.position.copy(center).addScaledVector(lightDirection, 120);
     sun.target.updateMatrixWorld();
     renderer.shadowMap.needsUpdate = true;
   }
@@ -264,6 +265,62 @@ export function vision(
   const shadowTex = { value: fallbackDepthTex as T.Texture };
   const hasShadow = { value: 0 };
   const direct = { value: new T.Color() };
+  const binoOpticalUniform = { value: 0 };
+
+  // Dynamic sky PMREM environment probe so metallic Dish aluminum, Brass Compass, Watch, and Bay water reflect live sky/sun.
+  const pmrem = new T.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  const envScene = new T.Scene();
+  const envGeo = new T.SphereGeometry(10, 24, 16);
+  const envZenith = new T.Color(0x2d5e9e);
+  const envHorizon = new T.Color(0xaec6df);
+  const envGround = new T.Color(0x4c4a38);
+  const envSunCol = new T.Color(1, 0.96, 0.88);
+  const envMat = new T.ShaderMaterial({
+    side: T.BackSide,
+    uniforms: {
+      uZenith: { value: envZenith },
+      uHorizon: { value: envHorizon },
+      uGround: { value: envGround },
+      uSunDir: { value: rig.lightDirection },
+      uSunCol: { value: envSunCol },
+    },
+    vertexShader: `varying vec3 vDir; void main(){ vDir=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+    fragmentShader: `
+      uniform vec3 uZenith, uHorizon, uGround, uSunDir, uSunCol;
+      varying vec3 vDir;
+      void main(){
+        vec3 d=normalize(vDir);
+        vec3 col=d.y>=0.0
+          ? mix(uHorizon, uZenith, smoothstep(0.0, 0.65, d.y))
+          : mix(uHorizon*0.85, uGround, smoothstep(0.0, 0.35, -d.y));
+        float s=max(0.0, dot(d, normalize(uSunDir)));
+        float s2=s*s; float s4=s2*s2; float s16=s4*s4*s4*s4;
+        col+=uSunCol*(s16*s16*1.6+s4*0.22);
+        gl_FragColor=vec4(col,1.0);
+      }`,
+  });
+  envScene.add(new T.Mesh(envGeo, envMat));
+  let envTarget: T.WebGLRenderTarget | null = null;
+  let lastEnvElevDeg = -999;
+
+  function updateEnvProbe(scene: T.Scene) {
+    const elevDeg = T.MathUtils.radToDeg(Math.asin(T.MathUtils.clamp(rig.direction.y, -1, 1)));
+    if (envTarget && Math.abs(elevDeg - lastEnvElevDeg) < 6) return;
+    lastEnvElevDeg = elevDeg;
+    const night = rig.isNightFactor;
+    envZenith.copy(rig.fill.color).multiplyScalar(T.MathUtils.lerp(0.68, 0.14, night));
+    envHorizon.copy(rig.haze).multiplyScalar(T.MathUtils.lerp(1.05, 0.22, night));
+    envGround.copy(rig.fill.groundColor).multiplyScalar(T.MathUtils.lerp(0.85, 0.15, night));
+    envSunCol.copy(rig.sun.color).multiplyScalar(Math.min(1.8, rig.sun.intensity * 0.45));
+    const prevTarget = renderer.getRenderTarget();
+    const nextEnv = pmrem.fromScene(envScene, 0.04);
+    renderer.setRenderTarget(prevTarget);
+    envTarget?.dispose();
+    envTarget = nextEnv;
+    scene.environment = envTarget.texture;
+    (scene as T.Scene & { environmentIntensity?: number }).environmentIntensity = 0.42;
+  }
 
   const compose = pass(
     `
@@ -272,7 +329,7 @@ export function vision(
     uniform mat4 world,invProjection,lightMatrix;
     uniform vec3 sunDir,direct,ambient,haze;
     uniform vec4 air,fxFlags;
-    uniform float nightFactor,hasShadow;
+    uniform float nightFactor,hasShadow,uBinoOptical;
     uniform sampler2D exposure;
     ${readStops}
     ${noiseGLSL}
@@ -290,11 +347,17 @@ export function vision(
       float gate=1.-smoothstep(.08,.31,max(abs(a),abs(b)));
       return gate*smoothstep(.002,.052,a+b);
     }
-    float ambientContact(float z){
+    float ambientContact(float z, float mode){
       float r=clamp(.038*viewport.y/(z*invProjection[1][1]),1.25,13.);
       vec2 s=r/viewport;
-      return (contact(vec2(.49,0.)*s,z)+contact(vec2(0.,.49)*s,z)
+      float occ=(contact(vec2(.49,0.)*s,z)+contact(vec2(0.,.49)*s,z)
         +contact(vec2(.75,.75)*s,z)+contact(vec2(.75,-.75)*s,z))*.25;
+      if(mode>1.5){
+        float outer=(contact(vec2(.45,0.)*s,z)+contact(vec2(0.,.45)*s,z)
+          +contact(vec2(1.15,1.15)*s,z)+contact(vec2(1.15,-1.15)*s,z))*.25;
+        occ=max(occ*0.85,outer*0.95);
+      }
+      return occ;
     }
 
     float airColumn(float distanceM,float vertical){
@@ -310,10 +373,11 @@ export function vision(
       const mat3 toSRGB=mat3(vec3(1.6605,-0.1246,-0.0182),vec3(-0.5876,1.1329,-0.1006),vec3(-0.0728,-0.0083,1.1187));
       const mat3 inset=mat3(vec3(0.856627153315983,0.137318972929847,0.11189821299995),vec3(0.0951212405381588,0.761241990602591,0.0767994186031903),vec3(0.0482516061458583,0.101439036467562,0.811302368396859));
       const mat3 outset=mat3(vec3(1.1271005818144368,-0.1413297634984383,-0.14132976349843826),vec3(-0.11060664309660323,1.157823702216272,-0.11060664309660294),vec3(-0.016493938717834573,-0.016493938717834257,1.2519364065950405));
-      c=inset*(toRec2020*max(c,vec3(0.)));
+      c=clamp(c,vec3(0.0),vec3(64.0));
+      c=inset*(toRec2020*c);
       c=clamp((log2(max(c,vec3(1e-10)))+12.47393)/16.5,0.,1.);
       c=outset*agxContrast(c);
-      return clamp(toSRGB*pow(max(vec3(0.),c),vec3(2.2)),0.,1.);
+      return clamp(toSRGB*pow(max(vec3(1e-5),c),vec3(2.2)),0.,1.);
     }
     void main(){
       float depth=texture2D(depthMap,st).r;
@@ -344,13 +408,37 @@ export function vision(
       }
       float mu=dot(ray,sunDir);
       float g=air.w;
-      float phase=(1.-g*g)/pow(1.+g*g-2.*g*mu,1.5);
+      float phase=(1.-g*g)/pow(max(1e-4,1.+g*g-2.*g*mu),1.5);
       vec3 diffuse=mix(ambient,haze,.7)*(.34+.11*air.x);
       vec3 beam=direct*(.12+.084*phase)*(1.-nightFactor);
       vec3 sourceColor=texture2D(source,st).rgb;
+      if(!(sourceColor.r>=0.0 && sourceColor.g>=0.0 && sourceColor.b>=0.0)) sourceColor=diffuse;
+
+      // Optical Binoculars foreground DoF blur (softens near tree/slope when focused on distant skyline) + subtle edge CA
+      if(uBinoOptical>.01){
+        vec2 rad=(st-0.5);
+        float edgeR=clamp(length(rad)*2.0,0.0,1.0);
+        float ca=edgeR*edgeR*0.0012*uBinoOptical;
+        vec2 caDir=rad*ca;
+        sourceColor.r=texture2D(source,clamp(st+caDir,0.0,1.0)).r;
+        sourceColor.b=texture2D(source,clamp(st-caDir,0.0,1.0)).b;
+        if(!isSky && distanceM<88.0){
+          float blurAmt=(1.0-smoothstep(18.0,88.0,distanceM))*uBinoOptical;
+          vec2 px=vec2(3.6*blurAmt)/viewport;
+          vec3 sum=sourceColor;
+          sum+=texture2D(source,clamp(st+vec2(1.0,0.0)*px,0.0,1.0)).rgb;
+          sum+=texture2D(source,clamp(st+vec2(-1.0,0.0)*px,0.0,1.0)).rgb;
+          sum+=texture2D(source,clamp(st+vec2(0.5,0.866)*px,0.0,1.0)).rgb;
+          sum+=texture2D(source,clamp(st+vec2(-0.5,0.866)*px,0.0,1.0)).rgb;
+          sum+=texture2D(source,clamp(st+vec2(0.5,-0.866)*px,0.0,1.0)).rgb;
+          sum+=texture2D(source,clamp(st+vec2(-0.5,-0.866)*px,0.0,1.0)).rgb;
+          sourceColor=mix(sourceColor,sum/7.0,blurAmt*0.92);
+        }
+      }
+
       // Exclude held diegetic 3D gear & pointer hand (< 0.9 m) from contact AO halos.
       if(fxFlags.x>.5 && !isSky && distanceM>0.9 && distanceM<26.){
-        float occlusion=ambientContact(-eye.z/eye.w);
+        float occlusion=ambientContact(-eye.z/eye.w, fxFlags.x);
         sourceColor*=1.-.38*occlusion*(1.-smoothstep(12.,26.,distanceM));
       }
       float cloudLight=1.;
@@ -367,6 +455,9 @@ export function vision(
       }
       c*=mix(1.18,1.,nightFactor)*exp2(stops(exposure));
       c=agxToneMap(c);
+      if(uBinoOptical>.01){
+        c=mix(c,clamp((c-0.5)*1.05+0.5,0.0,1.0),uBinoOptical);
+      }
       gl_FragColor=vec4(c,1.);
       #include <colorspace_fragment>
     }`,
@@ -390,8 +481,13 @@ export function vision(
       haze: { value: rig.haze },
       fxFlags: { value: fxFlags },
       nightFactor: nightUniform,
+      uBinoOptical: binoOpticalUniform,
     }
   );
+
+  function setBinocularsOptical(v: number) {
+    binoOpticalUniform.value = T.MathUtils.clamp(v, 0, 1);
+  }
 
   function setQuality(q: GraphicsQuality) {
     fxFlagsForQuality(q, fxFlags);
@@ -408,6 +504,7 @@ export function vision(
   function render(scene: T.Scene, dt: number) {
     mist.update();
     anchor(camera.position);
+    updateEnvProbe(scene);
     nightUniform.value = rig.isNightFactor;
     renderer.getDrawingBufferSize(resolution);
     const w = Math.max(1, resolution.x);
@@ -456,6 +553,10 @@ export function vision(
 
   function dispose() {
     renderer.shadowMap.autoUpdate = true;
+    envTarget?.dispose();
+    envGeo.dispose();
+    envMat.dispose();
+    pmrem.dispose();
     frame.depthTexture?.dispose();
     frame.dispose();
     small.dispose();
@@ -467,5 +568,13 @@ export function vision(
     for (const m of materialsToDispose) m.dispose();
   }
 
-  return { anchor, forceAnchor, setQuality, getSceneRenderInfo: () => ({ ...lastSceneInfo }), render, dispose };
+  return {
+    anchor,
+    forceAnchor,
+    setQuality,
+    setBinocularsOptical,
+    getSceneRenderInfo: () => ({ ...lastSceneInfo }),
+    render,
+    dispose,
+  };
 }

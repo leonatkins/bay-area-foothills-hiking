@@ -284,25 +284,27 @@ export function hillsideBrush(
   const shrubs: PlantSite[] = [];
   const trees: PlantSite[] = [];
 
-  function plant(x: number, z: number, scale: number) {
+  function plant(x: number, z: number, scale: number, force = false) {
     if (Math.abs(x) >= half - 6 || Math.abs(z) >= half - 6) return;
     const u = Math.floor(x + half);
     const v = Math.floor(z + half);
     if (mask[v * size + u] || Math.hypot(x - dishX, z - dishZ) < 29) return;
     if (terrain.distanceToPaving(x, z) < 2.2) return;
+    if (!force && Math.sin(x * 0.017 + z * 0.011) * Math.cos(z * 0.019 - x * 0.013) <= 0.32) return;
     const y = height(x, z);
     const yaw = rng.range(0, Math.PI * 2);
     const variant = Math.floor(Math.abs(x * 17 + z * 13)) % 4;
-    shrubs.push({ x, y: y - 0.075, z, scale, yaw, tone: rng.range(0.51, 0.92), variant });
+    shrubs.push({ x, y: y - 0.075, z, scale, yaw, tone: rng.range(0.62, 0.96), variant });
   }
 
-  function patch(x: number, z: number) {
+  function patch(x: number, z: number, force = false) {
+    if (!force && Math.sin(x * 0.017 + z * 0.011) * Math.cos(z * 0.019 - x * 0.013) <= 0.32) return;
     const n = rng.int(4, 13);
     const spread = rng.range(3, 14);
     for (let i = 0; i < n; i++) {
       const angle = rng.range(0, Math.PI * 2);
       const r = rng.next() * spread;
-      plant(x + r * Math.cos(angle), z + r * Math.sin(angle), rng.range(0.34, 1.04));
+      plant(x + r * Math.cos(angle), z + r * Math.sin(angle), rng.range(0.38, 1.04), force);
     }
   }
 
@@ -313,26 +315,76 @@ export function hillsideBrush(
       const x = inst.east;
       const z = -inst.north;
       const variant = oak[1] === 'live' ? Number(oak[2]) % 4 : 4 + (Number(oak[2]) % 3);
-      const tone = 0.67 + 0.14 * Math.sin(x * 0.13 + z * 0.31);
+      const tone = 0.78 + 0.14 * Math.sin(x * 0.13 + z * 0.31);
       trees.push({ x, y: height(x, z), z, scale: inst.scale, yaw: -inst.yawRad, tone, variant });
     }
     if (/^(coyote_brush|shrub_)/.test(typeName)) {
-      patch(inst.east, -inst.north);
+      patch(inst.east, -inst.north, true);
     }
   }
-  for (let i = 0; i < 6100; i++) patch(rng.range(-half, half), rng.range(-half, half));
 
-  // Add bands of brush following both shoulders, then scatter smaller plants between thickets.
+  // Clear grass/poppies under oak root flares and bake 256x256 oak canopy leaf-litter map.
+  const canopyN = 256;
+  const canopyBytes = new Uint8Array(canopyN * canopyN * 4);
+  const cellM = size / canopyN;
+  for (const t of trees) {
+    const clearR = Math.max(0.85, t.scale * 1.05);
+    const u0 = Math.max(0, Math.floor(t.x + half - clearR));
+    const u1 = Math.min(size - 1, Math.ceil(t.x + half + clearR));
+    const v0 = Math.max(0, Math.floor(t.z + half - clearR));
+    const v1 = Math.min(size - 1, Math.ceil(t.z + half + clearR));
+    for (let vv = v0; vv <= v1; vv++) {
+      const dz = vv - (t.z + half);
+      for (let uu = u0; uu <= u1; uu++) {
+        const dx = uu - (t.x + half);
+        if (dx * dx + dz * dz <= clearR * clearR) mask[vv * size + uu] = 1;
+      }
+    }
+    const litR = t.scale * 4.6;
+    const cu = (t.x + half) / cellM;
+    const cv = (t.z + half) / cellM;
+    const cr = litR / cellM;
+    const x0 = Math.max(0, Math.floor(cu - cr));
+    const x1 = Math.min(canopyN - 1, Math.ceil(cu + cr));
+    const y0 = Math.max(0, Math.floor(cv - cr));
+    const y1 = Math.min(canopyN - 1, Math.ceil(cv + cr));
+    for (let iy = y0; iy <= y1; iy++) {
+      const wy = (iy + 0.5) * cellM - half;
+      for (let ix = x0; ix <= x1; ix++) {
+        const wx = (ix + 0.5) * cellM - half;
+        const d = Math.hypot(wx - t.x, wy - t.z) / litR;
+        if (d >= 1) continue;
+        const w = Math.round((1 - d * d) * 255);
+        const o = (iy * canopyN + ix) * 4;
+        if (w > canopyBytes[o]) {
+          canopyBytes[o] = w;
+          canopyBytes[o + 1] = w;
+          canopyBytes[o + 2] = w;
+          canopyBytes[o + 3] = 255;
+        }
+      }
+    }
+  }
+  const oakCanopyTex = new T.DataTexture(canopyBytes, canopyN, canopyN, T.RGBAFormat);
+  oakCanopyTex.minFilter = T.LinearFilter;
+  oakCanopyTex.magFilter = T.LinearFilter;
+  oakCanopyTex.wrapS = T.ClampToEdgeWrapping;
+  oakCanopyTex.wrapT = T.ClampToEdgeWrapping;
+  oakCanopyTex.needsUpdate = true;
+
+  for (let i = 0; i < 1400; i++) patch(rng.range(-half, half), rng.range(-half, half));
+
+  // Add bands of brush following both shoulders, then scatter smaller plants in natural thickets.
   for (let i = 0; i < samples.length; i += 2) {
     const s = samples[i];
     const sideX = s.tz;
     const sideZ = -s.tx;
     for (const side of [-1, 1]) {
       const distance = side * rng.range(6, 58);
-      patch(s.x + sideX * distance, s.z + sideZ * distance);
+      patch(s.x + sideX * distance, s.z + sideZ * distance, true);
     }
   }
-  for (let i = 0; i < 17000; i++) {
+  for (let i = 0; i < 3200; i++) {
     plant(rng.range(-half, half), rng.range(-half, half), rng.range(0.47, 1.14));
   }
 
@@ -342,6 +394,7 @@ export function hillsideBrush(
 
   return {
     mask,
+    oakCanopyTex,
     sources,
     oakSites: trees,
     shrubSites: shrubs,
@@ -352,6 +405,7 @@ export function hillsideBrush(
       shrubGrove.setQuality(q);
     },
     dispose() {
+      oakCanopyTex.dispose();
       treeGrove.dispose();
       shrubGrove.dispose();
     },

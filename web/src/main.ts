@@ -10,6 +10,11 @@ import {
   TrailDefinition,
 } from './types';
 import { ActiveTrailWorld, buildTrailWorld } from './world/worldBuilder';
+import {
+  dayOfYear,
+  findGoldenHourDecimalHours,
+  findSolarNoonDecimalHours,
+} from './world/ephemeris';
 import { FirstPersonController } from './player/firstPersonController';
 import { ProgressionManager } from './game/progression';
 import { hasSavedQualityPreference } from './game/storage';
@@ -105,8 +110,8 @@ class BayAreaHikingApp {
     this.viewport.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    // Extended far plane (28km) so the 40km Distant Vista & East Bay hills never clip through Binoculars!
-    this.camera = new THREE.PerspectiveCamera(66, window.innerWidth / window.innerHeight, 0.12, 28000);
+    // Extended far plane (62km) so the 46km Diablo Range Distant Vista & 56km sky dome never clip!
+    this.camera = new THREE.PerspectiveCamera(66, window.innerWidth / window.innerHeight, 0.12, 62000);
     // Add camera to scene so diegetic 3D gear attached to HandRig receives real scene lighting!
     this.scene.add(this.camera);
 
@@ -233,8 +238,13 @@ class BayAreaHikingApp {
         if (!s) return false;
         this.setMode('hiking');
         this.handRig.setHeadlamp(false);
-        // Set bright daytime Pacific time matching verification shot sun pitch (17.92 ≈ ~7° golden hour)
-        const targetH = s.sunPitchDeg > -18 ? 17.92 : 13.0;
+        // Set calendar-exact Pacific Time via ephemeris (7.5° golden hour or bright post-noon)
+        const activeTrail = this.activeWorld?.trail ?? BAY_AREA_TRAILS[0];
+        const doy = dayOfYear(new Date());
+        const targetH =
+          s.sunPitchDeg > -18
+            ? findGoldenHourDecimalHours(activeTrail.lat, activeTrail.lon, doy, 7.5)
+            : findSolarNoonDecimalHours(activeTrail.lat, activeTrail.lon, doy) + 1.25;
         const now = this.weatherClock.getPacificTime();
         this.weatherClock.advanceBenchTime((targetH - now.decimalHours) * 60);
 
@@ -255,8 +265,18 @@ class BayAreaHikingApp {
         this.controller.setZoomFov(s.fovDeg);
         this.camera.fov = s.fovDeg;
         this.camera.updateProjectionMatrix();
+        this.activeWorld?.update(
+          0.016,
+          this.clock.elapsedTime,
+          camX,
+          s.z,
+          camZ,
+          this.weatherClock.getPacificTime(),
+          this.currentWeather
+        );
         this.activeWorld?.onCameraTeleport?.(camX, s.z, camZ);
         this.qaBinoOverlay = s.fovDeg <= 22;
+        this.activeWorld?.setBinocularsOptical?.(this.qaBinoOverlay ? 1 : 0);
         if (s.fovDeg <= 22) {
           this.binoVignetteEl.classList.remove('hidden');
           this.binoVignetteEl.style.opacity = '1';
@@ -1029,6 +1049,9 @@ class BayAreaHikingApp {
         this.binoVignetteEl.classList.add('hidden');
         this.binoVignetteEl.style.opacity = '0';
       }
+      this.activeWorld?.setBinocularsOptical?.(maskOpacity);
+    } else {
+      this.activeWorld?.setBinocularsOptical?.(1);
     }
 
     // Update 3D pointing finger raycasts for Backpack, Paper Maps, and Journal
