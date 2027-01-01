@@ -31,13 +31,13 @@ export function grassGeometry(level:number,species:number){
       side.multiplyScalar(.63);
       mesh.vertex(mid.clone().sub(side),white,.92);
       mesh.vertex(mid.add(side),white,1.1);
-      mesh.vertex(root.add(polar(a,reach,h*(species===1?.82:1))),white,1.38);
+      mesh.vertex(root.add(polar(a,reach,h*(species===1?.82:1))),white,1.04);
       mesh.indices.push(k,k+1,k+2,k+1,k+3,k+2,k+2,k+3,k+4);
     }else{
       const side=polar(a+1.57,width,0);
       const k=mesh.vertex(root.clone().sub(side),white,.21);
       mesh.vertex(root.clone().add(side),white,.32);
-      mesh.vertex(root.add(polar(a,reach,h)),white,outer?.86:1.27);
+      mesh.vertex(root.add(polar(a,reach,h)),white,outer?.86:1.02);
       mesh.indices.push(k,k+1,k+2);
     }
   }
@@ -47,7 +47,7 @@ export function grassGeometry(level:number,species:number){
 // Separate reproductive culms allow sparse flowering among vegetative tufts.
 export function seedHead(species:number){
   const mesh=new Plant(),h=grasses[species].culm;
-  const straw=leaf(.76).multiplyScalar(1.38);
+  const straw=leaf(.76).multiplyScalar(1.05);
   const stalk=leaf(.41);
   const base=polar(0,.105,h*.75);
   mesh.stem(new T.Vector3(),base,.002,.0013,3,stalk);

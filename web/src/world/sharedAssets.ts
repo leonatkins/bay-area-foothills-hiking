@@ -5,6 +5,7 @@ import { CollisionWorld } from './colliders';
 import { InteractableBench, InteractableBulletin } from './landmarks';
 import { getLiveBayAreaSeason } from '../weather/season';
 import { featherShadow } from './vision';
+import { materialLibrary } from './materialLibrary';
 
 export const SHARED_ASSET_BASE: string =
   (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_ASSET_BASE_URL ||
@@ -189,17 +190,30 @@ export async function buildProceduralRealBayBuildings(): Promise<THREE.Mesh> {
   const maxVerts = count * 22;
   const maxIdx = count * 42;
   const pos = new Float32Array(maxVerts * 3);
+  const col = new Float32Array(maxVerts * 3);
   const uvs = new Float32Array(maxVerts * 2);
   const idx = new Uint32Array(maxIdx);
 
   let vCur = 0;
   let iCur = 0;
 
-  const pushV = (x: number, y: number, z: number, u: number, v: number): number => {
+  const pushV = (
+    x: number,
+    y: number,
+    z: number,
+    u: number,
+    v: number,
+    r = 1,
+    g = 1,
+    b = 1
+  ): number => {
     const id = vCur++;
     pos[id * 3] = x;
     pos[id * 3 + 1] = y;
     pos[id * 3 + 2] = z;
+    col[id * 3] = r;
+    col[id * 3 + 1] = g;
+    col[id * 3 + 2] = b;
     uvs[id * 2] = u;
     uvs[id * 2 + 1] = v;
     return id;
@@ -229,6 +243,16 @@ export async function buildProceduralRealBayBuildings(): Promise<THREE.Mesh> {
     const ca = Math.cos(yaw);
     const sa = Math.sin(yaw);
 
+    // Deterministic muted Bay Area palette tinting (sandstone, stucco, slate, desaturated terracotta)
+    const hsh = Math.abs(Math.sin(e * 12.9898 + n * 78.233 + style * 37.719) * 43758.5453) % 1;
+    const tone = 0.72 + hsh * 0.34;
+    const wr = tone * (style === 1 ? 0.94 : style === 2 ? 0.85 : 0.98);
+    const wg = tone * (style === 1 ? 0.92 : style === 2 ? 0.88 : 0.94);
+    const wb = tone * (style === 1 ? 0.88 : style === 2 ? 0.93 : 0.86);
+    const rr = tone * (roof === 1 ? 0.86 : 0.76);
+    const rg = tone * (roof === 1 ? 0.72 : 0.75);
+    const rb = tone * (roof === 1 ? 0.65 : 0.73);
+
     // Local corners in (east, north)
     const corners: [number, number][] = [
       [-hw, -hd],
@@ -250,27 +274,27 @@ export async function buildProceduralRealBayBuildings(): Promise<THREE.Mesh> {
     const vBot = 0.5;
     const vTop = 0.5 + Math.min(0.48, (h / 28) * 0.48);
 
-    // 4 exterior wall quads
+    // 4 exterior wall quads (darkened at ground level to evoke Palo Alto urban tree canopy shade)
     for (let s = 0; s < 4; s++) {
       const s2 = (s + 1) & 3;
-      const a = pushV(wx[s], baseY, wz[s], u0, vBot);
-      const b = pushV(wx[s2], baseY, wz[s2], u1, vBot);
-      const c = pushV(wx[s2], baseY + h, wz[s2], u1, vTop);
-      const dd = pushV(wx[s], baseY + h, wz[s], u0, vTop);
+      const a = pushV(wx[s], baseY, wz[s], u0, vBot, wr * 0.72, wg * 0.74, wb * 0.72);
+      const b = pushV(wx[s2], baseY, wz[s2], u1, vBot, wr * 0.72, wg * 0.74, wb * 0.72);
+      const c = pushV(wx[s2], baseY + h, wz[s2], u1, vTop, wr, wg, wb);
+      const dd = pushV(wx[s], baseY + h, wz[s], u0, vTop, wr, wg, wb);
       pushT(a, b, c);
       pushT(a, c, dd);
     }
 
-    // Roof (terracotta red tile / slate gable / flat commercial)
+    // Roof (muted terracotta / slate gable / flat commercial)
     const ru0 = style * 0.25 + 0.01;
     const ru1 = style * 0.25 + 0.24;
     const rv0 = 0.02;
     const rv1 = 0.48;
 
-    const r0 = pushV(wx[0], baseY + h, wz[0], ru0, rv0);
-    const r1 = pushV(wx[1], baseY + h, wz[1], ru1, rv0);
-    const r2 = pushV(wx[2], baseY + h, wz[2], ru1, rv1);
-    const r3 = pushV(wx[3], baseY + h, wz[3], ru0, rv1);
+    const r0 = pushV(wx[0], baseY + h, wz[0], ru0, rv0, rr, rg, rb);
+    const r1 = pushV(wx[1], baseY + h, wz[1], ru1, rv0, rr, rg, rb);
+    const r2 = pushV(wx[2], baseY + h, wz[2], ru1, rv1, rr, rg, rb);
+    const r3 = pushV(wx[3], baseY + h, wz[3], ru0, rv1, rr, rg, rb);
 
     if (roof === 1 || roof === 2) {
       const ridgeH = Math.min(4.2, Math.min(w, d) * 0.24);
@@ -278,8 +302,8 @@ export async function buildProceduralRealBayBuildings(): Promise<THREE.Mesh> {
       let pB: number;
       if (w >= d) {
         const ro = Math.max(0, hw - hd * 0.55);
-        pA = pushV(e - ro * ca, baseY + h + ridgeH, -(n - ro * sa), ru0 + 0.06, 0.25);
-        pB = pushV(e + ro * ca, baseY + h + ridgeH, -(n + ro * sa), ru1 - 0.06, 0.25);
+        pA = pushV(e - ro * ca, baseY + h + ridgeH, -(n - ro * sa), ru0 + 0.06, 0.25, rr, rg, rb);
+        pB = pushV(e + ro * ca, baseY + h + ridgeH, -(n + ro * sa), ru1 - 0.06, 0.25, rr, rg, rb);
         pushT(r0, r1, pB);
         pushT(r0, pB, pA);
         pushT(r2, r3, pA);
@@ -288,8 +312,8 @@ export async function buildProceduralRealBayBuildings(): Promise<THREE.Mesh> {
         pushT(r3, r0, pA);
       } else {
         const ro = Math.max(0, hd - hw * 0.55);
-        pA = pushV(e + ro * sa, baseY + h + ridgeH, -(n - ro * ca), ru0 + 0.12, rv0 + 0.1);
-        pB = pushV(e - ro * sa, baseY + h + ridgeH, -(n + ro * ca), ru0 + 0.12, rv1 - 0.1);
+        pA = pushV(e + ro * sa, baseY + h + ridgeH, -(n - ro * ca), ru0 + 0.12, rv0 + 0.1, rr, rg, rb);
+        pB = pushV(e - ro * sa, baseY + h + ridgeH, -(n + ro * ca), ru0 + 0.12, rv1 - 0.1, rr, rg, rb);
         pushT(r0, r1, pA);
         pushT(r1, r2, pB);
         pushT(r1, pB, pA);
@@ -305,6 +329,7 @@ export async function buildProceduralRealBayBuildings(): Promise<THREE.Mesh> {
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos.subarray(0, vCur * 3), 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col.subarray(0, vCur * 3), 3));
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs.subarray(0, vCur * 2), 2));
   geo.setIndex(new THREE.BufferAttribute(idx.subarray(0, iCur), 1));
   geo.computeVertexNormals();
@@ -312,8 +337,9 @@ export async function buildProceduralRealBayBuildings(): Promise<THREE.Mesh> {
   const atlasTex = getSharedTexture('common/vista/building_atlas.webp', true, 8, false);
   const mat = new THREE.MeshStandardMaterial({
     map: atlasTex,
-    roughness: 0.78,
-    metalness: 0.08,
+    vertexColors: true,
+    roughness: 0.82,
+    metalness: 0.06,
     side: THREE.DoubleSide,
   });
   const mesh = new THREE.Mesh(geo, mat);
@@ -389,6 +415,135 @@ function staticCells(instances: ParsedInstance[]): ParsedInstance[][] {
   return [...cells.values()];
 }
 
+const landmarkTexCache = new Map<string, THREE.CanvasTexture>();
+function makeSignTexture(key: string, w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const hit = landmarkTexCache.get(key);
+  if (hit) return hit;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  draw(c.getContext('2d')!);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  landmarkTexCache.set(key, tex);
+  return tex;
+}
+
+function enhanceLandmarkMaterial(mat: THREE.MeshStandardMaterial, landmarkName: string): void {
+  const m = mat.name;
+  if (landmarkName === 'landmark_gate' && m === 'PaperSheet') {
+    const tex = makeSignTexture('gate-sign', 512, 256, (ctx) => {
+      ctx.fillStyle = '#ddd7c9';
+      ctx.fillRect(0, 0, 512, 256);
+      ctx.strokeStyle = '#5f6468';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(14, 14, 484, 228);
+      ctx.fillStyle = '#2d3336';
+      ctx.font = 'bold 38px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('STANFORD DISH AREA', 256, 78);
+      ctx.fillStyle = '#6c2a24';
+      ctx.font = 'bold 26px sans-serif';
+      ctx.fillText('OPEN SUNRISE – SUNSET', 256, 132);
+      ctx.fillStyle = '#3c4246';
+      ctx.font = '22px sans-serif';
+      ctx.fillText('STAY ON PAVED TRAIL • NO BIKES OR DOGS', 256, 184);
+      ctx.fillStyle = '#5a5f63';
+      for (const [bx, by] of [[28, 28], [484, 28], [28, 228], [484, 228]]) {
+        ctx.beginPath(); ctx.arc(bx, by, 7, 0, Math.PI * 2); ctx.fill();
+      }
+    });
+    if (tex) mat.map = tex;
+    mat.color.setHex(0xffffff);
+    mat.roughness = 0.82;
+    mat.metalness = 0.05;
+  } else if (landmarkName === 'landmark_kiosk' && (m === 'CorkBoard' || m === 'PaperSheet')) {
+    const tex = makeSignTexture(`kiosk-${m}`, 512, 384, (ctx) => {
+      ctx.fillStyle = m === 'CorkBoard' ? '#8c6b48' : '#e6dcc5';
+      ctx.fillRect(0, 0, 512, 384);
+      for (let i = 0; i < 600; i++) {
+        ctx.fillStyle = i % 2 ? 'rgba(60,40,20,0.08)' : 'rgba(255,240,215,0.06)';
+        ctx.fillRect((i * 73) % 512, (i * 137) % 384, 4, 3);
+      }
+      ctx.strokeStyle = '#3e2d1d';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(18, 18, 476, 348);
+      ctx.fillStyle = '#2c2218';
+      ctx.font = 'bold 28px Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('FOOTHILLS TRAIL MAP & NOTICES', 256, 62);
+      ctx.fillStyle = '#efe7d2';
+      ctx.fillRect(46, 92, 196, 238);
+      ctx.fillRect(268, 92, 198, 238);
+      ctx.strokeStyle = '#7a2e22';
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.ellipse(144, 210, 62, 78, 0.3, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#43362a';
+      ctx.font = '18px sans-serif';
+      ctx.fillText('3.7 mi Loop Trail', 144, 314);
+      ctx.fillText('Weather Forecast', 367, 130);
+      ctx.fillStyle = '#6c5c4a';
+      for (let y = 160; y < 300; y += 22) ctx.fillRect(290, y, 152, 6);
+    });
+    if (tex) mat.map = tex;
+    mat.color.setHex(0xffffff);
+    mat.roughness = 0.9;
+  } else if (landmarkName === 'landmark_stanford_dish' && m === 'DishAluminum') {
+    const tex = makeSignTexture('dish-aluminum', 512, 512, (ctx) => {
+      ctx.fillStyle = '#cbd0d4';
+      ctx.fillRect(0, 0, 512, 512);
+      const cx = 256, cy = 256;
+      for (let r = 32; r <= 256; r += 32) {
+        ctx.strokeStyle = 'rgba(72,78,84,0.34)';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
+      }
+      for (let i = 0; i < 32; i++) {
+        const a = (i * Math.PI * 2) / 32;
+        ctx.strokeStyle = 'rgba(65,70,76,0.28)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * 28, cy + Math.sin(a) * 28);
+        ctx.lineTo(cx + Math.cos(a) * 256, cy + Math.sin(a) * 256); ctx.stroke();
+      }
+      for (let i = 0; i < 900; i++) {
+        ctx.fillStyle = i % 3 ? 'rgba(92,90,82,0.06)' : 'rgba(245,248,250,0.08)';
+        ctx.fillRect((i * 97) % 512, (i * 151) % 512, 5, 4);
+      }
+    });
+    if (tex) mat.map = tex;
+    mat.color.setHex(0xe2e6e9);
+    mat.roughness = 0.52;
+    mat.metalness = 0.38;
+  } else if (m === 'TimberDark' || m === 'Redwood') {
+    const pbr = materialLibrary.getCedarWood();
+    mat.map = pbr.map;
+    mat.normalMap = pbr.normalMap;
+    mat.roughnessMap = pbr.roughnessMap;
+    mat.color.setHex(m === 'TimberDark' ? 0xd2beaa : 0xe8d4be);
+    mat.roughness = 0.88;
+  } else if (m === 'ShingleRoof') {
+    const pbr = materialLibrary.getShingleRoof();
+    mat.map = pbr.map;
+    mat.normalMap = pbr.normalMap;
+    mat.roughnessMap = pbr.roughnessMap;
+    mat.color.setHex(0xc8c2b8);
+    mat.roughness = 0.92;
+  } else if (m === 'GateSteel' || m === 'SteelDark' || m === 'SteelLight' || m === 'HutRoof') {
+    const pbr = materialLibrary.getCorrugatedMetal();
+    mat.normalMap = pbr.normalMap;
+    mat.roughnessMap = pbr.roughnessMap;
+    mat.roughness = m === 'SteelLight' ? 0.44 : 0.58;
+    mat.metalness = 0.62;
+  } else if (m === 'Concrete' || m === 'SRIControlHut') {
+    mat.normalMap = getSharedTexture('common/textures/T_DishAsphalt_Normal.webp', false, 8);
+    mat.normalScale = new THREE.Vector2(0.35, 0.35);
+    mat.roughness = 0.92;
+  }
+  mat.needsUpdate = true;
+}
+
 /**
  * Populates the real 2km Stanford Dish terrain with the EXACT shared GLB flora, boulders,
  * 46m Stanford Dish telescope, trail furniture, outer ranch perimeter fences, AND
@@ -407,6 +562,7 @@ export async function buildSharedDishObjectsAndVista(
   const beacons: THREE.Mesh[] = [];
   const scalableGrassMeshes: { mesh: THREE.InstancedMesh; fullCount: number }[] = [];
   const windUniforms = { uTime: { value: 0 }, uWind: { value: 1.0 } };
+  let bayWaterNormal: THREE.Texture | null = null;
 
   const season = getLiveBayAreaSeason();
 
@@ -428,7 +584,19 @@ export async function buildSharedDishObjectsAndVista(
       o.castShadow = false;
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of mats) {
-        if (m) m.side = THREE.DoubleSide;
+        if (!m) continue;
+        m.side = THREE.DoubleSide;
+        if (m instanceof THREE.MeshStandardMaterial && m.name === 'SFBayWaterMat') {
+          const wNrm = materialLibrary.getWaterNormal();
+          wNrm.repeat.set(80, 80);
+          wNrm.wrapS = wNrm.wrapT = THREE.RepeatWrapping;
+          m.normalMap = wNrm;
+          m.normalScale = new THREE.Vector2(0.32, 0.32);
+          m.roughness = 0.24;
+          m.metalness = 0.12;
+          m.color.setHex(0x22445a);
+          bayWaterNormal = wNrm;
+        }
       }
     }
   });
@@ -512,12 +680,18 @@ export async function buildSharedDishObjectsAndVista(
             if (Array.isArray(o.material)) {
               o.material = o.material.map((m) => {
                 const cm = m.clone();
-                if (cm instanceof THREE.MeshStandardMaterial) featherShadow(cm);
+                if (cm instanceof THREE.MeshStandardMaterial) {
+                  enhanceLandmarkMaterial(cm, name);
+                  featherShadow(cm);
+                }
                 return cm;
               });
             } else if (o.material) {
               const cm = (o.material as THREE.Material).clone();
-              if (cm instanceof THREE.MeshStandardMaterial) featherShadow(cm);
+              if (cm instanceof THREE.MeshStandardMaterial) {
+                enhanceLandmarkMaterial(cm, name);
+                featherShadow(cm);
+              }
               o.material = cm;
             }
           }
@@ -686,6 +860,9 @@ export async function buildSharedDishObjectsAndVista(
     update(elapsedSeconds: number, windMph: number) {
       windUniforms.uTime.value = elapsedSeconds;
       windUniforms.uWind.value = THREE.MathUtils.clamp(windMph / 8, 0.45, 2.8);
+      if (bayWaterNormal) {
+        bayWaterNormal.offset.set(elapsedSeconds * 0.004, elapsedSeconds * 0.0025);
+      }
     },
     dispose() {
       group.traverse((obj) => {

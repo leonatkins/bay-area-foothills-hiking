@@ -77,6 +77,8 @@ export function physicalSky(elevationM: number, trailSeed = 1337) {
   const nightSunCol = new T.Color(0x8aa8d9);
   const nightFillCol = new T.Color(0x162238);
   const nightGroundCol = new T.Color(0x0b1018);
+  const goldenSunTint = new T.Color(1.0, 0.62, 0.28);
+  const goldenHazeTint = new T.Color(1.0, 0.56, 0.24);
 
   // Solar transmission, local extinction per metre, inverse aerosol scale
   // height and scattering asymmetry, shared with the depth composition pass.
@@ -131,7 +133,7 @@ export function physicalSky(elevationM: number, trailSeed = 1337) {
         vec3 loss=(1.-exp(-column*mass))/(1.+.15*(mass-1.));
         vec3 sky=3.1*loss*(rayleighSource*molecular+mieSource*aerosol*air.x);
         sky=mix(sky,scattered*(.29+.24*horizon),.74*(1.-air.x));
-        sky=mix(sky,mix(haze,grazing,.15+.55*glow)*.69,horizon*.87);
+        sky=mix(sky,mix(haze,grazing,.15+.55*glow)*.69,horizon*.68);
         // The sun subtends about 0.53 degrees. Soften its edge by a pixel.
         float angle=length(v-sunDirection);
         float aa=max(fwidth(angle)*.5,.0001);
@@ -264,7 +266,7 @@ export function physicalSky(elevationM: number, trailSeed = 1337) {
     const sunAzimuth = Math.PI * 0.55 + ((h - 6.5) / 12.0) * Math.PI * 0.95;
 
     const cosElev = Math.cos(sunElevation);
-    direction.set(cosElev * Math.sin(sunAzimuth), Math.sin(sunElevation), cosElev * Math.cos(sunAzimuth)).normalize();
+    direction.set(cosElev * Math.sin(sunAzimuth), Math.sin(sunElevation), -cosElev * Math.cos(sunAzimuth)).normalize();
 
     const dayAmount = T.MathUtils.smoothstep(sunElevation, -0.14, 0.22);
     isNightFactor = 1 - dayAmount;
@@ -338,14 +340,18 @@ export function physicalSky(elevationM: number, trailSeed = 1337) {
     haze.copy(irradiance).lerp(sunlight, 0.46).lerp(broadband, 0.78 * blocked);
     grazing.copy(sunlight).lerp(haze, 0.84 * blocked);
 
-    // Normalize incident solar power across sun elevation so midday (53°) never blows out terrain
-    // while 6° golden hour stays near its calibrated physical baseline (lightExposure ≈ 1.0).
+    // Calibrated sunny California exposure under AgX Filmic tone mapping.
     const sinE = Math.max(0.105, Math.sin(T.MathUtils.degToRad(elevDeg)));
-    const lightExposure = 2.65 / Math.max(2.45, beamPower * sinE + skyPower);
-    skyGainUniform.value = T.MathUtils.lerp(1.0, 0.65, T.MathUtils.smoothstep(elevDeg, 8, 48));
+    const lightExposure = 3.25 / Math.max(2.45, beamPower * sinE + skyPower);
+    skyGainUniform.value = T.MathUtils.lerp(1.02, 0.62, T.MathUtils.smoothstep(elevDeg, 8, 48));
 
     // Blend smoothly into twilight/moonlight so Night + Headlamp feel authentic.
     sun.color.copy(sunlight).lerp(nightSunCol, isNightFactor);
+    const goldenWarm = (1 - T.MathUtils.smoothstep(elevDeg, 3, 13)) * (1 - isNightFactor);
+    if (goldenWarm > 0.001) {
+      sun.color.lerp(goldenSunTint, goldenWarm * 0.52);
+      grazing.lerp(goldenHazeTint, goldenWarm * 0.68);
+    }
     sun.intensity = T.MathUtils.lerp(beamPower * lightExposure * transmission * daylightVis, 0.28, isNightFactor);
 
     fill.color.copy(scattered).lerp(haze, 0.12 + 0.38 * blocked).lerp(nightFillCol, isNightFactor);
@@ -356,8 +362,8 @@ export function physicalSky(elevationM: number, trailSeed = 1337) {
       .multiplyScalar(0.72)
       .lerp(nightGroundCol, isNightFactor);
     const dayFill = Math.max(
-      0.68 * daylightVis,
-      (skyPower * lightExposure + 0.42 * blocked - 0.35 * opaque) * Math.max(0.18, daylightVis)
+      0.56 * daylightVis,
+      (skyPower * lightExposure * 0.84 + 0.38 * blocked - 0.3 * opaque) * Math.max(0.18, daylightVis)
     );
     fill.intensity = T.MathUtils.lerp(dayFill, 0.22, isNightFactor);
 

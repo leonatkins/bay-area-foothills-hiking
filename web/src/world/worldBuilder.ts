@@ -15,6 +15,7 @@ import { physicalSky } from './goldenHour';
 import { marine } from './marine';
 import { featherShadow, vision } from './vision';
 import { hillsideBrush } from './hillsideBrush';
+import { enhancePlantMaterial } from './plantGeometry';
 import { addMeadow } from './meadow';
 import { wind } from './wind';
 import { BaySkyline } from './skyline';
@@ -22,6 +23,7 @@ import { WildlifeSystem } from './wildlife';
 import {
   buildSharedDishObjectsAndVista,
   DishSharedManifest,
+  getSharedTexture,
   loadDishBundle,
   setAllSharedTextureAnisotropy,
 } from './sharedAssets';
@@ -42,6 +44,7 @@ export interface ActiveTrailWorld {
   root: THREE.Group;
   setQuality(quality: GraphicsQuality): void;
   onCameraTeleport?(x: number, y: number, z: number): void;
+  getSceneRenderInfo?(): { calls: number; triangles: number; geometries: number; textures: number; programs: number };
   render?(scene: THREE.Scene, camera: THREE.PerspectiveCamera, dt: number): void;
   update(
     dt: number,
@@ -99,7 +102,7 @@ export async function buildTrailWorld(
   if (trail.id === 'dish-trail') {
     try {
       const bundle = await loadDishBundle();
-      const terrain = new RealHeightmapTerrain(trail, bundle);
+      const terrain = new RealHeightmapTerrain(trail, bundle, quality);
       const terrainGroup = terrain.buildMeshes();
       if (terrain.material) featherShadow(terrain.material);
       root.add(terrainGroup);
@@ -125,6 +128,12 @@ export async function buildTrailWorld(
       const sharedProps = await buildSharedDishObjectsAndVista(bundle, colliders, quality);
       root.add(sharedProps.group);
 
+      enhancePlantMaterial(
+        getSharedTexture('common/textures/T_OakBark_Albedo.webp', true, 8),
+        getSharedTexture('common/textures/T_OakBark_Normal.webp', false, 8),
+        skyRig.lightDirection,
+        skyRig.sun.color
+      );
       const brush = hillsideBrush(root, bundle, terrain, quality);
       const windSys = wind(root, skyRig, (x, z) => terrain.meshHeight(x, z), brush.sources, quality);
       const meadow = addMeadow(root, terrain, windSys.grass, quality, brush.mask);
@@ -185,6 +194,7 @@ export async function buildTrailWorld(
           tmpPos.set(x, y, z);
           refreshLocalBatches(tmpPos, true);
         },
+        getSceneRenderInfo: hdrVision.getSceneRenderInfo,
         render(renderScene, _renderCamera, dt) {
           hdrVision.render(renderScene, dt);
         },

@@ -761,12 +761,12 @@ export class Journal3D {
     if (this.hardwareProbe) {
       ctx.fillStyle = '#5f4d39';
       ctx.font = `500 15px ${HAND_FONT}`;
-      ctx.fillText('Green: ≥60 FPS recommended • Red: heavy for this GPU', 58, 229);
+      ctx.fillText('Green: ≥60 FPS recommended • Red: heavy for this GPU', 58, 228);
     }
 
     ctx.fillStyle = '#4e3d2b';
     ctx.font = `700 14px ${PRINT_FONT}`;
-    ctx.fillText('LOOK SENSITIVITY', 58, 250);
+    ctx.fillText('LOOK SENSITIVITY', 58, 256);
     const sensList: [string, number][] = [
       ['Slow', 0.65],
       ['Normal', 1.0],
@@ -775,7 +775,7 @@ export class Journal3D {
     sensList.forEach(([lbl, val], idx) => {
       addBox(
         58 + idx * 134,
-        264,
+        268,
         120,
         24,
         Math.abs(p.mouseSensitivity - val) < 0.12,

@@ -192,10 +192,11 @@ function oakGeometry(level:number,variant:number,sockets?:T.Vector3[]) {
   const elbow=fork.clone().multiplyScalar(.51).add(radial(lean+.98,.17,0));
   const sides=[10,7,5,4][level];
 
-  if(level<2)for(let i=0;i<6;i++){
-    const a=i*tau/6;
-    mesh.stem(elbow.clone().multiplyScalar(.85),radial(a,thick*2.9,-.3),thick*.51,.04,5);
-  }
+  if (level < 2)
+    for (let i = 0; i < 8; i++) {
+      const a = (i * tau) / 8;
+      mesh.stem(elbow.clone().multiplyScalar(0.85), radial(a, thick * 2.9, -0.35), thick * 0.62, 0.05, 5);
+    }
   const limbs=blue?8:11;
   // Stagger the scaffolds around a short, leaning leader. Upper branches
   // leave the trunk higher than the low spreading limbs.
@@ -225,7 +226,7 @@ function oakGeometry(level:number,variant:number,sockets?:T.Vector3[]) {
     const shoulder=start.clone().lerp(bend,.49).add(radial(angle+1.37,.18*Math.cos(i*4.1),.19*Math.sin(i*3.7)));
     const upper=bend.clone().lerp(end,.51).add(radial(angle-1.21,.23,.29*Math.cos(i*2.1)));
     const limb=mesh.limb([start,shoulder,bend,upper,end],
-      [wood,wood*.81,wood*.64,wood*.4,wood*.17],sides);
+      [wood*1.15,wood*.81,wood*.64,wood*.4,wood*.17],sides);
     const detail=new SeededRandom(seed+81*i);
     if(level===3){
       mesh.spray(end,size*1.37,size*1.13,18,tint,detail);
@@ -284,39 +285,147 @@ export function woodyGeometry(oak:boolean,level:number,variant:number,sockets?:T
   if(oak)return oakGeometry(level,variant,sockets);
   const rng=new SeededRandom(1342+variant*321);
   const mesh=new Plant();
-  // Vary brush habit from prostrate hummocks to taller upright sprays.
-  const radius=[1.21,.92,.75,1.03][variant];
-  const height=[.72,1.28,1.57,1.06][variant];
-  const tint=leaf([.07,.24,.15,.33][variant]);
+  // Vary Coyote Brush habit from compact low mounds to upright woody scrub.
+  const radius=[1.1,.86,.72,.96][variant];
+  const height=[.68,1.18,1.42,.98][variant];
+  const bark=leaf(.94).multiplyScalar(.22);
+  const scrubTone=()=>leaf(rng.range(.08,.30)).multiplyScalar(rng.range(.68,1.04));
   if(level===2){
-    mesh.spray(new V(0,height*.57,0),radius*1.28,height*.92,11,tint,rng);
+    for(let i=0;i<6;i++){
+      const a=i*2.4+rng.range(-.3,.3);
+      mesh.spray(radial(a,radius*.32,height*rng.range(.38,.74)),.28,.24,9,scrubTone(),rng);
+    }
     return mesh.finish();
   }
-  const fork=new V(.08,.12,.04);
-  const limbs=8;
+  const fork=new V(.04,.04,.02);
+  const limbs=level===0?10:8;
   for(let i=0;i<limbs;i++){
-    const a=2.4*i+rng.range(-.34,.34),spread=Math.sqrt(i/limbs);
-    const end=radial(a,radius*spread,height*(1.19-.53*spread+rng.range(-.12,.12)));
-    const r=radius*.52;
-    const shade=tint.clone().multiplyScalar(rng.range(.63,1.01));
+    const a=2.4*i+rng.range(-.32,.32),spread=Math.sqrt((i+.3)/limbs);
+    const end=radial(a,radius*spread,height*(1.12-.48*spread+rng.range(-.10,.10)));
     const detail=new SeededRandom(778+i*81+variant);
-    mesh.spray(end,r*1.28,r,level===0?22:13,shade,detail);
-    if(level!==0)continue;
-    mesh.stem(fork,end,.035,.014,4);
-    for(let j=0;j<4;j++){
+    const sr=level===0?.12:.22;
+    mesh.stem(fork,end,.028,.010,4,bark);
+    if(level===1){
+      for(let j=0;j<4;j++){
+        const b=j*2.4+a;
+        const tip=end.clone().add(radial(b,radius*detail.range(.18,.42),detail.range(-.18,.28)));
+        mesh.stem(end.clone().multiplyScalar(.72),tip,.012,.004,3,bark);
+        mesh.spray(tip,sr,sr*.86,12,scrubTone(),detail);
+      }
+      continue;
+    }
+    for(let j=0;j<5;j++){
       const b=j*2.4+a;
-      const tip=end.clone().add(radial(b,r*detail.range(.54,1.1),r*detail.range(-.47,.81)));
-      const size=r*detail.range(.32,.61);
-      mesh.stem(end,tip,.009,.003,3);
-      mesh.spray(tip,size*1.36,size*1.22,19,shade,detail);
-      for(let k=0;k<9;k++){
+      const tip=end.clone().add(radial(b,radius*detail.range(.16,.44),detail.range(-.24,.32)));
+      const subBase=fork.clone().lerp(end,.42+j*.11);
+      mesh.stem(subBase,tip,.011,.0035,3,bark);
+      const tone=scrubTone();
+      mesh.spray(tip,Math.min(.135,sr*detail.range(.85,1.12)),.11,10,tone,detail);
+      for(let k=0;k<10;k++){
         const c=k*2.4+b;
-        const root=tip.clone().lerp(end,k*.067);
-        mesh.blade(root,c,size*detail.range(.24,.73),size*detail.range(-.31,.55),size*.13,shade);
+        const root=subBase.clone().lerp(tip,.35+k*.065);
+        mesh.blade(root,c,detail.range(.055,.115),detail.range(-.04,.075),detail.range(.012,.024),tone);
       }
     }
   }
   return mesh.finish();
 }
 
-export const plantMaterial = new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide});
+export const plantMaterial = new T.MeshStandardMaterial({
+  vertexColors: true,
+  side: T.DoubleSide,
+  roughness: 0.88,
+  metalness: 0.0,
+});
+
+const enhancedPlantMats = new WeakSet<T.Material>();
+export function enhancePlantMaterial(
+  barkAlb: T.Texture,
+  barkNrm: T.Texture,
+  lightDir: T.Vector3,
+  sunCol: T.Color
+): void {
+  if (enhancedPlantMats.has(plantMaterial)) return;
+  enhancedPlantMats.add(plantMaterial);
+  const prevCompile = plantMaterial.onBeforeCompile;
+  const prevKey = plantMaterial.customProgramCacheKey?.() ?? '';
+  plantMaterial.customProgramCacheKey = () => prevKey + '-bark-sss';
+  plantMaterial.onBeforeCompile = function (shader, renderer) {
+    prevCompile.call(this, shader, renderer);
+    shader.uniforms.uBarkAlb = { value: barkAlb };
+    shader.uniforms.uBarkNrm = { value: barkNrm };
+    shader.uniforms.uSunDir = { value: lightDir };
+    shader.uniforms.uSunCol = { value: sunCol };
+    shader.vertexShader =
+      `varying vec3 vPlantWPos;\nvarying vec3 vPlantWNorm;\n` + shader.vertexShader;
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      `
+      #include <begin_vertex>
+      #ifdef USE_INSTANCING
+        vec4 pWp = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
+        vPlantWNorm = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * objectNormal);
+      #else
+        vec4 pWp = modelMatrix * vec4(transformed, 1.0);
+        vPlantWNorm = normalize(mat3(modelMatrix) * objectNormal);
+      #endif
+      vPlantWPos = pWp.xyz;
+      `
+    );
+    shader.fragmentShader =
+      `
+      uniform sampler2D uBarkAlb, uBarkNrm;
+      uniform vec3 uSunDir, uSunCol;
+      varying vec3 vPlantWPos, vPlantWNorm;
+      vec3 plantTri(sampler2D t, vec3 p, vec3 n) {
+        vec3 w = pow(abs(n), vec3(4.0));
+        w /= max(0.0001, w.x + w.y + w.z);
+        vec3 q = p * 0.65;
+        return texture2D(t, q.yz).rgb * w.x + texture2D(t, q.xz).rgb * w.y + texture2D(t, q.xy).rgb * w.z;
+      }
+      ` + shader.fragmentShader;
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `
+      #include <map_fragment>
+      float gRatio = diffuseColor.g / max(0.0001, diffuseColor.r);
+      float isLeaf = smoothstep(1.06, 1.22, gRatio);
+      float isBark = 1.0 - isLeaf;
+      if (isBark > 0.01) {
+        vec3 bAlb = plantTri(uBarkAlb, vPlantWPos, vPlantWNorm);
+        float vShade = clamp(dot(diffuseColor.rgb, vec3(0.333)) * 5.2, 0.45, 1.35);
+        diffuseColor.rgb = mix(diffuseColor.rgb, bAlb * vShade * 1.15, isBark * 0.85);
+      }
+      `
+    );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_maps>',
+      `
+      #include <normal_fragment_maps>
+      float isBarkN = 1.0 - smoothstep(1.06, 1.22, diffuseColor.g / max(0.0001, diffuseColor.r));
+      if (isBarkN > 0.05) {
+        vec3 bN = plantTri(uBarkNrm, vPlantWPos, vPlantWNorm) * 2.0 - 1.0;
+        normal = normalize(normal + vec3(bN.x * 0.48, bN.y * 0.22, bN.x * 0.30) * isBarkN);
+      }
+      `
+    );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <lights_fragment_end>',
+      `
+      #include <lights_fragment_end>
+      float leafW = smoothstep(1.06, 1.22, diffuseColor.g / max(0.0001, diffuseColor.r));
+      if (leafW > 0.01) {
+        vec3 vDir = normalize(vViewPosition);
+        vec3 sView = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
+        float back = pow(clamp(dot(vDir, -sView), 0.0, 1.0), 2.6);
+        float wrap = max(0.0, dot(normal, sView) * 0.5 + 0.5);
+        reflectedLight.directDiffuse += uSunCol * diffuseColor.rgb * (back * 1.35 + wrap * 0.36) * leafW;
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.18, 0.22, 0.16) * leafW;
+      } else {
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.06, 0.055, 0.05);
+      }
+      `
+    );
+  };
+  plantMaterial.needsUpdate = true;
+}

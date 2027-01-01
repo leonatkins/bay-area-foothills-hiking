@@ -99,9 +99,10 @@ export function vision(
   renderer.shadowMap.type = T.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
   sun.castShadow = true;
-  shadow.intensity = 0.84;
+  shadow.intensity = 0.96;
   shadow.bias = -0.00017;
   shadow.normalBias = 0.024;
+  const lastSceneInfo = { calls: 0, triangles: 0, geometries: 0, textures: 0, programs: 0 };
   const initSize = shadowSizeForQuality(initialQuality);
   shadow.mapSize.set(initSize, initSize);
   Object.assign(shadow.camera, { left: -43, right: 43, bottom: -24, top: 24, near: 0.1, far: 200 });
@@ -249,7 +250,7 @@ export function vision(
         sum+=weight*log2(clamp(lum,.012,2.));
         weights+=weight;
       }
-      float rawTarget=clamp(.36*(log2(.18)-sum/weights),-.46,.42);
+      float rawTarget=clamp(.36*(log2(.19)-sum/weights),-.40,.45);
       // Keep starry night dark so Headlamp beam stands out dramatically.
       float target=mix(rawTarget,min(rawTarget,-.08),nightFactor);
       float last=stops(history);
@@ -364,7 +365,7 @@ export function vision(
       if(fxFlags.z>.5 && (isSky || distanceM>0.9)){
         c+=(.048+.043*air.x)*texture2D(bloom,st).rgb;
       }
-      c*=exp2(stops(exposure));
+      c*=mix(1.18,1.,nightFactor)*exp2(stops(exposure));
       c=agxToneMap(c);
       gl_FragColor=vec4(c,1.);
       #include <colorspace_fragment>
@@ -417,6 +418,11 @@ export function vision(
 
     renderer.setRenderTarget(frame);
     renderer.render(scene, camera);
+    lastSceneInfo.calls = renderer.info.render.calls;
+    lastSceneInfo.triangles = renderer.info.render.triangles;
+    lastSceneInfo.geometries = renderer.info.memory.geometries;
+    lastSceneInfo.textures = renderer.info.memory.textures;
+    lastSceneInfo.programs = renderer.info.programs?.length ?? 0;
 
     if (shadow.map?.texture) {
       shadowTex.value = shadow.map.texture;
@@ -461,5 +467,5 @@ export function vision(
     for (const m of materialsToDispose) m.dispose();
   }
 
-  return { anchor, forceAnchor, setQuality, render, dispose };
+  return { anchor, forceAnchor, setQuality, getSceneRenderInfo: () => ({ ...lastSceneInfo }), render, dispose };
 }

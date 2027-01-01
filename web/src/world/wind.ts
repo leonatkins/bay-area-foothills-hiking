@@ -46,12 +46,17 @@ export function wind(
   const sway = { value: 0 };
   const flow = new T.Vector2();
   const grassWind = new T.Vector2();
+  const grassPlayerPos = new T.Vector2(9999, 9999);
+  const grassSunCol = new T.Color(1, 0.95, 0.85);
   const grass = new T.MeshLambertMaterial({ side: T.DoubleSide, vertexColors: true });
   grass.onBeforeCompile = (shader) => {
     shader.uniforms.windTime = sway;
     shader.uniforms.grassWind = { value: grassWind };
+    shader.uniforms.uPlayerPos = { value: grassPlayerPos };
+    shader.uniforms.uSunDir = { value: rig.lightDirection };
+    shader.uniforms.uSunCol = { value: grassSunCol };
     shader.vertexShader =
-      'uniform vec2 grassWind; uniform float windTime;\n' +
+      'uniform vec2 grassWind, uPlayerPos; uniform float windTime;\nvarying vec3 vGrassWPos;\n' +
       shader.vertexShader.replace(
         '#include <project_vertex>',
         `
@@ -61,9 +66,25 @@ export function wind(
       float ripple=sin(dot(root,grassWind)/max(.01,length(grassWind))-windTime*2.1);
       float flex=max(0.,blade.y-instanceMatrix[3].y);
       blade.xz+=grassWind*flex*flex*(wind+.65*ripple);
+      vec2 away=blade.xz-uPlayerPos;
+      float pDist=length(away);
+      float push=smoothstep(1.15,0.15,pDist)*flex*0.75;
+      if(pDist>0.001) blade.xz+=(away/pDist)*push;
+      vGrassWPos=(modelMatrix*blade).xyz;
       vec4 mvPosition=modelViewMatrix*blade;
       gl_Position=projectionMatrix*mvPosition;
     `
+      );
+    shader.fragmentShader =
+      'uniform vec3 uSunDir, uSunCol;\nvarying vec3 vGrassWPos;\n' +
+      shader.fragmentShader.replace(
+        '#include <lights_fragment_end>',
+        `
+      #include <lights_fragment_end>
+      vec3 gView=normalize(cameraPosition-vGrassWPos);
+      float gBack=pow(clamp(dot(gView,-uSunDir),0.0,1.0),3.5);
+      reflectedLight.directDiffuse+=uSunCol*diffuseColor.rgb*gBack*0.45;
+      `
       );
   };
   featherShadow(grass);
@@ -128,7 +149,7 @@ export function wind(
         }
         gl_Position=projectionMatrix*p;
         gl_PointSize=clamp(mote.x*pixels/max(.4,-p.z),1.,8.);
-        tint=vec4(ambient+lit*direct,mote.y*smoothstep(.32,1.,-p.z));
+        tint=vec4((ambient+lit*direct)*0.45,mote.y*0.45*smoothstep(.32,1.,-p.z));
       }`,
     fragmentShader: `varying vec4 tint;
       void main(){
@@ -237,6 +258,8 @@ export function wind(
     sway.value = time;
 
     origin.set(playerX, 0, playerZ);
+    grassPlayerPos.set(playerX, playerZ);
+    grassSunCol.copy(rig.sun.color).multiplyScalar(Math.min(1.8, rig.sun.intensity * 0.28));
     camera.getWorldDirection(forward);
     forward.y = 0;
     if (forward.lengthSq() < 1e-4) forward.set(0, 0, -1);

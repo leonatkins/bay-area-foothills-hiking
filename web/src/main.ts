@@ -184,13 +184,14 @@ class BayAreaHikingApp {
       getManifest: () => this.activeWorld?.sharedManifest ?? null,
       getHardwareProbe: () => this.hardwareProbe,
       getQuality: () => this.progression.getPreferences().quality,
-      getRenderInfo: () => ({
-        calls: this.renderer.info.render.calls,
-        triangles: this.renderer.info.render.triangles,
-        geometries: this.renderer.info.memory.geometries,
-        textures: this.renderer.info.memory.textures,
-        programs: this.renderer.info.programs?.length ?? 0,
-      }),
+      getRenderInfo: () =>
+        this.activeWorld?.getSceneRenderInfo?.() ?? {
+          calls: this.renderer.info.render.calls,
+          triangles: this.renderer.info.render.triangles,
+          geometries: this.renderer.info.memory.geometries,
+          textures: this.renderer.info.memory.textures,
+          programs: this.renderer.info.programs?.length ?? 0,
+        },
       setQuality: (q: GraphicsQuality) => {
         this.progression.updatePreferences({ quality: q });
         this.applyPreferences();
@@ -232,8 +233,8 @@ class BayAreaHikingApp {
         if (!s) return false;
         this.setMode('hiking');
         this.handRig.setHeadlamp(false);
-        // Set bright daytime Pacific time matching Desktop verification shot sun pitch
-        const targetH = s.sunPitchDeg > -18 ? 17.35 : 13.0;
+        // Set bright daytime Pacific time matching verification shot sun pitch (17.92 ≈ ~7° golden hour)
+        const targetH = s.sunPitchDeg > -18 ? 17.92 : 13.0;
         const now = this.weatherClock.getPacificTime();
         this.weatherClock.advanceBenchTime((targetH - now.decimalHours) * 60);
 
