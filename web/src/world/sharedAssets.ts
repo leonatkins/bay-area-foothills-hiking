@@ -344,6 +344,8 @@ export function qualityGrassMultiplier(q: GraphicsQuality): number {
       return 1.15;
     case 'ultra':
       return 1.5;
+    case 'photorealistic':
+      return 1.8;
   }
 }
 

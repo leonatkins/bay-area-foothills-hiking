@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BAY_AREA_TRAILS } from '../trails/trailData';
-import { GraphicsQuality, JournalData, WildlifeSpecies } from '../types';
+import { GraphicsQuality, HardwareProbeResult, JournalData, WildlifeSpecies } from '../types';
 import { materialLibrary } from '../world/materialLibrary';
 
 export interface JournalPrefAction {
@@ -42,8 +42,17 @@ export class Journal3D {
   private resetConfirmArmed = false;
 
   private prefRegions: PrefHitRegion[] = [];
+  private hardwareProbe: HardwareProbeResult | null = null;
+  private lastData: JournalData | null = null;
   private onPreferenceChange: ((patch: Partial<JournalData['preferences']>) => void) | null = null;
   private onResetProgress: (() => void) | null = null;
+
+  public setHardwareProbe(probe: HardwareProbeResult): void {
+    this.hardwareProbe = probe;
+    if (this.isOpen && this.lastData && this.currentSpread === this.totalSpreads - 1) {
+      this.renderSpread(this.lastData);
+    }
+  }
 
   constructor(
     onPreferenceChange: (patch: Partial<JournalData['preferences']>) => void,
@@ -207,6 +216,7 @@ export class Journal3D {
   }
 
   public renderSpread(data: JournalData): void {
+    this.lastData = data;
     this.prefRegions = [];
     const leftCanvas = this.createPaperCanvas('left');
     const rightCanvas = this.createPaperCanvas('right');
@@ -649,7 +659,7 @@ export class Journal3D {
       ['F', 'Read Carried Weather Forecast'],
       ['L', 'Toggle Headlamp'],
       ['E', 'Record Landmark / Take Forecast / Sit'],
-      ['WASD', 'Walk  •  Shift Jog  •  Space Jump'],
+      ['WASD', 'Walk  •  Shift Jog  •  F1–F6 Quality'],
     ];
 
     let y = 148;
@@ -687,19 +697,26 @@ export class Journal3D {
       text: string,
       id: string,
       actionLabel: string,
-      apply: () => void
+      apply: () => void,
+      statusColor?: string
     ) => {
-      ctx.strokeStyle = '#3d2f21';
-      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = statusColor ?? '#3d2f21';
+      ctx.lineWidth = statusColor ? 2.2 : 1.8;
       ctx.strokeRect(x, y, 20, 20);
       if (checked) {
-        ctx.fillStyle = '#7c2e1c';
+        ctx.fillStyle = statusColor ?? '#7c2e1c';
         ctx.font = `700 24px ${HAND_FONT}`;
         ctx.fillText('✓', x + 2, y + 18);
       }
-      ctx.fillStyle = '#241b12';
+      if (statusColor) {
+        ctx.fillStyle = statusColor;
+        ctx.beginPath();
+        ctx.arc(x + 28, y + 11, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = statusColor ?? '#241b12';
       ctx.font = `600 24px ${HAND_FONT}`;
-      ctx.fillText(text, x + 28, y + 18);
+      ctx.fillText(text, x + (statusColor ? 36 : 28), y + 18);
 
       this.prefRegions.push({
         uMin: (x - 8) / 512,
@@ -714,29 +731,38 @@ export class Journal3D {
 
     ctx.fillStyle = '#4e3d2b';
     ctx.font = `700 14px ${PRINT_FONT}`;
-    ctx.fillText('QUALITY PRESET (F1–F5)', 58, 146);
+    ctx.fillText('QUALITY PRESET (F1–F6)', 58, 144);
     const quals: [GraphicsQuality, string][] = [
       ['battery', 'Battery'],
       ['low', 'Low'],
       ['medium', 'Med'],
       ['high', 'High'],
       ['ultra', 'Ultra'],
+      ['photorealistic', 'Max'],
     ];
     quals.forEach(([q, label], idx) => {
-      const col = idx < 3 ? idx : idx - 3;
-      const row = idx < 3 ? 0 : 1;
+      const col = idx % 3;
+      const row = Math.floor(idx / 3);
+      const rec = this.hardwareProbe?.recommended[q];
+      const ink = rec === undefined ? undefined : rec ? '#1f6b36' : '#a32920';
       addBox(
         58 + col * 134,
-        158 + row * 34,
+        154 + row * 32,
         120,
         24,
         p.quality === q,
         label,
         `qual-${q}`,
         `Set Quality Preset: ${label}`,
-        () => this.onPreferenceChange?.({ quality: q })
+        () => this.onPreferenceChange?.({ quality: q }),
+        ink
       );
     });
+    if (this.hardwareProbe) {
+      ctx.fillStyle = '#5f4d39';
+      ctx.font = `500 15px ${HAND_FONT}`;
+      ctx.fillText('Green: ≥60 FPS recommended • Red: heavy for this GPU', 58, 229);
+    }
 
     ctx.fillStyle = '#4e3d2b';
     ctx.font = `700 14px ${PRINT_FONT}`;

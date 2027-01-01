@@ -12,6 +12,8 @@ import {
 import { ActiveTrailWorld, buildTrailWorld } from './world/worldBuilder';
 import { FirstPersonController } from './player/firstPersonController';
 import { ProgressionManager } from './game/progression';
+import { hasSavedQualityPreference } from './game/storage';
+import { probeHardware } from './render/hardwareProbe';
 import { WeatherAndClockSystem } from './weather/liveWeather';
 import { SoundscapeAudio } from './audio/soundscape';
 import { HandRig } from './diegetic/handRig';
@@ -21,11 +23,16 @@ import { TravelCutscene } from './diegetic/travelCutscene';
 import { Journal3D, JournalPrefAction } from './diegetic/journal3d';
 import { Watch3D } from './diegetic/watch3d';
 import { ForecastSheet3D } from './diegetic/forecastSheet3d';
-import { BrassCompass3D, FieldCamera3D } from './diegetic/gear3d';
+import {
+  BrassCompass3D,
+  computeMagneticDeclinationDeg,
+  FieldCamera3D,
+} from './diegetic/gear3d';
 import { Binoculars3D } from './diegetic/binoculars3d';
 import { ActionPromptUI } from './ui/actionPrompt';
 import { InteractableBench, InteractableBulletin } from './world/landmarks';
 import { SpottedWildlifeTarget } from './world/wildlife';
+import { HardwareProbeResult } from './types';
 
 class BayAreaHikingApp {
   private readonly viewport = document.getElementById('viewport')!;
@@ -55,6 +62,7 @@ class BayAreaHikingApp {
   private activeWorld: ActiveTrailWorld | null = null;
   private currentWeather: LiveWeatherSnapshot;
   private mode: DiegeticMode = 'hiking';
+  private hardwareProbe: HardwareProbeResult | null = null;
 
   // Pointer NDC for physical 3D hand / finger hovering over Backpack, Paper Maps, Journal
   private readonly pointerNDC = new THREE.Vector2(0, 0);
@@ -92,7 +100,7 @@ class BayAreaHikingApp {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.viewport.appendChild(this.renderer.domElement);
 
@@ -148,8 +156,19 @@ class BayAreaHikingApp {
       this.binoculars.group
     );
 
+    const hasSavedQ = hasSavedQualityPreference();
+    void probeHardware(this.renderer.getContext()).then((probe) => {
+      this.hardwareProbe = probe;
+      this.journal.setHardwareProbe(probe);
+      if (!hasSavedQ && this.progression.getPreferences().quality !== probe.highestRecommended) {
+        this.progression.updatePreferences({ quality: probe.highestRecommended });
+        this.applyPreferences();
+      }
+    });
+
     // Load default starting trail: Stanford Dish Loop
     const startTrail = BAY_AREA_TRAILS[0];
+    this.compass.setDeclinationDeg(computeMagneticDeclinationDeg(startTrail.lat, startTrail.lon));
     this.currentWeather = this.weatherClock.getWeatherImmediate(startTrail);
     this.forecastSheet.setSheet(this.weatherClock.getCarriedForecast(startTrail));
     const urlShot = new URLSearchParams(window.location.search).get('shot');
@@ -163,9 +182,43 @@ class BayAreaHikingApp {
     (window as unknown as Record<string, unknown>).__HIKING_QA__ = {
       isReady: () => Boolean(this.activeWorld),
       getManifest: () => this.activeWorld?.sharedManifest ?? null,
+      getHardwareProbe: () => this.hardwareProbe,
+      getQuality: () => this.progression.getPreferences().quality,
+      getRenderInfo: () => ({
+        calls: this.renderer.info.render.calls,
+        triangles: this.renderer.info.render.triangles,
+        geometries: this.renderer.info.memory.geometries,
+        textures: this.renderer.info.memory.textures,
+        programs: this.renderer.info.programs?.length ?? 0,
+      }),
       setQuality: (q: GraphicsQuality) => {
         this.progression.updatePreferences({ quality: q });
         this.applyPreferences();
+      },
+      setPose: (
+        east: number,
+        north: number,
+        z: number,
+        lookEast: number,
+        lookNorth: number,
+        lookZ: number,
+        fovDeg = 64
+      ) => {
+        const camX = east;
+        const camZ = -north;
+        const lookX = lookEast;
+        const lookZWorld = -lookNorth;
+        const dx = lookX - camX;
+        const dz = lookZWorld - camZ;
+        const horiz = Math.max(0.01, Math.hypot(dx, dz));
+        const pitch = Math.atan2(lookZ - z, horiz);
+        this.controller.teleportToPoint(camX, camZ, dx / horiz, dz / horiz, pitch);
+        this.camera.position.set(camX, z, camZ);
+        this.camera.lookAt(lookX, lookZ, lookZWorld);
+        this.controller.setZoomFov(fovDeg);
+        this.camera.fov = fovDeg;
+        this.camera.updateProjectionMatrix();
+        this.activeWorld?.onCameraTeleport?.(camX, z, camZ);
       },
       setMode: (m: DiegeticMode) => this.setMode(m),
       setDaytimeHours: (hours: number) => {
@@ -228,12 +281,14 @@ class BayAreaHikingApp {
 
   private applyRendererQuality(quality: GraphicsQuality): void {
     const maxPr =
-      quality === 'ultra'
+      quality === 'photorealistic'
         ? 2.0
-        : quality === 'high'
+        : quality === 'ultra'
         ? 1.75
+        : quality === 'high'
+        ? 1.5
         : quality === 'medium'
-        ? 1.35
+        ? 1.25
         : quality === 'low'
         ? 1.0
         : 0.85;
@@ -257,6 +312,7 @@ class BayAreaHikingApp {
       this.activeWorld = null;
     }
 
+    this.compass.setDeclinationDeg(computeMagneticDeclinationDeg(trail.lat, trail.lon));
     const prefs = this.progression.getPreferences();
     const world = await buildTrailWorld(this.scene, this.renderer, this.camera, trail, prefs.quality);
     if (seq !== this.loadSeq) {
@@ -588,13 +644,14 @@ class BayAreaHikingApp {
         return;
       }
 
-      // 5 Quality Presets via F1-F5 (matching Desktop Edition!)
+      // 6 Quality Presets via F1-F6
       const presetMap: Record<string, [GraphicsQuality, string]> = {
         F1: ['battery', 'Quality Preset: Battery (F1)'],
         F2: ['low', 'Quality Preset: Low (F2)'],
         F3: ['medium', 'Quality Preset: Medium (F3)'],
         F4: ['high', 'Quality Preset: High (F4)'],
         F5: ['ultra', 'Quality Preset: Ultra (F5)'],
+        F6: ['photorealistic', 'Quality Preset: Photorealistic Max (F6)'],
       };
       if (presetMap[e.code]) {
         e.preventDefault();

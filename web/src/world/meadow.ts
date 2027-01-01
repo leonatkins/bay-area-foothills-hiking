@@ -18,6 +18,8 @@ function meadowConfigForQuality(q: GraphicsQuality) {
       return { maxDist: 102, rows: [30, 20, 11] as const, castNear: true };
     case 'ultra':
       return { maxDist: 117, rows: [32, 21, 11] as const, castNear: true };
+    case 'photorealistic':
+      return { maxDist: 132, rows: [36, 24, 13] as const, castNear: true };
   }
 }
 

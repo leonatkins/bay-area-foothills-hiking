@@ -229,6 +229,7 @@ export class AtmosphereSystem {
       case 'high':
         return 2048;
       case 'ultra':
+      case 'photorealistic':
         return 4096;
     }
   }

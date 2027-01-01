@@ -78,11 +78,16 @@ try {
   meadow.setQuality('high');
   const highCount = countVisible();
   assert.ok(highCount > batteryCount, 'High preset should increase meadow density/range');
+  meadow.setQuality('ultra');
+  const ultraCount = countVisible();
+  meadow.setQuality('photorealistic');
+  const maxCount = countVisible();
+  assert.ok(maxCount >= ultraCount && ultraCount >= highCount, 'F1-F6 meadow densities must scale monotonically');
   meadow.dispose();
   grassMat.dispose();
   assert.equal(meadow.group.children.length, 0);
   assert.equal(meadowContainer.children.length, 0);
-  console.log('PASS • 3-species meadow grounding, pavement clearance, quality scaling and dispose');
+  console.log('PASS • 3-species meadow grounding, pavement clearance, F1-F6 scaling and dispose');
 
   // Verify unified physicalSky + weatherSky: dynamic Pacific Time day/night, fallback weather, dispose.
   const { physicalSky } = await load('world/goldenHour');
@@ -192,7 +197,37 @@ try {
   input('keydown', 'ShiftLeft');
   for (let i = 0; i < 20; i++) player.update(0.05);
   assert.ok(Math.abs(player.getSnapshot().z + 4.7) < 0.001);
-  console.log('PASS • Pace, grade, wet footing and grounded movement');
+  input('keyup', 'ShiftLeft');
+
+  // Steep-slope blocking (grade 1.5 uphill straight north is blocked; angled slides laterally; south descends).
+  const ramp = Object.assign(Object.create(terrain), {
+    getHeight: (_x, z) => -z * 1.5,
+    getSurfaceAt: () => 'dirt',
+    isInsideWater: () => false,
+  });
+  player.setTerrain(ramp, new CollisionWorld());
+  player.teleportToPoint(0, 0, 0, -1);
+  for (let i = 0; i < 10; i++) player.update(0.05);
+  assert.equal(player.getSnapshot().z, 0, 'Direct uphill climb on grade 1.5 should be blocked');
+  player.teleportToPoint(0, 0, 0.5, -0.866);
+  for (let i = 0; i < 10; i++) player.update(0.05);
+  assert.ok(player.getSnapshot().x > 0.1 && Math.abs(player.getSnapshot().z) < 0.001, 'Angled climb should slide along contour');
+  player.teleportToPoint(0, 0, 0, 1);
+  for (let i = 0; i < 10; i++) player.update(0.05);
+  assert.ok(player.getSnapshot().z > 0.003, `Descending steep slope should remain allowed (got z=${player.getSnapshot().z})`);
+
+  // Natural step-over: 0.30 m curb onto flat plateau traverses without jumping.
+  const curb = Object.assign(Object.create(terrain), {
+    getHeight: (_x, z) => (z <= -0.4 ? 0.3 : 0),
+    getSurfaceAt: () => 'paved',
+    isInsideWater: () => false,
+  });
+  player.setTerrain(curb, new CollisionWorld());
+  player.teleportToPoint(0, 0, 0, -1);
+  for (let i = 0; i < 20; i++) player.update(0.05);
+  assert.ok(player.getSnapshot().z < -0.5 && player.getSnapshot().y === 0.3, '0.30 m curb should step over cleanly');
+  input('keyup', 'KeyW');
+  console.log('PASS • Pace, grade, wet footing, steep-slope block/slide, step-over and grounded movement');
   console.log('PASS • Stanford Dish landmarks, Fast Travel, Journal completion, walking and reload');
 } finally {
   await vite.close();

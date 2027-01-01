@@ -1,13 +1,30 @@
 import {
   BulletinState,
+  GraphicsQuality,
   JournalData,
   JournalPreferences,
   PrintedForecastSheet,
+  QUALITY_ORDER,
 } from '../types';
 
 const KEY_JOURNAL = 'bay_area_hiking_v2_journal';
 const KEY_FORECAST = 'bay_area_hiking_v2_forecast_sheet';
 const KEY_BULLETINS = 'bay_area_hiking_v2_bulletins';
+
+function isValidQuality(q: unknown): q is GraphicsQuality {
+  return typeof q === 'string' && (QUALITY_ORDER as readonly string[]).includes(q);
+}
+
+export function hasSavedQualityPreference(): boolean {
+  try {
+    const raw = localStorage.getItem(KEY_JOURNAL);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw) as Partial<JournalData>;
+    return isValidQuality(parsed.preferences?.quality);
+  } catch {
+    return false;
+  }
+}
 
 export const DEFAULT_PREFERENCES: JournalPreferences = {
   quality: 'high',
@@ -32,6 +49,7 @@ export function loadJournalData(): JournalData {
     const raw = localStorage.getItem(KEY_JOURNAL);
     if (!raw) return createEmptyJournal();
     const parsed = JSON.parse(raw) as Partial<JournalData>;
+    const prefs = parsed.preferences ?? ({} as Partial<JournalPreferences>);
     return {
       entries: parsed.entries ?? {},
       wildlife: parsed.wildlife ?? {},
@@ -40,7 +58,8 @@ export function loadJournalData(): JournalData {
         typeof parsed.totalElevationClimbedFt === 'number' ? parsed.totalElevationClimbedFt : 0,
       preferences: {
         ...DEFAULT_PREFERENCES,
-        ...(parsed.preferences ?? {}),
+        ...prefs,
+        quality: isValidQuality(prefs.quality) ? prefs.quality : DEFAULT_PREFERENCES.quality,
       },
     };
   } catch {

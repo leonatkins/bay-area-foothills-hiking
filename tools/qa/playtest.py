@@ -15,7 +15,7 @@ PORTABLE = ROOT / "web/playtest/Bay-Area-Foothills.html"
 def check(url):
     with sync_playwright() as play:
         browser = play.chromium.launch(
-            executable_path=which("chromium"),
+            executable_path=which("chromium") or which("google-chrome"),
             args=["--enable-unsafe-swiftshader", "--disable-dev-shm-usage"],
         )
         page = browser.new_page(viewport={"width": 800, "height": 450})
@@ -29,6 +29,8 @@ def check(url):
         page.route("https://api.open-meteo.com/**", lambda route: route.fulfill(
             json={"current": {"temperature_2m": 68, "weather_code": 1,
                               "wind_speed_10m": 8, "cloud_cover": 44}}))
+        page.route("**/api/sky**", lambda route: route.fulfill(
+            status=200, content_type="application/json", body="{}"))
         page.add_init_script("""
             const pending = [];
             window.requestAnimationFrame = cb => pending.push(cb);

@@ -27,6 +27,8 @@ function shrubFarForQuality(q: GraphicsQuality): number {
       return 580;
     case 'ultra':
       return 640;
+    case 'photorealistic':
+      return 740;
   }
 }
 
@@ -40,6 +42,8 @@ function oakFarForQuality(q: GraphicsQuality): number {
     case 'high':
     case 'ultra':
       return 1050;
+    case 'photorealistic':
+      return 1250;
   }
 }
 

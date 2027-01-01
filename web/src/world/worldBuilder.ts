@@ -67,6 +67,7 @@ function anisotropyForQuality(q: GraphicsQuality): number {
     case 'high':
       return 8;
     case 'ultra':
+    case 'photorealistic':
       return 16;
   }
 }

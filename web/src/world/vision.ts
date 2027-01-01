@@ -66,6 +66,7 @@ function shadowSizeForQuality(q: GraphicsQuality): number {
     case 'high':
       return 2048;
     case 'ultra':
+    case 'photorealistic':
       return 4096;
   }
 }
@@ -80,6 +81,7 @@ function fxFlagsForQuality(q: GraphicsQuality, out: T.Vector4): T.Vector4 {
     case 'medium':
     case 'high':
     case 'ultra':
+    case 'photorealistic':
       return out.set(1, 1, 1, 1);
   }
 }
@@ -298,6 +300,20 @@ export function vision(
       float h=vertical*distanceM*air.z;
       return distanceM*(abs(h)<.001?1.-.5*h:(1.-exp(-h))/h);
     }
+    vec3 agxContrast(vec3 x){
+      vec3 x2=x*x,x4=x2*x2;
+      return 15.5*x4*x2-40.14*x4*x+31.96*x4-6.868*x2*x+0.4298*x2+0.1191*x-0.00232;
+    }
+    vec3 agxToneMap(vec3 c){
+      const mat3 toRec2020=mat3(vec3(0.6274,0.0691,0.0164),vec3(0.3293,0.9195,0.0880),vec3(0.0433,0.0113,0.8956));
+      const mat3 toSRGB=mat3(vec3(1.6605,-0.1246,-0.0182),vec3(-0.5876,1.1329,-0.1006),vec3(-0.0728,-0.0083,1.1187));
+      const mat3 inset=mat3(vec3(0.856627153315983,0.137318972929847,0.11189821299995),vec3(0.0951212405381588,0.761241990602591,0.0767994186031903),vec3(0.0482516061458583,0.101439036467562,0.811302368396859));
+      const mat3 outset=mat3(vec3(1.1271005818144368,-0.1413297634984383,-0.14132976349843826),vec3(-0.11060664309660323,1.157823702216272,-0.11060664309660294),vec3(-0.016493938717834573,-0.016493938717834257,1.2519364065950405));
+      c=inset*(toRec2020*max(c,vec3(0.)));
+      c=clamp((log2(max(c,vec3(1e-10)))+12.47393)/16.5,0.,1.);
+      c=outset*agxContrast(c);
+      return clamp(toSRGB*pow(max(vec3(0.),c),vec3(2.2)),0.,1.);
+    }
     void main(){
       float depth=texture2D(depthMap,st).r;
       vec4 eye=invProjection*vec4(st*2.-1.,depth*2.-1.,1.);
@@ -349,9 +365,7 @@ export function vision(
         c+=(.048+.043*air.x)*texture2D(bloom,st).rgb;
       }
       c*=exp2(stops(exposure));
-      // Smooth shoulder for bright clouds, preserving the darker foliage.
-      vec3 excess=max(c-.62,0.);
-      c=min(c,vec3(.62))+.38*(1.-exp(-excess/.38));
+      c=agxToneMap(c);
       gl_FragColor=vec4(c,1.);
       #include <colorspace_fragment>
     }`,

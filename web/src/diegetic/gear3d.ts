@@ -1,12 +1,18 @@
 import * as THREE from 'three';
 
+/** WMM2025 linear approximation across the SF Bay Area (~12.95°E at Stanford Dish). */
+export function computeMagneticDeclinationDeg(lat: number, lon: number): number {
+  return THREE.MathUtils.clamp(12.95 + (lat - 37.4085) * 0.14 - (lon + 122.1795) * 0.07, 11, 15);
+}
+
 /**
  * Physical 3D Handheld Brass Magnetic Compass.
- * Needle physically swings with spring damping to always point true North (-Z)!
+ * Needle physically swings with fluid damping toward Magnetic North (~13.0°E in Bay Area).
  */
 export class BrassCompass3D {
   public readonly group = new THREE.Group();
   private readonly needlePivot = new THREE.Group();
+  private declinationDeg = 12.95;
   private currentNeedleAngle = 0;
   private needleVel = 0;
   private isHeld = false;
@@ -58,7 +64,7 @@ export class BrassCompass3D {
     dial.position.y = 0.0095;
     this.group.add(dial);
 
-    // Articulated red/silver magnetic needle pointing North (-Z in local flat space when angle=0)
+    // Articulated red/silver magnetic needle pointing Magnetic North (~13°E of True North)
     this.needlePivot.position.y = 0.0125;
     this.group.add(this.needlePivot);
 
@@ -82,6 +88,14 @@ export class BrassCompass3D {
     this.needlePivot.add(pin);
 
     this.group.position.set(0.14, -0.45, -0.34);
+  }
+
+  public setDeclinationDeg(deg: number): void {
+    this.declinationDeg = deg;
+  }
+
+  public getNeedleAngle(): number {
+    return this.currentNeedleAngle;
   }
 
   private createCompassDialTexture(): THREE.CanvasTexture {
@@ -111,6 +125,20 @@ export class BrassCompass3D {
       ctx.lineTo(cx + Math.cos(a) * 240, cy + Math.sin(a) * 240);
       ctx.stroke();
     }
+
+    // Subtle engraved declination mark at +13°E
+    const da = (13 * Math.PI) / 180 - Math.PI / 2;
+    ctx.strokeStyle = '#9e261b';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(da) * 182, cy + Math.sin(da) * 182);
+    ctx.lineTo(cx + Math.cos(da) * 240, cy + Math.sin(da) * 240);
+    ctx.stroke();
+    ctx.fillStyle = '#9e261b';
+    ctx.font = 'bold 18px Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('DECL 13°E', cx, cy + 88);
 
     // Cardinal labels (top of circle maps to -Z when rotated -PI/2 around X)
     const labels: [string, number, string][] = [
@@ -160,13 +188,13 @@ export class BrassCompass3D {
     );
     this.group.rotation.set(THREE.MathUtils.lerp(0.2, 0.68, s), -0.15, 0);
 
-    // Since player's forward is (-sin(yaw), -cos(yaw)), true North (-Z) in camera-local XZ is at angle = -playerYaw!
-    const targetAngle = -playerYaw;
+    // True North (-Z) is at -playerYaw; Magnetic North lies declinationDeg East (+X -> CW around +Y -> negative rotY).
+    const targetAngle = -playerYaw - THREE.MathUtils.degToRad(this.declinationDeg);
     let diff = targetAngle - this.currentNeedleAngle;
     while (diff > Math.PI) diff -= Math.PI * 2;
     while (diff < -Math.PI) diff += Math.PI * 2;
 
-    // Realistic damped magnetic needle wobble
+    // Realistic fluid-damped magnetic needle wobble
     this.needleVel += diff * 36 * dt;
     this.needleVel *= Math.exp(-5.5 * dt);
     this.currentNeedleAngle += this.needleVel * dt;

@@ -11,6 +11,9 @@ export interface ControllerCallbacks {
 
 // Tobler’s hiking function, normalized to preserve our chosen flat-ground speeds.
 // Footing factors are gameplay estimates. Uphill and steep downhill slow the stride.
+export const MAX_CLIMB_GRADE = 0.72;
+export const MAX_STEP_OVER_M = 0.48;
+
 export function hikingPace(base: number, grade: number, surface: SurfaceKind, wet: boolean): number {
   const slope = Math.exp(-3.5 * (Math.abs(grade + 0.05) - 0.05));
   const loose = surface === 'gravel' || surface === 'grass' || surface === 'redwood-duff';
@@ -52,6 +55,7 @@ export class FirstPersonController {
   private invertY = false;
 
   private bobPhase = 0;
+  private stepOverLift = 0;
   private lastStepHalfCycle = 0;
   private distanceWalkedMeters = 0;
 
@@ -265,18 +269,66 @@ export class FirstPersonController {
         const dirZ = fwdZ * moveForward + rightZ * moveRight;
 
         const currY = this.terrain.getHeight(this.pos.x, this.pos.z);
-        const aheadY = this.terrain.getHeight(this.pos.x + dirX * 1.2, this.pos.z + dirZ * 1.2);
-        const slope = (aheadY - currY) / 1.2;
+        const nearY = this.terrain.getHeight(this.pos.x + dirX * 0.55, this.pos.z + dirZ * 0.55);
+        const farY = this.terrain.getHeight(this.pos.x + dirX * 1.25, this.pos.z + dirZ * 1.25);
+        let moveDirX = dirX;
+        let moveDirZ = dirZ;
+        let slope = (farY - currY) / 1.25;
+        let stepScale = 1;
+
+        const riseNear = nearY - currY;
+        const isStepOver =
+          riseNear > 0.08 && riseNear <= MAX_STEP_OVER_M && (farY - nearY) / 0.7 < MAX_CLIMB_GRADE;
+        if (isStepOver) {
+          this.stepOverLift = Math.max(this.stepOverLift, 0.06);
+          slope = Math.min(slope, 0.25);
+        } else {
+          const gx =
+            (this.terrain.getHeight(this.pos.x + 0.6, this.pos.z) -
+              this.terrain.getHeight(this.pos.x - 0.6, this.pos.z)) /
+            1.2;
+          const gz =
+            (this.terrain.getHeight(this.pos.x, this.pos.z + 0.6) -
+              this.terrain.getHeight(this.pos.x, this.pos.z - 0.6)) /
+            1.2;
+          const upGrade = gx * dirX + gz * dirZ;
+          if (upGrade > MAX_CLIMB_GRADE) {
+            const gLen = Math.hypot(gx, gz);
+            if (gLen > 0.001) {
+              const tx = -gz / gLen;
+              const tz = gx / gLen;
+              const proj = dirX * tx + dirZ * tz;
+              const sDirX = tx * Math.sign(proj || 1);
+              const sDirZ = tz * Math.sign(proj || 1);
+              const sAheadY = this.terrain.getHeight(
+                this.pos.x + sDirX * 1.2,
+                this.pos.z + sDirZ * 1.2
+              );
+              const sGrade = (sAheadY - currY) / 1.2;
+              if (Math.abs(proj) > 0.08 && sGrade <= MAX_CLIMB_GRADE) {
+                moveDirX = sDirX;
+                moveDirZ = sDirZ;
+                slope = sGrade;
+                stepScale = 0.65 * Math.abs(proj);
+              } else {
+                stepScale = 0;
+              }
+            } else {
+              stepScale = 0;
+            }
+          }
+        }
+
         const surface = this.terrain.getSurfaceAt(this.pos.x, this.pos.z);
-        const speed = hikingPace(baseSpeed, slope, surface, wet);
+        const speed = hikingPace(baseSpeed, slope, surface, wet) * stepScale;
         const step = speed * clampedDt;
         let nextX = THREE.MathUtils.clamp(
-          this.pos.x + dirX * step,
+          this.pos.x + moveDirX * step,
           -(this.terrain.worldHalfSize - 12),
           this.terrain.worldHalfSize - 12
         );
         let nextZ = THREE.MathUtils.clamp(
-          this.pos.z + dirZ * step,
+          this.pos.z + moveDirZ * step,
           -(this.terrain.worldHalfSize - 12),
           this.terrain.worldHalfSize - 12
         );
@@ -305,6 +357,7 @@ export class FirstPersonController {
       }
     }
 
+    this.stepOverLift *= Math.exp(-8 * clampedDt);
     this.isMovingNow = moving;
     if (!this.isSeated) this.pos.y = this.terrain.getHeight(this.pos.x, this.pos.z);
 
@@ -322,7 +375,7 @@ export class FirstPersonController {
       this.lastStepHalfCycle = Math.floor(this.bobPhase / Math.PI);
     }
 
-    const bobOffset = this.isMovingNow ? Math.sin(this.bobPhase) * 0.026 * speedFactor : 0;
+    const bobOffset = (this.isMovingNow ? Math.sin(this.bobPhase) * 0.026 * speedFactor : 0) + this.stepOverLift;
     this.syncCamera(bobOffset, 0);
   }
 

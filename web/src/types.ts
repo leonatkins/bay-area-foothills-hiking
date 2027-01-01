@@ -18,7 +18,30 @@ export type LandmarkKind =
 export type TrailSurfaceType = 'paved' | 'dirt' | 'redwood-duff' | 'gravel';
 export type SurfaceKind = TrailSurfaceType | 'grass' | 'wood';
 
-export type GraphicsQuality = 'battery' | 'low' | 'medium' | 'high' | 'ultra';
+export type GraphicsQuality = 'battery' | 'low' | 'medium' | 'high' | 'ultra' | 'photorealistic';
+
+export const QUALITY_ORDER: readonly GraphicsQuality[] = [
+  'battery',
+  'low',
+  'medium',
+  'high',
+  'ultra',
+  'photorealistic',
+];
+
+export type RendererBackend = 'webgpu' | 'webgl2';
+
+export interface HardwareProbeResult {
+  activeBackend: RendererBackend;
+  webgpuAvailable: boolean;
+  adapterName: string;
+  maxTextureSize: number;
+  estimatedVramGB: number;
+  supportsFloat16: boolean;
+  supportsCompressedTex: boolean;
+  recommended: Record<GraphicsQuality, boolean>;
+  highestRecommended: GraphicsQuality;
+}
 
 export type DiegeticMode =
   | 'hiking'
