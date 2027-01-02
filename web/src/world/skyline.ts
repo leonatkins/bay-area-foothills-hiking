@@ -155,8 +155,8 @@ export class BaySkyline {
 
 /**
  * Single-draw-call 360° atmospheric Bay Area / Santa Cruz Mountains horizon mountain skirt
- * (360 × 12 eroded ridge ring spanning 1.8..22 km with distance Rayleigh haze fade) so Purisima Creek
- * and all other non-Dish Trails never drop off into a blank grey horizon void.
+ * (360 × 12 eroded forested canyon & ridge ring spanning 0.75..18 km with misty canyon blue fade)
+ * so Purisima Creek and all other non-Dish Trails never drop off into a blank grey horizon void.
  */
 export function buildHorizonMountainSkirt(baseElevM: number, seed: number): THREE.Mesh {
   const safeElev = Number.isFinite(baseElevM) ? Math.max(0, baseElevM) : 150;
@@ -165,8 +165,8 @@ export function buildHorizonMountainSkirt(baseElevM: number, seed: number): THRE
 
   const segAz = 360;
   const segR = 12;
-  const rInner = 1800;
-  const rOuter = 22000;
+  const rInner = 750;
+  const rOuter = 18000;
 
   // Deterministic phase offsets so each Bay Area trail has a distinct yet authentic coastal mountain skyline.
   const ph1 = rng.range(0, Math.PI * 2);
@@ -174,9 +174,9 @@ export function buildHorizonMountainSkirt(baseElevM: number, seed: number): THRE
   const ph3 = rng.range(0, Math.PI * 2);
   const ph4 = rng.range(0, Math.PI * 2);
 
-  // Higher-elevation summit trails see slightly deeper surrounding valleys and more expansive distant ranges.
-  const valleyFloor = -220 - Math.min(240, safeElev * 0.42);
-  const elevRelief = Math.max(0.62, 1.12 - safeElev / 1500);
+  // Inner skirt drops below the 235m playable terrain edge, then rises promptly into forested Santa Cruz Mtns canyon walls.
+  const valleyFloor = -180 - Math.min(200, safeElev * 0.35);
+  const elevRelief = Math.max(0.75, 1.16 - safeElev / 1600);
 
   const ringCount = (segR + 1) * (segAz + 1);
   const verts = new Float32Array(ringCount * 3);
@@ -185,10 +185,10 @@ export function buildHorizonMountainSkirt(baseElevM: number, seed: number): THRE
 
   for (let ir = 0; ir <= segR; ir++) {
     const tr = ir / segR;
-    const rad = rInner + (rOuter - rInner) * Math.pow(tr, 1.32);
-    // Steep rise out of the hidden valley skirt at ir=0 -> layered foothills & main crest -> soft outer slope fade.
-    const riseMask = THREE.MathUtils.smoothstep(tr, 0.0, 0.18);
-    const outerFade = 1.0 - THREE.MathUtils.smoothstep(tr, 0.84, 1.0) * 0.45;
+    const rad = rInner + (rOuter - rInner) * Math.pow(tr, 1.48);
+    // Prompt rise from valley floor into close forested canyon slopes (1..4 km) -> towering misty coastal ridges (5..15 km)
+    const riseMask = THREE.MathUtils.smoothstep(tr, 0.0, 0.14);
+    const outerFade = 1.0 - THREE.MathUtils.smoothstep(tr, 0.85, 1.0) * 0.42;
     const distFrac = THREE.MathUtils.clamp((rad - rInner) / (rOuter - rInner), 0, 1);
 
     for (let ia = 0; ia <= segAz; ia++) {
@@ -196,40 +196,40 @@ export function buildHorizonMountainSkirt(baseElevM: number, seed: number): THRE
       const x = Math.cos(a) * rad;
       const z = -Math.sin(a) * rad;
 
-      // Multi-octave ridged multifractal Santa Cruz Mtns / Diablo foothill erosion spurs & canyons.
+      // Multi-octave ridged multifractal Santa Cruz Mtns / Diablo forested canyons & spurs
       const broadRange =
-        0.52 +
-        0.26 * Math.sin(a * 2.0 + ph1) +
-        0.16 * Math.cos(a * 5.0 + ph2) +
-        0.10 * Math.sin(a * 9.0 - ph3);
-      const r1 = 1.0 - Math.abs(Math.sin(x * 0.00024 + z * 0.00019 + ph1));
-      const r2 = 1.0 - Math.abs(Math.sin(x * 0.00058 - z * 0.00047 + ph2));
-      const r3 = 1.0 - Math.abs(Math.sin(a * 19.0 + rad * 0.00031 + ph3));
-      const r4 = 1.0 - Math.abs(Math.sin(x * 0.00115 + z * 0.00095 + ph4));
-      const ridge = r1 * r1 * 0.44 + r2 * r2 * 0.28 + r3 * r3 * 0.18 + r4 * 0.10;
+        0.64 +
+        0.22 * Math.sin(a * 2.0 + ph1) +
+        0.14 * Math.cos(a * 5.0 + ph2) +
+        0.09 * Math.sin(a * 9.0 - ph3);
+      const r1 = 1.0 - Math.abs(Math.sin(x * 0.00032 + z * 0.00025 + ph1));
+      const r2 = 1.0 - Math.abs(Math.sin(x * 0.00072 - z * 0.00058 + ph2));
+      const r3 = 1.0 - Math.abs(Math.sin(a * 21.0 + rad * 0.00038 + ph3));
+      const r4 = 1.0 - Math.abs(Math.sin(x * 0.00145 + z * 0.00120 + ph4));
+      const ridge = r1 * r1 * 0.42 + r2 * r2 * 0.28 + r3 * r3 * 0.18 + r4 * 0.12;
       const canyon = 1.0 - r2;
 
-      // Two concentric mountain tiers: closer forested foothills (3..9 km) + taller coastal mountain crest (11..20 km).
-      const nearTier = Math.exp(-Math.pow((tr - 0.28) / 0.22, 2)) * (190 + 210 * ridge);
-      const farTier = Math.exp(-Math.pow((tr - 0.72) / 0.28, 2)) * (360 + 490 * ridge * broadRange);
-      const ridgeElev = (nearTier + farTier) * elevRelief * outerFade;
+      // Tall forested near canyon ridge (240..420 m at ~1.2..4.5 km) + deeper coastal mountain backdrop (320..560 m at 6..16 km)
+      const nearCanyon = Math.exp(-Math.pow((tr - 0.24) / 0.22, 2)) * (240 + 185 * ridge * broadRange);
+      const farCrest = Math.exp(-Math.pow((tr - 0.68) / 0.30, 2)) * (320 + 260 * ridge * broadRange);
+      const ridgeElev = (nearCanyon + farCrest) * elevRelief * outerFade;
 
-      const y = ir === 0 ? valleyFloor : THREE.MathUtils.lerp(valleyFloor * 0.35, ridgeElev, riseMask);
+      const y = ir === 0 ? valleyFloor : THREE.MathUtils.lerp(valleyFloor * 0.25, ridgeElev, riseMask);
       const idx = ir * (segAz + 1) + ia;
       verts[idx * 3] = x;
       verts[idx * 3 + 1] = y;
       verts[idx * 3 + 2] = z;
 
-      // Deep shaded redwood/oak chaparral on near foothills transitioning to cool California slate-blue on far ridges.
-      const hFrac = THREE.MathUtils.clamp((y + 40) / 760, 0, 1);
-      const shade = 0.74 + 0.32 * (1.0 - canyon);
-      const nearR = THREE.MathUtils.lerp(0.055, 0.11, hFrac) * shade;
-      const nearG = THREE.MathUtils.lerp(0.115, 0.16, hFrac) * shade;
-      const nearB = THREE.MathUtils.lerp(0.068, 0.13, hFrac) * shade;
-      const farR = THREE.MathUtils.lerp(0.13, 0.21, hFrac) * shade;
-      const farG = THREE.MathUtils.lerp(0.18, 0.26, hFrac) * shade;
-      const farB = THREE.MathUtils.lerp(0.24, 0.34, hFrac) * shade;
-      const distMix = THREE.MathUtils.smoothstep(distFrac, 0.08, 0.78);
+      // Deep shaded redwood / Douglas-fir dark forest green on near canyon walls -> misty blue-green on far ridges
+      const hFrac = THREE.MathUtils.clamp((y + 20) / 560, 0, 1);
+      const shade = 0.68 + 0.38 * (1.0 - canyon);
+      const nearR = THREE.MathUtils.lerp(0.026, 0.068, hFrac) * shade;
+      const nearG = THREE.MathUtils.lerp(0.072, 0.135, hFrac) * shade;
+      const nearB = THREE.MathUtils.lerp(0.036, 0.074, hFrac) * shade;
+      const farR = THREE.MathUtils.lerp(0.095, 0.165, hFrac) * shade;
+      const farG = THREE.MathUtils.lerp(0.145, 0.225, hFrac) * shade;
+      const farB = THREE.MathUtils.lerp(0.185, 0.285, hFrac) * shade;
+      const distMix = THREE.MathUtils.smoothstep(distFrac, 0.06, 0.72);
       cols[idx * 3] = THREE.MathUtils.lerp(nearR, farR, distMix);
       cols[idx * 3 + 1] = THREE.MathUtils.lerp(nearG, farG, distMix);
       cols[idx * 3 + 2] = THREE.MathUtils.lerp(nearB, farB, distMix);
@@ -272,11 +272,17 @@ export function buildHorizonMountainSkirt(baseElevM: number, seed: number): THRE
         '#include <map_fragment>',
         `#include <map_fragment>
         float skirtDistKm = length(vSkirtWPos.xz) * 0.001;
-        float distHaze = smoothstep(3.2, 21.0, skirtDistKm);
-        float valleyMist = exp(-max(0.0, (vSkirtWPos.y + 80.0) * 0.0032));
-        float hazeWeight = clamp(distHaze * 0.72 + valleyMist * 0.24, 0.0, 0.86);
-        vec3 coastalBlueHaze = vec3(0.24, 0.35, 0.48);
-        diffuseColor.rgb = mix(diffuseColor.rgb, coastalBlueHaze, hazeWeight);`
+        // Organic forested canopy dapple on close canyon slopes (0.75..4.5 km) fading into misty canyon blue beyond
+        float f1 = sin(vSkirtWPos.x * 0.011 + sin(vSkirtWPos.z * 0.009) * 2.1);
+        float f2 = cos(vSkirtWPos.z * 0.019 - vSkirtWPos.x * 0.014);
+        float forestVar = 0.82 + 0.30 * (0.5 + 0.5 * f1 * f2);
+        float nearMask = 1.0 - smoothstep(1.2, 6.5, skirtDistKm);
+        diffuseColor.rgb *= mix(1.0, forestVar, nearMask * 0.75);
+        float distHaze = smoothstep(3.8, 17.5, skirtDistKm);
+        float canyonMist = exp(-max(0.0, (vSkirtWPos.y + 40.0) * 0.0042)) * smoothstep(1.2, 4.5, skirtDistKm);
+        float hazeWeight = clamp(distHaze * 0.68 + canyonMist * 0.22, 0.0, 0.82);
+        vec3 mistyCanyonBlue = vec3(0.18, 0.29, 0.42);
+        diffuseColor.rgb = mix(diffuseColor.rgb, mistyCanyonBlue, hazeWeight);`
       );
   };
 

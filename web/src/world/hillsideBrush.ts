@@ -75,9 +75,9 @@ function grove(
   let allowShrubShadow = initialQuality !== 'battery' && initialQuality !== 'low';
   let allowCloseSprays = initialQuality !== 'battery';
 
-  // Batch separately by azimuth so Three can cull entire swaths behind the viewer
-  // on every turn, including a distinct culling pass for the sun camera.
-  const sectors = 6;
+  // Batch separately by azimuth so Three can cull swaths behind the viewer while keeping draw calls lean:
+  // 3 sectors for near/mid levels (0, 1), 1 merged sector for far/close levels (>= 2).
+  const sectorsForLevel = (level: number) => (level >= 2 ? 1 : 3);
   const shapes = ranges.map((_, level) =>
     Array.from({ length: variants }, (_, i) => woodyGeometry(oak, level, i, level === 0 ? sockets[i] : undefined))
   );
@@ -89,17 +89,22 @@ function grove(
   groupRoot.name = oak ? 'ProceduralOaks' : 'ProceduralShrubs';
   container.add(groupRoot);
 
-  const groups = shapes.flatMap((row, level) =>
-    row.flatMap((geometry) =>
-      Array.from({ length: sectors }, () => ({
+  const levelOffsets: number[] = [];
+  let totalGroupOffset = 0;
+  const groups = shapes.flatMap((row, level) => {
+    levelOffsets[level] = totalGroupOffset;
+    const sec = sectorsForLevel(level);
+    totalGroupOffset += row.length * sec;
+    return row.flatMap((geometry) =>
+      Array.from({ length: sec }, () => ({
         geometry,
         level,
         spray: null as T.InstancedMesh | null,
         list: [] as PlantSite[],
         mesh: null as T.InstancedMesh | null,
       }))
-    )
-  );
+    );
+  });
 
   function update(p: T.Vector3) {
     if (sources) sources.length = 0;
@@ -124,7 +129,8 @@ function grove(
             : oak && range > ranges[2] ** 2
             ? 3
             : 2;
-        const sector = Math.floor(((Math.atan2(dz, dx) + Math.PI) * sectors) / (Math.PI * 2)) % sectors;
+        const sec = sectorsForLevel(level);
+        const sector = sec === 1 ? 0 : Math.floor(((Math.atan2(dz, dx) + Math.PI) * sec) / (Math.PI * 2)) % sec;
         const variant = site.variant;
         if (sources && d < 38 ** 2) {
           const offset = new T.Vector3(site.x, site.y, site.z);
@@ -132,7 +138,7 @@ function grove(
             sources.push(bud.clone().multiplyScalar(site.scale).applyAxisAngle(up, site.yaw).add(offset));
           }
         }
-        groups[(level * variants + variant) * sectors + sector].list.push(site);
+        groups[levelOffsets[level] + variant * sec + sector].list.push(site);
       }
     }
     for (const group of groups) {
@@ -326,24 +332,30 @@ export function hillsideBrush(
     }
   }
 
-  // Clear grass/poppies under oak root flares and bake 256x256 oak canopy leaf-litter map.
+  // Clear grass/poppies under oak root flares (1=bare leaf litter, 2=organic drip-line thinning) and bake 256x256 litter map.
   const canopyN = 256;
   const canopyBytes = new Uint8Array(canopyN * canopyN * 4);
   const cellM = size / canopyN;
   for (const t of trees) {
-    const clearR = Math.max(0.85, t.scale * 1.05);
-    const u0 = Math.max(0, Math.floor(t.x + half - clearR));
-    const u1 = Math.min(size - 1, Math.ceil(t.x + half + clearR));
-    const v0 = Math.max(0, Math.floor(t.z + half - clearR));
-    const v1 = Math.min(size - 1, Math.ceil(t.z + half + clearR));
+    const clearR = Math.max(1.8, t.scale * 2.1);
+    const thinR = Math.max(clearR + 1.2, t.scale * 3.4);
+    const u0 = Math.max(0, Math.floor(t.x + half - thinR));
+    const u1 = Math.min(size - 1, Math.ceil(t.x + half + thinR));
+    const v0 = Math.max(0, Math.floor(t.z + half - thinR));
+    const v1 = Math.min(size - 1, Math.ceil(t.z + half + thinR));
+    const clearR2 = clearR * clearR;
+    const thinR2 = thinR * thinR;
     for (let vv = v0; vv <= v1; vv++) {
       const dz = vv - (t.z + half);
       for (let uu = u0; uu <= u1; uu++) {
         const dx = uu - (t.x + half);
-        if (dx * dx + dz * dz <= clearR * clearR) mask[vv * size + uu] = 1;
+        const d2 = dx * dx + dz * dz;
+        const idx = vv * size + uu;
+        if (d2 <= clearR2) mask[idx] = 1;
+        else if (d2 <= thinR2 && mask[idx] === 0) mask[idx] = 2;
       }
     }
-    const litR = t.scale * 4.6;
+    const litR = t.scale * 4.8;
     const cu = (t.x + half) / cellM;
     const cv = (t.z + half) / cellM;
     const cr = litR / cellM;

@@ -212,10 +212,252 @@ export interface InstantPrintResult {
   timestampIso: string;
 }
 
+interface CameraPBRMaps {
+  leatherMap: THREE.CanvasTexture;
+  leatherNormal: THREE.CanvasTexture;
+  chromeMap: THREE.CanvasTexture;
+  chromeNormal: THREE.CanvasTexture;
+  dialMap: THREE.CanvasTexture;
+}
+
+let cachedCameraMaps: CameraPBRMaps | null = null;
+
+function hash2Cam(x: number, y: number, mask: number): number {
+  let n = Math.imul((x & mask) + Math.imul(y & mask, 374761393), 668265263);
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+}
+
+function getCameraPBRMaps(): CameraPBRMaps | null {
+  if (cachedCameraMaps) return cachedCameraMaps;
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+
+  const size = 256;
+  const makeCanvas = () => {
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    return c;
+  };
+
+  const lAlb = makeCanvas();
+  const lNorm = makeCanvas();
+  const cAlb = makeCanvas();
+  const cNorm = makeCanvas();
+  const dAlb = makeCanvas();
+  const lAlbCtx = lAlb.getContext?.('2d');
+  const lNormCtx = lNorm.getContext?.('2d');
+  const cAlbCtx = cAlb.getContext?.('2d');
+  const cNormCtx = cNorm.getContext?.('2d');
+  const dAlbCtx = dAlb.getContext?.('2d');
+  if (!lAlbCtx || !lNormCtx || !cAlbCtx || !cNormCtx || !dAlbCtx) return null;
+
+  // 1. Pebble-grained dark charcoal camera leatherette (albedo + tangent-space pebble normal)
+  const lAlbImg = lAlbCtx.createImageData(size, size);
+  const lNormImg = lNormCtx.createImageData(size, size);
+  const lHeight = new Float32Array(size * size);
+  const cells = 28;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const gx = (x / size) * cells;
+      const gy = (y / size) * cells;
+      const cx = Math.floor(gx);
+      const cy = Math.floor(gy);
+      let d1 = 99;
+      let d2 = 99;
+      for (let oy = -1; oy <= 1; oy++) {
+        for (let ox = -1; ox <= 1; ox++) {
+          const nx = (cx + ox + cells) % cells;
+          const ny = (cy + oy + cells) % cells;
+          const px = cx + ox + 0.18 + 0.64 * hash2Cam(nx * 3 + 1, ny * 7 + 2, 255);
+          const py = cy + oy + 0.18 + 0.64 * hash2Cam(nx * 5 + 9, ny * 11 + 4, 255);
+          const dist = Math.hypot(gx - px, gy - py);
+          if (dist < d1) {
+            d2 = d1;
+            d1 = dist;
+          } else if (dist < d2) {
+            d2 = dist;
+          }
+        }
+      }
+      // Rounded pebble domes separated by fine dark leatherette valleys
+      const edge = THREE.MathUtils.clamp((d2 - d1) * 2.4, 0, 1);
+      const dome = Math.sqrt(Math.max(0, 1 - Math.min(1, d1 * 1.35) ** 2));
+      const grain = hash2Cam(x, y, 255) * 0.08;
+      const h = edge * 0.55 + dome * 0.45 + grain;
+      lHeight[y * size + x] = h;
+      const base = Math.round(24 + h * 26);
+      const idx = (y * size + x) * 4;
+      lAlbImg.data[idx] = base;
+      lAlbImg.data[idx + 1] = base + 1;
+      lAlbImg.data[idx + 2] = base + 3;
+      lAlbImg.data[idx + 3] = 255;
+    }
+  }
+  for (let y = 0; y < size; y++) {
+    const ym = (y - 1 + size) & 255;
+    const yp = (y + 1) & 255;
+    for (let x = 0; x < size; x++) {
+      const xm = (x - 1 + size) & 255;
+      const xp = (x + 1) & 255;
+      const dx = (lHeight[y * size + xp] - lHeight[y * size + xm]) * 3.8;
+      const dy = (lHeight[yp * size + x] - lHeight[ym * size + x]) * 3.8;
+      const inv = 1 / Math.hypot(dx, dy, 1);
+      const idx = (y * size + x) * 4;
+      lNormImg.data[idx] = Math.round((-dx * inv * 0.5 + 0.5) * 255);
+      lNormImg.data[idx + 1] = Math.round((-dy * inv * 0.5 + 0.5) * 255);
+      lNormImg.data[idx + 2] = Math.round((inv * 0.5 + 0.5) * 255);
+      lNormImg.data[idx + 3] = 255;
+    }
+  }
+  lAlbCtx.putImageData(lAlbImg, 0, 0);
+  lNormCtx.putImageData(lNormImg, 0, 0);
+
+  // 2. Brushed satin-silver chrome anodized top plate texture
+  const cAlbImg = cAlbCtx.createImageData(size, size);
+  const cNormImg = cNormCtx.createImageData(size, size);
+  const cHeight = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    const streak = hash2Cam(0, y, 255) * 0.55 + hash2Cam(7, y >> 1, 255) * 0.45;
+    for (let x = 0; x < size; x++) {
+      const fine = hash2Cam(x >> 2, y, 255) * 0.28 + Math.sin((x / size) * Math.PI * 2) * 0.08;
+      const h = streak * 0.72 + fine * 0.28;
+      cHeight[y * size + x] = h;
+      const v = THREE.MathUtils.clamp(Math.round(188 + h * 42), 168, 240);
+      const idx = (y * size + x) * 4;
+      cAlbImg.data[idx] = v;
+      cAlbImg.data[idx + 1] = v + 2;
+      cAlbImg.data[idx + 2] = v + 5;
+      cAlbImg.data[idx + 3] = 255;
+    }
+  }
+  for (let y = 0; y < size; y++) {
+    const ym = (y - 1 + size) & 255;
+    const yp = (y + 1) & 255;
+    for (let x = 0; x < size; x++) {
+      const xm = (x - 1 + size) & 255;
+      const xp = (x + 1) & 255;
+      const dx = (cHeight[y * size + xp] - cHeight[y * size + xm]) * 1.1;
+      const dy = (cHeight[yp * size + x] - cHeight[ym * size + x]) * 2.2;
+      const inv = 1 / Math.hypot(dx, dy, 1);
+      const idx = (y * size + x) * 4;
+      cNormImg.data[idx] = Math.round((-dx * inv * 0.5 + 0.5) * 255);
+      cNormImg.data[idx + 1] = Math.round((-dy * inv * 0.5 + 0.5) * 255);
+      cNormImg.data[idx + 2] = Math.round((inv * 0.5 + 0.5) * 255);
+      cNormImg.data[idx + 3] = 255;
+    }
+  }
+  cAlbCtx.putImageData(cAlbImg, 0, 0);
+  cNormCtx.putImageData(cNormImg, 0, 0);
+
+  // 3. Engraved mechanical Exposure Compensation Dial cap (-2..+2 EV)
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  dAlbCtx.fillStyle = '#24272b';
+  dAlbCtx.fillRect(0, 0, size, size);
+  const grad = dAlbCtx.createRadialGradient(cx, cy, 8, cx, cy, 122);
+  grad.addColorStop(0, '#3a3f45');
+  grad.addColorStop(0.75, '#1e2125');
+  grad.addColorStop(1, '#141618');
+  dAlbCtx.fillStyle = grad;
+  dAlbCtx.beginPath();
+  dAlbCtx.arc(cx, cy, 122, 0, Math.PI * 2);
+  dAlbCtx.fill();
+
+  dAlbCtx.strokeStyle = 'rgba(220,226,232,0.75)';
+  dAlbCtx.lineWidth = 3;
+  dAlbCtx.beginPath();
+  dAlbCtx.arc(cx, cy, 108, 0, Math.PI * 2);
+  dAlbCtx.stroke();
+
+  const evTicks: [string, number][] = [
+    ['-2', -1.4],
+    ['-1', -0.7],
+    ['0', 0],
+    ['+1', 0.7],
+    ['+2', 1.4],
+  ];
+  dAlbCtx.textAlign = 'center';
+  dAlbCtx.textBaseline = 'middle';
+  for (const [label, ang] of evTicks) {
+    const a = ang - Math.PI / 2;
+    dAlbCtx.strokeStyle = label === '0' ? '#e55137' : '#dfe4ea';
+    dAlbCtx.lineWidth = label === '0' ? 5 : 3;
+    dAlbCtx.beginPath();
+    dAlbCtx.moveTo(cx + Math.cos(a) * 84, cy + Math.sin(a) * 84);
+    dAlbCtx.lineTo(cx + Math.cos(a) * 106, cy + Math.sin(a) * 106);
+    dAlbCtx.stroke();
+
+    dAlbCtx.fillStyle = label === '0' ? '#f06449' : '#e6ebf0';
+    dAlbCtx.font = 'bold 26px system-ui, sans-serif';
+    dAlbCtx.fillText(label, cx + Math.cos(a) * 60, cy + Math.sin(a) * 60);
+  }
+  dAlbCtx.fillStyle = '#9aa3ad';
+  dAlbCtx.font = 'bold 18px system-ui, sans-serif';
+  dAlbCtx.fillText('EV', cx, cy + 72);
+
+  const mkTex = (c: HTMLCanvasElement, isColor: boolean, rx: number, ry: number) => {
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = THREE.RepeatWrapping;
+    t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(rx, ry);
+    t.anisotropy = 4;
+    if (isColor) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  const dialMap = new THREE.CanvasTexture(dAlb);
+  dialMap.colorSpace = THREE.SRGBColorSpace;
+  dialMap.anisotropy = 4;
+
+  cachedCameraMaps = {
+    leatherMap: mkTex(lAlb, true, 4, 3),
+    leatherNormal: mkTex(lNorm, false, 4, 3),
+    chromeMap: mkTex(cAlb, true, 3, 2),
+    chromeNormal: mkTex(cNorm, false, 3, 2),
+    dialMap,
+  };
+  return cachedCameraMaps;
+}
+
+/** Builds a rounded rectangle Shape centered at (0, 0) for beveled camera housing extrusions. */
+function makeRoundedRectShape(w: number, h: number, r: number): THREE.Shape {
+  const hw = w * 0.5;
+  const hh = h * 0.5;
+  const rr = Math.min(r, hw * 0.9, hh * 0.9);
+  const s = new THREE.Shape();
+  s.moveTo(-hw + rr, -hh);
+  s.lineTo(hw - rr, -hh);
+  s.quadraticCurveTo(hw, -hh, hw, -hh + rr);
+  s.lineTo(hw, hh - rr);
+  s.quadraticCurveTo(hw, hh, hw - rr, hh);
+  s.lineTo(-hw + rr, hh);
+  s.quadraticCurveTo(-hw, hh, -hw, hh - rr);
+  s.lineTo(-hw, -hh + rr);
+  s.quadraticCurveTo(-hw, -hh, -hw + rr, -hh);
+  return s;
+}
+
+/** Builds a gently bowed Polaroid cardstock plane (organic slight paper arch + top edge curl). */
+function makeCurvedPrintPlane(w: number, h: number, zOffset: number): THREE.PlaneGeometry {
+  const geo = new THREE.PlaneGeometry(w, h, 14, 16);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const nx = x / (w * 0.5);
+    const ny = (y + h * 0.5) / h; // 0 bottom -> 1 top
+    const bow = -0.0018 * nx * nx - 0.0014 * ny * ny;
+    pos.setZ(i, zOffset + bow);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
 /**
- * Physical 3D Face-Held Vintage Instant-Print Camera ("Bay Instant 600") with leatherette grip,
- * chrome top plate, optical viewfinder window housing, rotating exposure compensation dial
- * (-2..+2 EV), rotating focus lens barrel (0.6..100 m), film ejection slot, and physical 3D
+ * Physical 3D Face-Held Beveled Vintage Instant-Print Camera ("Bay Instant 600") with procedural
+ * pebble-grained charcoal leatherette, brushed satin-silver chrome top deck, recessed optical
+ * viewfinder with multi-coated emerald glass, fluted rotating exposure dial (-2..+2 EV),
+ * rotating focus lens barrel (0.6..100 m), film ejection slot, and glossy curved physical 3D
  * developing Polaroid Print animation (4.0 s chemical develop before tucking into the Journal).
  */
 export class FieldCamera3D {
@@ -226,7 +468,8 @@ export class FieldCamera3D {
   private readonly focusBarrelPivot = new THREE.Group();
   private readonly shutterBtn: THREE.Mesh;
   private readonly printGroup = new THREE.Group();
-  private readonly printShaderMat: THREE.ShaderMaterial;
+  private readonly printFaceMat: THREE.MeshPhysicalMaterial;
+  private readonly printDevelopUniform = { value: 0.0 };
   private readonly shutterEl: HTMLElement | null;
 
   private isHeld = false;
@@ -250,105 +493,208 @@ export class FieldCamera3D {
         ? document.getElementById('camera-shutter-flash')
         : null;
 
+    const pbr = getCameraPBRMaps();
     const leatherMat = new THREE.MeshStandardMaterial({
-      color: 0x1c1f22,
+      color: pbr ? 0xffffff : 0x202327,
+      ...(pbr ? { map: pbr.leatherMap, normalMap: pbr.leatherNormal, normalScale: new THREE.Vector2(1.1, 1.1) } : {}),
       roughness: 0.84,
-      metalness: 0.04,
+      metalness: 0.05,
     });
     const darkMetalMat = new THREE.MeshStandardMaterial({
-      color: 0x262a2e,
-      roughness: 0.44,
-      metalness: 0.72,
+      color: 0x23272b,
+      roughness: 0.42,
+      metalness: 0.78,
     });
     const chromeMat = new THREE.MeshStandardMaterial({
-      color: 0xd4dadf,
+      color: pbr ? 0xffffff : 0xd0d6dc,
+      ...(pbr ? { map: pbr.chromeMap, normalMap: pbr.chromeNormal, normalScale: new THREE.Vector2(0.45, 0.45) } : {}),
       roughness: 0.24,
       metalness: 0.88,
     });
     const brassMat = new THREE.MeshStandardMaterial({
-      color: 0xc9a04e,
-      roughness: 0.3,
-      metalness: 0.85,
+      color: 0xd2a954,
+      roughness: 0.26,
+      metalness: 0.88,
     });
     const glassMat = new THREE.MeshPhysicalMaterial({
-      color: 0x17342f,
-      emissive: 0x081916,
-      emissiveIntensity: 0.28,
-      roughness: 0.08,
-      metalness: 0.18,
+      color: 0x16443d,
+      emissive: 0x0a2520,
+      emissiveIntensity: 0.38,
+      roughness: 0.06,
+      metalness: 0.22,
       clearcoat: 1.0,
-      reflectivity: 0.92,
+      clearcoatRoughness: 0.05,
+      reflectivity: 0.96,
     });
 
-    // Sculpted vintage instant-print body framing bottom of view when held to eye
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.186, 0.082, 0.052), leatherMat);
+    // 1. Beveled pebble-leatherette main chassis (rounded corners & soft chamfered shoulders)
+    const bodyShape = makeRoundedRectShape(0.184, 0.046, 0.009);
+    const bodyGeo = new THREE.ExtrudeGeometry(bodyShape, {
+      depth: 0.072,
+      bevelEnabled: true,
+      bevelThickness: 0.004,
+      bevelSize: 0.003,
+      bevelSegments: 3,
+      curveSegments: 8,
+    });
+    bodyGeo.rotateX(Math.PI / 2);
+    bodyGeo.center();
+    const chassis = new THREE.Mesh(bodyGeo, leatherMat);
     chassis.position.set(0, -0.078, 0);
     this.bodyGroup.add(chassis);
 
-    // Ergonomic sculpted right-hand leatherette grip bolster
-    const rightGrip = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.054, 6, 12), leatherMat);
-    rightGrip.position.set(0.086, -0.078, 0.004);
+    // Sculpted ergonomic right-hand pebble-leatherette grip bolster & rear thumb rest
+    const rightGrip = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.052, 8, 14), leatherMat);
+    rightGrip.position.set(0.088, -0.078, 0.004);
     this.bodyGroup.add(rightGrip);
+    const thumbRest = new THREE.Mesh(new THREE.CapsuleGeometry(0.006, 0.028, 4, 8), leatherMat);
+    thumbRest.rotation.z = Math.PI / 2;
+    thumbRest.position.set(0.056, -0.036, 0.026);
+    this.bodyGroup.add(thumbRest);
 
-    // Subtle vintage Bay Foothills tricolor stripe across lower front leatherette
-    const stripeColors = [0xc95f2b, 0xd89c3a, 0x4b7352];
-    stripeColors.forEach((col, i) => {
-      const strip = new THREE.Mesh(
-        new THREE.BoxGeometry(0.172, 0.0032, 0.002),
-        new THREE.MeshStandardMaterial({ color: col, roughness: 0.62 })
-      );
-      strip.position.set(0, -0.098 - i * 0.0036, -0.0265);
-      this.bodyGroup.add(strip);
+    // 2. Beveled brushed satin-silver chrome top deck + dark leatherette shoulder grip inlays
+    const deckShape = makeRoundedRectShape(0.186, 0.048, 0.009);
+    const deckGeo = new THREE.ExtrudeGeometry(deckShape, {
+      depth: 0.015,
+      bevelEnabled: true,
+      bevelThickness: 0.0035,
+      bevelSize: 0.0028,
+      bevelSegments: 3,
+      curveSegments: 8,
     });
-
-    // Brushed satin-chrome top plate
-    const topPlate = new THREE.Mesh(new THREE.BoxGeometry(0.188, 0.020, 0.054), chromeMat);
-    topPlate.position.set(0, -0.031, 0);
+    deckGeo.rotateX(Math.PI / 2);
+    deckGeo.center();
+    const topPlate = new THREE.Mesh(deckGeo, chromeMat);
+    topPlate.position.set(0, -0.030, 0);
     this.bodyGroup.add(topPlate);
 
-    // Recessed dark rubber-lipped instant film ejection slot along the top plate
-    const slotRim = new THREE.Mesh(new THREE.BoxGeometry(0.102, 0.005, 0.011), darkMetalMat);
-    slotRim.position.set(0, -0.020, -0.008);
+    // Dark recessed leatherette grip pads inlaid on left/right top shoulders so rich leather & chrome
+    // both catch the hiker's eye looking down onto the camera deck!
+    const shoulderInlayGeo = new THREE.ExtrudeGeometry(makeRoundedRectShape(0.040, 0.034, 0.005), {
+      depth: 0.0022,
+      bevelEnabled: true,
+      bevelThickness: 0.0008,
+      bevelSize: 0.0008,
+      bevelSegments: 2,
+    });
+    shoulderInlayGeo.rotateX(Math.PI / 2);
+    shoulderInlayGeo.center();
+    const leftInlay = new THREE.Mesh(shoulderInlayGeo, leatherMat);
+    leftInlay.position.set(-0.068, -0.0195, 0.002);
+    const rightInlay = new THREE.Mesh(shoulderInlayGeo, leatherMat);
+    rightInlay.position.set(0.068, -0.0195, 0.002);
+    this.bodyGroup.add(leftInlay, rightInlay);
+
+    // Heritage instant-film tricolor stripe across rear-top chrome deck bevel & front chassis
+    const stripeColors = [0xc94927, 0xe29b2e, 0x3e7d52];
+    stripeColors.forEach((col, i) => {
+      const stripMat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.45, metalness: 0.08 });
+      const frontStrip = new THREE.Mesh(new THREE.BoxGeometry(0.168, 0.0032, 0.002), stripMat);
+      frontStrip.position.set(0, -0.096 - i * 0.0036, -0.0275);
+      const rearDeckStrip = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.0022, 0.0034), stripMat);
+      rearDeckStrip.position.set(0.025, -0.0195, 0.015 + i * 0.0036);
+      this.bodyGroup.add(frontStrip, rearDeckStrip);
+    });
+
+    // Recessed dark rubber-lipped instant film ejection slot along top deck
+    const slotRim = new THREE.Mesh(new THREE.BoxGeometry(0.104, 0.005, 0.012), darkMetalMat);
+    slotRim.position.set(0.014, -0.0188, -0.008);
     this.bodyGroup.add(slotRim);
     const slotVoid = new THREE.Mesh(
-      new THREE.BoxGeometry(0.094, 0.003, 0.0045),
-      new THREE.MeshBasicMaterial({ color: 0x060708 })
+      new THREE.BoxGeometry(0.096, 0.003, 0.0048),
+      new THREE.MeshBasicMaterial({ color: 0x050607 })
     );
-    slotVoid.position.set(0, -0.0185, -0.008);
+    slotVoid.position.set(0.014, -0.0172, -0.008);
     this.bodyGroup.add(slotVoid);
 
-    // Optical viewfinder housing hump + recessed viewing window
-    const vfHousing = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.024, 0.044), chromeMat);
-    vfHousing.position.set(-0.028, -0.013, 0.002);
+    // 3. Sculpted beveled optical viewfinder hood + dark rubber eyecup + multi-coated emerald glass
+    const vfGeo = new THREE.ExtrudeGeometry(makeRoundedRectShape(0.044, 0.038, 0.006), {
+      depth: 0.020,
+      bevelEnabled: true,
+      bevelThickness: 0.0032,
+      bevelSize: 0.0025,
+      bevelSegments: 3,
+      curveSegments: 8,
+    });
+    vfGeo.rotateX(Math.PI / 2);
+    vfGeo.center();
+    const vfHousing = new THREE.Mesh(vfGeo, darkMetalMat);
+    vfHousing.position.set(-0.028, -0.010, 0.003);
     this.bodyGroup.add(vfHousing);
-    const vfBezel = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.018, 0.006), darkMetalMat);
-    vfBezel.position.set(-0.028, -0.013, 0.024);
-    this.bodyGroup.add(vfBezel);
-    const vfGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.022, 0.013), glassMat);
-    vfGlass.position.set(-0.028, -0.013, 0.0275);
-    this.bodyGroup.add(vfGlass);
 
-    // Knurled rotating Exposure Compensation Dial (-2..+2 EV) on top-left shoulder
-    this.exposureDialPivot.position.set(-0.070, -0.017, 0.002);
-    const dialDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.0135, 0.014, 0.011, 20), darkMetalMat);
-    const dialCap = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.0122, 20), chromeMat);
-    const dialIndex = new THREE.Mesh(
-      new THREE.BoxGeometry(0.0024, 0.002, 0.009),
-      new THREE.MeshStandardMaterial({ color: 0xc93524, roughness: 0.45 })
+    const vfChromeCap = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.003, 0.032), chromeMat);
+    vfChromeCap.position.set(-0.028, 0.0028, 0.003);
+    this.bodyGroup.add(vfChromeCap);
+
+    // Recessed rubber eyecup surround + multi-coated cyan-emerald glass lens + subtle glint
+    const eyecupFrame = new THREE.Mesh(new THREE.TorusGeometry(0.0105, 0.0026, 10, 24), leatherMat);
+    eyecupFrame.scale.set(1.22, 0.86, 1);
+    eyecupFrame.position.set(-0.028, -0.010, 0.024);
+    this.bodyGroup.add(eyecupFrame);
+    const vfGlass = new THREE.Mesh(new THREE.CircleGeometry(0.0095, 20), glassMat);
+    vfGlass.scale.set(1.2, 0.84, 1);
+    vfGlass.position.set(-0.028, -0.010, 0.0235);
+    this.bodyGroup.add(vfGlass);
+    const vfGlint = new THREE.Mesh(
+      new THREE.CircleGeometry(0.0024, 10),
+      new THREE.MeshBasicMaterial({ color: 0xb8f4e8, transparent: true, opacity: 0.45 })
     );
-    dialIndex.position.set(0, 0.0065, -0.005);
-    this.exposureDialPivot.add(dialDrum, dialCap, dialIndex);
+    vfGlint.position.set(-0.023, -0.0068, 0.0242);
+    this.bodyGroup.add(vfGlint);
+
+    // 4. Knurled rotating Exposure Compensation Dial (-2..+2 EV) with fluted rim ticks & engraved cap
+    this.exposureDialPivot.position.set(-0.068, -0.013, 0.002);
+    const dialDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.0148, 0.011, 24), darkMetalMat);
+    const dialRimRing = new THREE.Mesh(new THREE.TorusGeometry(0.0138, 0.0012, 8, 24), chromeMat);
+    dialRimRing.rotation.x = Math.PI / 2;
+    dialRimRing.position.y = 0.0052;
+    this.exposureDialPivot.add(dialDrum, dialRimRing);
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2;
+      const flute = new THREE.Mesh(new THREE.BoxGeometry(0.0014, 0.0095, 0.0018), chromeMat);
+      flute.position.set(Math.cos(a) * 0.0144, 0.0, Math.sin(a) * 0.0144);
+      flute.rotation.y = -a;
+      this.exposureDialPivot.add(flute);
+    }
+    const dialCapMat = new THREE.MeshStandardMaterial({
+      color: pbr ? 0xffffff : 0x262a2e,
+      ...(pbr ? { map: pbr.dialMap } : {}),
+      roughness: 0.36,
+      metalness: 0.45,
+    });
+    const dialCap = new THREE.Mesh(new THREE.CircleGeometry(0.0128, 24), dialCapMat);
+    dialCap.rotation.x = -Math.PI / 2;
+    dialCap.position.y = 0.0059;
+    const dialIndex = new THREE.Mesh(
+      new THREE.BoxGeometry(0.0022, 0.0018, 0.0075),
+      new THREE.MeshStandardMaterial({ color: 0xd93824, roughness: 0.38 })
+    );
+    dialIndex.position.set(0, 0.0064, -0.0085);
+    this.exposureDialPivot.add(dialCap, dialIndex);
     this.bodyGroup.add(this.exposureDialPivot);
 
-    // Brass-accented mechanical Shutter Release Button on right shoulder
-    const shutterCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.0115, 0.006, 16), chromeMat);
-    shutterCollar.position.set(0.068, -0.019, 0.004);
-    this.bodyGroup.add(shutterCollar);
-    this.shutterBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.0072, 0.0072, 0.011, 16), brassMat);
-    this.shutterBtn.position.set(0.068, -0.014, 0.004);
+    // 5. Recessed satin-chrome shutter collar + domed brushed-brass Shutter Release Button
+    const shutterCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.0115, 0.0132, 0.0065, 22), chromeMat);
+    shutterCollar.position.set(0.068, -0.0155, 0.004);
+    const shutterRecess = new THREE.Mesh(new THREE.TorusGeometry(0.0092, 0.0014, 8, 22), darkMetalMat);
+    shutterRecess.rotation.x = Math.PI / 2;
+    shutterRecess.position.set(0.068, -0.012, 0.004);
+    this.bodyGroup.add(shutterCollar, shutterRecess);
+    this.shutterBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.0074, 0.0078, 0.0105, 20), brassMat);
+    this.shutterBtn.position.set(0.068, -0.011, 0.004);
+    const shutterDome = new THREE.Mesh(new THREE.SphereGeometry(0.0074, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), brassMat);
+    shutterDome.scale.set(1, 0.32, 1);
+    shutterDome.position.y = 0.005;
+    this.shutterBtn.add(shutterDome);
     this.bodyGroup.add(this.shutterBtn);
 
-    // Rotating front Focus Lens Barrel protruding along -Z
+    // Subtle brushed chrome camera strap lug on left side
+    const lug = new THREE.Mesh(new THREE.TorusGeometry(0.0065, 0.0016, 8, 16), chromeMat);
+    lug.rotation.y = Math.PI / 2;
+    lug.position.set(-0.095, -0.040, 0);
+    this.bodyGroup.add(lug);
+
+    // 6. Rotating front Focus Lens Barrel protruding along -Z
     this.focusBarrelPivot.position.set(0.004, -0.066, -0.028);
     const outerBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.029, 0.031, 0.028, 28), darkMetalMat);
     outerBarrel.rotation.x = Math.PI / 2;
@@ -365,61 +711,70 @@ export class FieldCamera3D {
     this.focusBarrelPivot.add(outerBarrel, chromeTrim, focusGrip, focusMarker, objectiveGlass);
     this.bodyGroup.add(this.focusBarrelPivot);
 
-    // Physical 3D Instant Print sliding upward out of the ejection slot and developing over 4.0 s
-    const cardBackMat = new THREE.MeshStandardMaterial({
-      color: 0xf3ede1,
-      roughness: 0.9,
+    // 7. Curved glossy physical 3D Instant Print (0.0012 m cardstock thickness + slight organic bow)
+    const cardEdgeMat = new THREE.MeshStandardMaterial({
+      color: 0xeae3d4,
+      roughness: 0.88,
       metalness: 0.0,
     });
-    const printBacking = new THREE.Mesh(new THREE.BoxGeometry(0.092, 0.112, 0.0014), cardBackMat);
-    this.printGroup.add(printBacking);
+    const printBackGeo = makeCurvedPrintPlane(0.092, 0.112, -0.0006);
+    printBackGeo.rotateY(Math.PI);
+    const printBack = new THREE.Mesh(printBackGeo, cardEdgeMat);
+    const printCore = new THREE.Mesh(new THREE.BoxGeometry(0.0916, 0.1116, 0.0011), cardEdgeMat);
+    printCore.position.z = -0.0009;
+    this.printGroup.add(printBack, printCore);
 
-    this.printShaderMat = new THREE.ShaderMaterial({
-      uniforms: {
-        uMap: { value: null },
-        uHasMap: { value: 0.0 },
-        uDevelop: { value: 0.0 },
-      },
-      vertexShader: `
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: `
-        uniform sampler2D uMap;
-        uniform float uHasMap;
-        uniform float uDevelop;
-        varying vec2 vUv;
-        void main() {
-          vec3 cream = vec3(0.89, 0.85, 0.76);
-          vec3 texCol = uHasMap > 0.5 ? texture2D(uMap, vUv).rgb : cream;
-          // Inside the square Polaroid emulsion window (border stays crisp archival cream!)
-          float inX = step(0.062, vUv.x) * step(vUv.x, 0.938);
-          float inY = step(0.215, vUv.y) * step(vUv.y, 0.938);
-          float inPhoto = inX * inY;
+    // Seed 1x1 cream DataTexture so USE_MAP stays active from initial shader compile (zero recompile)
+    const creamSeed = new THREE.DataTexture(new Uint8Array([244, 239, 227, 255]), 1, 1);
+    creamSeed.colorSpace = THREE.SRGBColorSpace;
+    creamSeed.needsUpdate = true;
 
-          // Chemical instant-film development curve: milky warm emulsion -> ghostly cyan-sepia -> full print
-          vec3 milky = vec3(0.76, 0.72, 0.59);
-          float luma = dot(texCol, vec3(0.2126, 0.7152, 0.0722));
-          vec3 midChem = mix(vec3(0.42, 0.47, 0.41), vec3(luma * 0.94, luma * 0.89, luma * 0.76), 0.65);
-          float stage1 = smoothstep(0.0, 0.45, uDevelop);
-          float stage2 = smoothstep(0.28, 1.0, uDevelop);
-          vec3 developed = mix(mix(milky, midChem, stage1), texCol, stage2);
-
-          vec3 finalCol = mix(texCol, developed, inPhoto);
-          gl_FragColor = vec4(finalCol, 1.0);
-          #include <colorspace_fragment>
-        }
-      `,
+    const uDev = this.printDevelopUniform;
+    this.printFaceMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      map: creamSeed,
+      roughness: 0.14,
+      metalness: 0.02,
+      clearcoat: 0.88,
+      clearcoatRoughness: 0.12,
+      emissive: new THREE.Color(0x221f19),
+      emissiveMap: creamSeed,
+      emissiveIntensity: 0.36,
     });
+    this.printFaceMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uDevelop = uDev;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec2 vPrintUv;')
+        .replace('#include <uv_vertex>', '#include <uv_vertex>\nvPrintUv = uv;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uDevelop;\nvarying vec2 vPrintUv;')
+        .replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+          float pInX = step(0.062, vPrintUv.x) * step(vPrintUv.x, 0.938);
+          float pInY = step(0.215, vPrintUv.y) * step(vPrintUv.y, 0.938);
+          float pInPhoto = pInX * pInY;
+          vec3 pMilky = vec3(0.76, 0.72, 0.60);
+          float pLuma = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+          vec3 pMid = mix(vec3(0.40, 0.42, 0.36), vec3(pLuma * 1.04, pLuma * 0.92, pLuma * 0.74), 0.76);
+          float pS1 = smoothstep(0.0, 0.38, uDevelop);
+          float pS2 = smoothstep(0.22, 1.0, uDevelop);
+          vec3 pDev = mix(mix(pMilky, pMid, pS1), diffuseColor.rgb, pS2);
+          diffuseColor.rgb = mix(diffuseColor.rgb, pDev, pInPhoto);`
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+          float rInPhoto = step(0.062, vPrintUv.x) * step(vPrintUv.x, 0.938) * step(0.215, vPrintUv.y) * step(vPrintUv.y, 0.938);
+          roughnessFactor = mix(0.84, roughnessFactor, rInPhoto);`
+        );
+    };
 
-    const printFace = new THREE.Mesh(new THREE.PlaneGeometry(0.092, 0.112), this.printShaderMat);
-    printFace.position.z = 0.00085;
+    const printFaceGeo = makeCurvedPrintPlane(0.092, 0.112, 0.00065);
+    const printFace = new THREE.Mesh(printFaceGeo, this.printFaceMat);
     this.printGroup.add(printFace);
 
-    this.printGroup.position.set(0, -0.045, -0.008);
+    this.printGroup.position.set(0.014, -0.042, -0.008);
     this.printGroup.visible = false;
     this.group.add(this.printGroup);
 
@@ -480,20 +835,23 @@ export class FieldCamera3D {
     if (this.shutterPress > 0) {
       this.shutterPress = Math.max(0, this.shutterPress - step * 6.5);
     }
-    this.shutterBtn.position.y = -0.014 - this.shutterPress * 0.0038;
+    this.shutterBtn.position.y = -0.011 - this.shutterPress * 0.0038;
 
     // Physical 3D developing instant print animation:
     //   0.00..0.42 s: slide upward out of ejection slot into clear lower-center view
-    //   0.00..4.00 s: chemically develop from warm milky cream to full crisp archival print
+    //   0.00..4.00 s: chemically develop from warm milky cream to full crisp glossy print
     //   4.00..5.20 s: admire hold in-hand
     //   5.20..5.85 s: tuck neatly down-left into Journal
     if (this.printActive) {
       this.printAge += step;
       const ejectT = THREE.MathUtils.smoothstep(this.printAge, 0.0, 0.42);
       const developLin = THREE.MathUtils.clamp(this.printAge / 4.0, 0, 1);
-      // Fast initial chemical appearance so silhouette is visible as soon as the print emerges
-      const developVal = Math.pow(developLin, 0.72);
-      this.printShaderMat.uniforms.uDevelop.value = developVal;
+      const earlyKick = THREE.MathUtils.smoothstep(this.printAge, 0.0, 0.24) * 0.22;
+      this.printDevelopUniform.value = THREE.MathUtils.clamp(
+        earlyKick + (1 - earlyKick) * Math.pow(developLin, 0.7),
+        0,
+        1
+      );
 
       const tuckT = THREE.MathUtils.smoothstep(this.printAge, 5.2, 5.85);
       const baseY = THREE.MathUtils.lerp(-0.042, 0.072, ejectT);
@@ -502,14 +860,14 @@ export class FieldCamera3D {
 
       this.printGroup.visible = true;
       this.printGroup.position.set(
-        THREE.MathUtils.lerp(0.0, -0.14, tuckT) + wobble,
+        THREE.MathUtils.lerp(0.014, -0.14, tuckT) + wobble,
         THREE.MathUtils.lerp(baseY, -0.16, tuckT),
         THREE.MathUtils.lerp(baseZ, -0.02, tuckT)
       );
       this.printGroup.rotation.set(
-        THREE.MathUtils.lerp(0.0, -0.10, ejectT) + tuckT * 0.45,
-        THREE.MathUtils.lerp(0.0, -0.04, ejectT) - tuckT * 0.35,
-        THREE.MathUtils.lerp(0.0, 0.025, ejectT) + tuckT * 0.25
+        THREE.MathUtils.lerp(0.0, -0.12, ejectT) + tuckT * 0.45,
+        THREE.MathUtils.lerp(0.0, -0.05, ejectT) - tuckT * 0.35,
+        THREE.MathUtils.lerp(0.0, 0.022, ejectT) + tuckT * 0.25
       );
 
       if (this.printAge >= 5.85) {
@@ -521,8 +879,8 @@ export class FieldCamera3D {
 
   /**
    * Captures a classic square instant-print photograph (cream archival border + warm instant-film
-   * color grade + handwritten date/trail caption), ejects the physical 3D print from the camera
-   * slot, and develops it over 4.0 seconds before tucking it neatly into the Journal.
+   * color grade + crisp untruncated handwritten date/trail caption), ejects the glossy curved 3D
+   * print from the camera slot, and develops it over 4.0 seconds before tucking into the Journal.
    */
   public snapInstantPrint(
     sourceCanvas: HTMLCanvasElement,
@@ -587,12 +945,11 @@ export class FieldCamera3D {
     const expFactor = Math.pow(2, this.exposureEv * 0.42);
     const brightnessPct = Math.round(THREE.MathUtils.clamp(expFactor * 102, 48, 178));
     if ('filter' in ctx) {
-      ctx.filter = `brightness(${brightnessPct}%) contrast(106%) saturate(108%) sepia(6%)`;
+      ctx.filter = `brightness(${brightnessPct}%) contrast(107%) saturate(110%) sepia(5%)`;
     }
     try {
       ctx.drawImage(sourceCanvas, sx, sy, crop, crop, padX, padY, photoSize, photoSize);
     } catch {
-      // Fallback gradient if sourceCanvas cannot be drawn in restricted/headless contexts
       const fb = ctx.createLinearGradient(padX, padY, padX, padY + photoSize);
       fb.addColorStop(0, '#8db4d2');
       fb.addColorStop(0.55, '#d5c095');
@@ -618,11 +975,11 @@ export class FieldCamera3D {
     ctx.restore();
 
     // Crisp recessed inner bezel shadow around the glossy emulsion square
-    ctx.strokeStyle = 'rgba(42, 34, 24, 0.24)';
+    ctx.strokeStyle = 'rgba(38, 30, 20, 0.28)';
     ctx.lineWidth = 2;
     ctx.strokeRect(padX + 1, padY + 1, photoSize - 2, photoSize - 2);
 
-    // Handwritten sepia-ink caption & date on the wide lower cream strip
+    // Crisp, dark, auto-fitted handwritten ink caption & date (NEVER truncates with "...")
     const dateLabel = now.toLocaleDateString('en-US', {
       month: 'short',
       day: 'numeric',
@@ -632,27 +989,39 @@ export class FieldCamera3D {
       Math.abs(this.exposureEv) > 0.05
         ? ` · ${this.exposureEv > 0 ? '+' : ''}${this.exposureEv.toFixed(1)} EV`
         : '';
-    const trimmedCaption = caption.length > 36 ? `${caption.slice(0, 35)}…` : caption;
 
-    ctx.fillStyle = '#33281d';
-    ctx.font = 'italic 600 24px "EB Garamond", Georgia, serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(trimmedCaption, w * 0.5, padY + photoSize + 48);
+    const line1 = landmarkLabel || trailName;
+    const line2 = landmarkLabel ? `${trailName} · ${dateLabel}${evTag}` : `${dateLabel}${evTag}`;
+    const maxTextW = photoSize - 12;
 
-    ctx.fillStyle = '#6c5a45';
-    ctx.font = '500 16px "EB Garamond", Georgia, serif';
-    ctx.fillText(`${dateLabel}${evTag}`, w * 0.5, padY + photoSize + 84);
+    const drawAutoFit = (text: string, yPos: number, maxPx: number, minPx: number, weight: string, color: string) => {
+      let px = maxPx;
+      ctx.fillStyle = color;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `italic ${weight} ${px}px "EB Garamond", Georgia, serif`;
+      if (typeof ctx.measureText === 'function') {
+        while (px > minPx && ctx.measureText(text).width > maxTextW) {
+          px -= 1;
+          ctx.font = `italic ${weight} ${px}px "EB Garamond", Georgia, serif`;
+        }
+      }
+      ctx.fillText(text, w * 0.5, yPos, maxTextW);
+    };
 
-    // Bind live CanvasTexture to the physical 3D print mesh and start 4.0 s development!
+    drawAutoFit(line1, padY + photoSize + 44, 26, 17, '700', '#241b13');
+    drawAutoFit(line2, padY + photoSize + 84, 19, 14, '600', '#4d3e2e');
+
+    // Bind live CanvasTexture to the physical glossy 3D print mesh and start 4.0 s development!
     this.printTex?.dispose();
     this.printTex = new THREE.CanvasTexture(card);
     this.printTex.colorSpace = THREE.SRGBColorSpace;
     this.printTex.anisotropy = 4;
     this.printTex.needsUpdate = true;
-    this.printShaderMat.uniforms.uMap.value = this.printTex;
-    this.printShaderMat.uniforms.uHasMap.value = 1.0;
-    this.printShaderMat.uniforms.uDevelop.value = 0.0;
+    this.printFaceMat.map = this.printTex;
+    this.printFaceMat.emissiveMap = this.printTex;
+    this.printFaceMat.needsUpdate = true;
+    this.printDevelopUniform.value = 0.0;
 
     this.printActive = true;
     this.printAge = 0;

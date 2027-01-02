@@ -424,9 +424,9 @@ export function vision(
         vec2 caDir=rad*ca;
         sourceColor.r=texture2D(source,clamp(st+caDir,0.0,1.0)).r;
         sourceColor.b=texture2D(source,clamp(st-caDir,0.0,1.0)).b;
-        if(!isSky && distanceM<260.0){
-          float blurAmt=(1.0-smoothstep(32.0,260.0,distanceM))*uBinoOptical;
-          vec2 px=vec2(15.0*blurAmt*(viewport.y/450.0))/viewport;
+        if(!isSky && distanceM<420.0){
+          float blurAmt=(1.0-smoothstep(85.0,420.0,distanceM))*uBinoOptical;
+          vec2 px=vec2(14.5*blurAmt*(viewport.y/450.0))/viewport;
           vec3 sum=sourceColor*0.9;
           float wSum=0.9;
           // Inner ring (6 taps at 0.48x radius)

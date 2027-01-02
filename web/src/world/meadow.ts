@@ -76,6 +76,14 @@ export function addMeadow(
   const coarseEdge = fineEdge * subDiv; // 36 m
   const keyOf = (x: number, z: number) => x * 2048 + z;
 
+  // 0 = open meadow, 1 = bare road / oak root-flare leaf litter, 2 = oak drip-line grass thinning ring
+  const maskVal = (x: number, z: number): number => {
+    if (!mask) return 0;
+    const mu = Math.floor(x + half);
+    const mv = Math.floor(z + half);
+    return mu >= 0 && mu < size && mv >= 0 && mv < size ? mask[mv * size + mu] : 0;
+  };
+
   // Generate dense verge shoulder points indexed by 12 m fine cell so path edges transition organically.
   const shoulders = new Map<number, T.Vector3[]>();
   const vergeRng = new SeededRandom(941);
@@ -104,7 +112,7 @@ export function addMeadow(
           const along = vergeRng.next() * 2;
           const qx = px + sideX * off + dirX * along;
           const qz = pz + sideZ * off + dirZ * along;
-          if (distToPath(qx, qz) <= 0.25 || terrain.isInsideWater(qx, qz, 0.8)) continue;
+          if (distToPath(qx, qz) <= 0.25 || terrain.isInsideWater(qx, qz, 0.8) || maskVal(qx, qz) === 1) continue;
           const key = keyOf(Math.floor(qx / fineEdge), Math.floor(qz / fineEdge));
           let list = shoulders.get(key);
           if (!list) {
@@ -132,13 +140,6 @@ export function addMeadow(
   const colors = new T.Color();
   const transform = new T.Object3D();
   let lastPos = new T.Vector3(Infinity, Infinity, Infinity);
-
-  const isMasked = (x: number, z: number): boolean => {
-    if (!mask) return false;
-    const mu = Math.floor(x + half);
-    const mv = Math.floor(z + half);
-    return mu >= 0 && mu < size && mv >= 0 && mv < size && mask[mv * size + mu] !== 0;
-  };
 
   function recycleMesh(mesh: T.InstancedMesh | null) {
     if (!mesh) return;
@@ -236,6 +237,10 @@ export function addMeadow(
 
     const plant = (x: number, z: number, scale: number) => {
       if (Math.abs(x) >= half || Math.abs(z) >= half) return;
+      const mv = maskVal(x, z);
+      if (mv === 1) return;
+      const isOakThin = mv === 2;
+      if (isOakThin && rng.next() < 0.72) return;
       if (distToPath(x, z) <= 0.25 || terrain.isInsideWater(x, z, 0.8)) return;
       const wave = Math.sin(x * 0.31 + z * 0.1) * Math.cos(z * 0.46 - x * 0.12);
       // In deep redwood canyons, leave natural dark needle-duff openings between emerald sedge & ferns
@@ -250,7 +255,7 @@ export function addMeadow(
       const sp = moisture > 0.64 ? 2 : moisture > 0.04 ? 1 : 0;
       const angle = rng.range(0, Math.PI * 2);
       const baseH = rng.range(0.66, 1.03) + wave * 0.12;
-      const h = isRedwoodUnderstory ? baseH * (isRedwoodCanyon ? 0.56 : 0.68) : baseH;
+      const h = (isRedwoodUnderstory ? baseH * (isRedwoodCanyon ? 0.56 : 0.68) : baseH) * (isOakThin ? 0.68 : 1);
 
       // Multi-scale domain-warped organic micro-patch field (pow(bloom, 2)) for clustered California poppies
       const macroPatch =
@@ -264,11 +269,15 @@ export function addMeadow(
           (Math.sin(x * 1.18 + z * 0.74 + macroPatch * 2.1) +
             Math.cos(z * 1.41 - x * 0.89 - macroPatch * 1.7));
       const bloomIntensity = Math.pow(Math.max(0, microRaw * (0.45 + 0.75 * macroPatch)), 2);
-      const flowering = !isRedwoodUnderstory && bloomIntensity > 0.60;
+      const flowering = !isRedwoodUnderstory && !isOakThin && bloomIntensity > 0.60;
 
       const dry = isRedwoodUnderstory
         ? T.MathUtils.clamp(0.14 + rng.next() * 0.14 - 0.03 * moisture, 0.12, 0.28)
-        : T.MathUtils.clamp(rng.next() ** 2 * 0.58 + 0.18 - 0.11 * moisture + seasonDryBias, 0.04, 0.98);
+        : T.MathUtils.clamp(
+            rng.next() ** 2 * 0.58 + 0.18 - 0.11 * moisture + seasonDryBias + (isOakThin ? 0.14 : 0),
+            0.04,
+            0.98
+          );
 
       batches[level === 0 ? sp : level + 2].push(
         x,
@@ -294,7 +303,7 @@ export function addMeadow(
             const fx = x + Math.cos(cAng) * cDist;
             const fz = z + Math.sin(cAng) * cDist;
             if (Math.abs(fx) >= half || Math.abs(fz) >= half) continue;
-            if (c > 0 && (distToPath(fx, fz) <= 0.25 || terrain.isInsideWater(fx, fz, 0.8) || isMasked(fx, fz))) {
+            if (c > 0 && (distToPath(fx, fz) <= 0.25 || terrain.isInsideWater(fx, fz, 0.8) || maskVal(fx, fz) !== 0)) {
               continue;
             }
             const fy = c === 0 ? y : height(fx, fz);
@@ -309,7 +318,7 @@ export function addMeadow(
             );
           }
         }
-      } else if (!isRedwoodUnderstory && !flowering && detail.next() < 0.16) {
+      } else if (!isRedwoodUnderstory && !isOakThin && !flowering && detail.next() < 0.16) {
         batches[5 + sp].push(x, y - 0.01, z, angle, 1, h, -1);
       }
     };
@@ -323,7 +332,6 @@ export function addMeadow(
       const x = (tx + ((i % n) + rng.next()) / n) * fineEdge;
       const z = (tz + (Math.floor(i / n) + rng.next()) / n) * fineEdge;
       if (Math.abs(x) >= half || Math.abs(z) >= half) continue;
-      if (isMasked(x, z)) continue;
       plant(x, z, rng.range(0.86, 1.44) + level * 0.52);
     }
   }

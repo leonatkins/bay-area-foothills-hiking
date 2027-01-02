@@ -150,12 +150,16 @@ export function physicalSky(
         float goldenGlow=(1.-smoothstep(0.02,0.24,sunDirection.y))*(1.-nightFactor);
         vec3 hColor=mix(haze,grazing,0.18+0.62*glow+0.35*goldenGlow)*mix(0.62,0.88,goldenGlow);
         sky=mix(sky,hColor,horizon*mix(0.32,0.68,1.-air.x));
-        // Physically depleted golden-hour sunset sky replacing pale blue Rayleigh wash near the horizon.
-        float sunsetBand=exp(-altitude*1.45);
-        vec3 sunsetCol=mix(vec3(1.18,0.56,0.34),vec3(2.45,1.05,0.28),pow(clamp(cosine*0.5+0.5,0.,1.),1.65));
-        vec3 zenithTwilight=vec3(0.11,0.22,0.48);
-        sky=mix(sky,mix(zenithTwilight,sunsetCol,sunsetBand),goldenGlow*mix(0.45,0.92,sunsetBand));
-        sky+=vec3(1.9,0.78,0.22)*goldenGlow*exp(-altitude*2.2)*pow(max(0.,cosine*0.5+0.5),2.4);
+        // Crisp vertical golden-hour gradient: luminous amber-gold horizon -> warm apricot mid-band -> clear cool twilight steel-blue above ~18 deg.
+        float sunAz=pow(clamp(cosine*0.5+0.5,0.,1.),1.85);
+        float horizonGold=exp(-altitude*5.2);
+        float midApricot=exp(-altitude*2.2);
+        float twilightBlend=smoothstep(0.20,0.48,altitude);
+        vec3 steelTwilight=vec3(0.18,0.34,0.66);
+        vec3 warmMid=mix(vec3(1.12,0.68,0.48),vec3(2.0,0.96,0.42),sunAz)*midApricot;
+        vec3 warmHoriz=vec3(3.0,1.38,0.28)*horizonGold*(0.35+0.90*sunAz);
+        vec3 goldenSky=mix(warmMid+warmHoriz,steelTwilight,twilightBlend*0.88);
+        sky=mix(sky,goldenSky,goldenGlow*mix(0.95,0.80,twilightBlend));
         // Soft physical solar disk with realistic Mie corona/halo (no harsh white pinpoint dot).
         float angle=length(v-sunDirection);
         float aa=max(fwidth(angle)*.8,.0005);
@@ -378,9 +382,9 @@ export function physicalSky(
       grazing.lerp(goldenHazeTint, goldenWarm * 0.94);
       haze.lerp(new T.Color(1.0, 0.50, 0.18), goldenWarm * 0.72 * Math.max(0.35, transmission));
     }
-    const elevScale = T.MathUtils.lerp(0.62, 1.15, T.MathUtils.smoothstep(elevDeg, 6, 42));
+    const elevScale = T.MathUtils.lerp(0.66, 1.15, T.MathUtils.smoothstep(elevDeg, 6, 42));
     const goldenSunFloor =
-      goldenWarm > 0.05 ? 3.85 * Math.max(0.62, transmission) * daylightVis * Math.min(1, goldenWarm * 1.15) : 0;
+      goldenWarm > 0.05 ? 4.2 * Math.max(0.70, transmission) * daylightVis * Math.min(1, goldenWarm * 1.18) : 0;
     const middaySunFloor = 3.8 * transmission * daylightVis * (1 - goldenWarm);
     const daySun = Math.max(
       goldenSunFloor + middaySunFloor,
@@ -390,19 +394,19 @@ export function physicalSky(
 
     fill.color.copy(scattered).lerp(haze, 0.10 + 0.36 * blocked);
     if (goldenWarm > 0.001) {
-      // Keep zenith fill deep twilight blue so shadowed hillsides & oaks contrast dramatically against amber sunlight.
-      fill.color.lerp(new T.Color(0.16, 0.30, 0.64), goldenWarm * 0.62);
+      // Deep cool-indigo twilight sky fill so shadowed slopes & oaks contrast crisply against amber grazing sun.
+      fill.color.lerp(new T.Color(0.10, 0.19, 0.52), goldenWarm * 0.72);
     }
     fill.color.lerp(nightFillCol, isNightFactor);
     fill.groundColor
       .copy(fill.color)
       .multiply(ground)
-      .lerp(haze, 0.62 * (1 - isNightFactor))
-      .multiplyScalar(0.58)
+      .lerp(haze, 0.56 * (1 - isNightFactor))
+      .multiplyScalar(0.54)
       .lerp(nightGroundCol, isNightFactor);
-    const goldenFillScale = T.MathUtils.lerp(1.0, 0.55, goldenWarm);
+    const goldenFillScale = T.MathUtils.lerp(1.0, 0.42, goldenWarm);
     const dayFill = Math.max(
-      0.16 * daylightVis * goldenFillScale,
+      0.12 * daylightVis * goldenFillScale,
       (skyPower * lightExposure * 0.26 + 0.26 * blocked - 0.18 * opaque) *
         Math.max(0.18, daylightVis) *
         goldenFillScale

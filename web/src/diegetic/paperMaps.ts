@@ -129,9 +129,9 @@ export class PaperMaps3D {
     this.paperMesh.receiveShadow = true;
     this.group.add(this.paperMesh);
 
-    // Sculpted left holding hand + rolled sleeve gripping the left margin so maps never float in midair
+    // Sculpted left holding hand + sealed woven sleeve gripping the left margin so maps never float in midair
     const leftHoldHand = buildMapHoldingLeftHand();
-    leftHoldHand.position.set(-0.288, -0.068, -0.0085);
+    leftHoldHand.position.set(-0.288, -0.062, -0.0085);
     this.group.add(leftHoldHand);
 
     this.buildRegionalMapTexture();

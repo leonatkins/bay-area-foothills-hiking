@@ -423,52 +423,53 @@ class MaterialLibrary {
     return this.oakBark;
   }
 
-  /** Deep weathered cinnamon-umber fibrous vertical Coast Redwood bark with mossy grey-green streaks & deep crevices */
+  /** Deep weathered cinnamon-umber fibrous vertical Coast Redwood bark with uneven interlaced ridges & mossy streaks */
   public getRedwoodBark(): PBRTextureSet {
     if (this.redwoodBark) return this.redwoodBark;
     this.redwoodBark = buildTileablePBR(
       512,
       6303,
       (u, v, n, rng) => {
-        // Interlaced organic longitudinal bark ridges (splitting/rejoining fibers, NOT uniform orange stripes!)
-        const warp = tileNoise(n, u * 1.3, v * 0.24, 3.1) * 0.11;
-        const ridgeA = Math.abs(tileNoise(n, (u + warp) * 2.1, v * 0.19, 5.2));
-        const ridgeB = Math.abs(tileNoise(n, (u - warp * 0.75 + 0.37) * 3.8, v * 0.26, 8.6));
-        const shapedA = Math.pow(Math.min(1, ridgeA * 1.85), 0.62);
-        const shapedB = Math.pow(Math.min(1, ridgeB * 1.75), 0.72);
-        const stringy = tileNoise(n, u * 7.5 + warp * 2.0, v * 0.52, 13.5) * 0.16;
-        const plateBreak = tileNoise(n, u * 1.6, v * 1.15, 4.4) * 0.1;
-        return 0.16 + shapedA * 0.48 + shapedB * 0.26 + stringy + plateBreak + (rng.next() - 0.5) * 0.08;
+        // Uneven organic splitting/rejoining fibrous redwood bark ridges (zero uniform vertical stripes!)
+        const warp = tileNoise(n, u * 1.4, v * 0.22, 2.9) * 0.14 + tileNoise(n, u * 3.1, v * 0.45, 5.4) * 0.04;
+        const ridgeA = Math.abs(tileNoise(n, (u + warp) * 1.9, v * 0.17, 4.6));
+        const ridgeB = Math.abs(tileNoise(n, (u - warp * 0.8 + 0.41) * 3.6, v * 0.25, 8.2));
+        const broadPlate = tileNoise(n, u * 1.3 + 0.2, v * 0.3, 3.2) * 0.22;
+        const shapedA = Math.pow(Math.min(1, ridgeA * 1.95), 0.56);
+        const shapedB = Math.pow(Math.min(1, ridgeB * 1.85), 0.68);
+        const stringy = tileNoise(n, u * 9.0 + warp * 2.4, v * 0.58, 15.0) * 0.18;
+        const crossBreak = tileNoise(n, u * 2.2, v * 1.35, 5.2) * 0.11;
+        return 0.10 + shapedA * 0.50 + shapedB * 0.24 + broadPlate + stringy + crossBreak + (rng.next() - 0.5) * 0.09;
       },
       (h, u, v, n) => {
         const t = Math.max(0, Math.min(1, h));
         const weather = tileNoise(n, u + 0.29, v * 0.32 + 0.61, 3.4);
-        // Deep espresso-umber crevices -> weathered cinnamon-umber (#4a2c1e..#693d29) -> slightly ashy fibrous crests
-        let r = 34 + t * 72 + weather * 8;
-        let g = 21 + t * 42 + weather * 6;
-        let b = 15 + t * 29 + weather * 6;
+        // Deep charcoal-umber crevices (#20130c) -> rich cinnamon-umber -> sun-weathered fibrous crests
+        let r = 28 + t * 86 + weather * 10;
+        let g = 17 + t * 50 + weather * 7;
+        let b = 12 + t * 35 + weather * 7;
 
-        // Subtle cool silver-grey weathering patina on highest outer stringy bark fibers
-        if (t > 0.72) {
-          const pat = Math.min(1, (t - 0.72) * 2.8) * 0.28;
-          r = r * (1 - pat) + 102 * pat;
-          g = g * (1 - pat) + 84 * pat;
-          b = b * (1 - pat) + 74 * pat;
+        // Weathered cinnamon-grey fiber highlight on outer exposed bark ridges
+        if (t > 0.66) {
+          const pat = Math.min(1, (t - 0.66) * 2.6) * 0.34;
+          r = r * (1 - pat) + 118 * pat;
+          g = g * (1 - pat) + 96 * pat;
+          b = b * (1 - pat) + 84 * pat;
         }
 
-        // Damp coastal mossy grey-green streaks along shaded longitudinal crevices
+        // Damp coastal mossy grey-green streaks along shaded crevices
         const moss =
-          tileNoise(n, u + 0.44, v * 0.24 + 0.17, 3.5) + tileNoise(n, u * 2.3, v * 0.48, 8.2) * 0.32;
-        if (moss > 0.24) {
-          const mw = Math.min(1, (moss - 0.24) * 2.6) * (t < 0.68 ? 0.62 : 0.32);
+          tileNoise(n, u + 0.44, v * 0.24 + 0.17, 3.5) + tileNoise(n, u * 2.3, v * 0.48, 8.2) * 0.34;
+        if (moss > 0.23) {
+          const mw = Math.min(1, (moss - 0.23) * 2.7) * (t < 0.68 ? 0.64 : 0.32);
           r = r * (1 - mw) + 64 * mw;
-          g = g * (1 - mw) + 78 * mw;
+          g = g * (1 - mw) + 80 * mw;
           b = b * (1 - mw) + 56 * mw;
         }
 
         return [r, g, b, 0.92 + (1 - t) * 0.06];
       },
-      5.4,
+      6.5,
       1
     );
     return this.redwoodBark;
@@ -774,7 +775,7 @@ class MaterialLibrary {
     return tex;
   }
 
-  /** Alpha-tested Coast Redwood feathery multi-branching pinnate needle spray bough texture (512×512) */
+  /** Alpha-tested Coast Redwood lacy feathered needle spray (512×512 with real open sky gaps between fine 2px needles & twigs) */
   public getRedwoodFrond(): THREE.CanvasTexture {
     if (this.redwoodFrond) return this.redwoodFrond;
     const size = 512;
@@ -782,43 +783,41 @@ class MaterialLibrary {
     c.width = size;
     c.height = size;
     const ctx = c.getContext('2d')!;
-    const rng = new SeededRandom(3202);
+    const rng = new SeededRandom(3209);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    const deepNeedles = ['#17321b', '#1c3b20', '#214424', '#264d28'];
-    const midNeedles = ['#2b562b', '#315f30', '#386934', '#3f7239'];
-    const tipNeedles = ['#477a3c', '#518643', '#5c9149'];
+    const deepNeedles = ['#1a381d', '#204222', '#264c27'];
+    const midNeedles = ['#2d592c', '#356632', '#3d7238'];
+    const tipNeedles = ['#4a823f', '#568e47'];
 
-    // Draw a single fine distichous pinnate redwood shoot (curved twig + paired linear pointed needles)
-    const drawPinnateTwig = (
+    // Draw a single airy distichous pinnate redwood shoot with crisp individual 2px needles and open air gaps
+    const drawLacyTwig = (
       ox: number,
       oy: number,
       angle: number,
       len: number,
       curve: number,
-      needleScale: number,
-      layer: 0 | 1 | 2
+      needleScale: number
     ) => {
-      const steps = Math.max(8, Math.floor(len / 3.6));
-      const palette = layer === 0 ? deepNeedles : layer === 1 ? midNeedles : tipNeedles;
-
-      // Subtle curved woody stemlet
       const ex = ox + Math.cos(angle) * len;
       const ey = oy + Math.sin(angle) * len;
       const cpx = (ox + ex) * 0.5 - Math.sin(angle) * curve;
       const cpy = (oy + ey) * 0.5 + Math.cos(angle) * curve;
 
-      ctx.strokeStyle = layer === 0 ? '#3a2417' : '#533825';
-      ctx.lineWidth = Math.max(1.2, len * 0.015);
+      // Slender dark-brown woody twiglet
+      ctx.strokeStyle = '#472e1d';
+      ctx.lineWidth = Math.max(1.3, len * 0.014);
       ctx.beginPath();
       ctx.moveTo(ox, oy);
       ctx.quadraticCurveTo(cpx, cpy, ex, ey);
       ctx.stroke();
 
-      // Fine flat linear redwood needles along both sides of the curved twig
+      // Well-spaced individual 1.6..2.3 px flat pointed needles (leaving clear sky/air gaps!)
+      const spacing = 5.4;
+      const steps = Math.max(6, Math.floor(len / spacing));
       for (let i = 1; i <= steps; i++) {
-        const t = i / (steps + 0.5);
+        const t = i / (steps + 0.6);
         const inv = 1 - t;
         const px = inv * inv * ox + 2 * inv * t * cpx + t * t * ex;
         const py = inv * inv * oy + 2 * inv * t * cpy + t * t * ey;
@@ -826,92 +825,82 @@ class MaterialLibrary {
         const ty = 2 * inv * (cpy - oy) + 2 * t * (ey - cpy);
         const tang = Math.atan2(ty, tx);
 
-        // Taper needles gently at stem base and pointed shoot tip
-        const env = Math.sin(Math.pow(t, 0.72) * Math.PI * 0.96);
-        const baseLen = (9 + 17 * env) * needleScale;
+        const env = Math.sin(Math.pow(t, 0.72) * Math.PI * 0.94);
+        const baseLen = (6.5 + 14.5 * env) * needleScale;
 
         for (const side of [-1, 1]) {
-          const nLen = baseLen * rng.range(0.78, 1.18);
-          const nAng = tang + side * rng.range(0.62, 0.96);
+          // Occasional natural micro-gap along shoot
+          if (rng.next() < 0.09) continue;
+          const nLen = baseLen * rng.range(0.76, 1.18);
+          const nAng = tang + side * rng.range(0.68, 1.02);
           const nx = px + Math.cos(nAng) * nLen;
           const ny = py + Math.sin(nAng) * nLen;
-          const mx = (px + nx) * 0.5 - Math.sin(nAng) * side * 1.4;
-          const my = (py + ny) * 0.5 + Math.cos(nAng) * side * 1.4;
-          const w = rng.range(1.25, 2.05) * Math.max(0.72, needleScale);
 
-          // Outer third of shoot catches warmer fresh emerald tips
-          const col =
-            layer === 2 || (t > 0.76 && rng.next() > 0.45)
+          ctx.strokeStyle =
+            t > 0.78 && rng.next() > 0.35
               ? rng.pick(tipNeedles)
-              : rng.pick(palette);
-
-          ctx.fillStyle = col;
+              : t < 0.25
+              ? rng.pick(deepNeedles)
+              : rng.pick(midNeedles);
+          ctx.lineWidth = rng.range(1.6, 2.25) * Math.max(0.75, needleScale);
           ctx.beginPath();
-          const pxN = -Math.sin(nAng) * w * 0.5;
-          const pyN = Math.cos(nAng) * w * 0.5;
-          ctx.moveTo(px + pxN, py + pyN);
-          ctx.quadraticCurveTo(mx + pxN * 0.85, my + pyN * 0.85, nx, ny);
-          ctx.quadraticCurveTo(mx - pxN * 0.85, my - pyN * 0.85, px - pxN, py - pyN);
-          ctx.closePath();
-          ctx.fill();
+          ctx.moveTo(px, py);
+          ctx.lineTo(nx, ny);
+          ctx.stroke();
         }
       }
     };
 
-    // Main curved woody bough spine from bottom collar (256, 502) to pointed apex (256, 24)
+    // Main sinuous dark woody bough spine from collar (256, 496) to feathered tip (256, 28)
     const spinePoint = (t: number): [number, number, number] => {
-      const y = 502 - t * 476;
-      const x = 256 + Math.sin(t * Math.PI * 1.15) * 14 - Math.sin(t * Math.PI * 2.2) * 5;
-      const dx = (Math.cos(t * Math.PI * 1.15) * 14 * Math.PI * 1.15 - Math.cos(t * Math.PI * 2.2) * 5 * Math.PI * 2.2) / -476;
-      const ang = -Math.PI * 0.5 + Math.atan(dx);
-      return [x, y, ang];
+      const y = 496 - t * 468;
+      const x = 256 + Math.sin(t * Math.PI * 1.15) * 16 - Math.sin(t * Math.PI * 2.3) * 6;
+      const dx = (Math.cos(t * Math.PI * 1.15) * 16 * Math.PI * 1.15 - Math.cos(t * Math.PI * 2.3) * 6 * Math.PI * 2.3) / -468;
+      return [x, y, -Math.PI * 0.5 + Math.atan(dx)];
     };
 
-    // Pass 1 (deep interior shadow layer), Pass 2 (mid rich foliage), Pass 3 (bright feathery outer tips)
-    const layers: (0 | 1 | 2)[] = [0, 1, 2];
-    for (const layer of layers) {
-      const pairCount = layer === 0 ? 11 : layer === 1 ? 13 : 9;
-      for (let i = 0; i < pairCount; i++) {
-        const t = 0.08 + (i / (pairCount - 1)) * 0.86 + rng.range(-0.018, 0.018);
-        const clampedT = Math.max(0.06, Math.min(0.95, t));
-        const [sx, sy, sAng] = spinePoint(clampedT);
-        // Classic tapered feathered bough envelope: full & wide in lower/mid, narrow spire tip at top
-        const widthEnv = Math.sin(Math.pow(clampedT, 0.62) * Math.PI * 0.96);
-        const branchLen = (48 + 168 * widthEnv) * (layer === 0 ? 1.06 : layer === 1 ? 0.98 : 0.86);
+    // 8 staggered alternating lateral bough shoots with deliberate open sky gaps between shoots!
+    const shootCount = 8;
+    for (let i = 0; i < shootCount; i++) {
+      const t = 0.11 + (i / (shootCount - 1)) * 0.78;
+      const widthEnv = Math.sin(Math.pow(t, 0.58) * Math.PI * 0.94);
 
-        for (const side of [-1, 1]) {
-          const splay = (0.48 + (1 - clampedT) * 0.42 + rng.range(-0.1, 0.12)) * side;
-          const bAng = sAng + splay;
-          const bLen = branchLen * rng.range(0.84, 1.14);
-          const curve = side * rng.range(-18, 22);
-          drawPinnateTwig(sx, sy, bAng, bLen, curve, 0.78 + widthEnv * 0.34, layer);
+      for (const side of [-1, 1]) {
+        // Stagger left/right attachment points so shoots alternate organically instead of symmetric herringbones
+        const st = Math.max(0.08, Math.min(0.92, t + (side > 0 ? 0.032 : -0.015) + rng.range(-0.015, 0.015)));
+        const [sx, sy, sAng] = spinePoint(st);
+        const splay = (0.52 + (1 - st) * 0.44 + rng.range(-0.1, 0.12)) * side;
+        const bAng = sAng + splay;
+        const bLen = (48 + 158 * widthEnv) * rng.range(0.84, 1.14);
+        const curve = side * rng.range(-16, 20);
+        drawLacyTwig(sx, sy, bAng, bLen, curve, 0.78 + widthEnv * 0.28);
 
-          // Feathery tertiary sub-sprays branching off each secondary shoot
-          const subCount = bLen > 125 ? 4 : bLen > 80 ? 3 : 2;
-          for (let k = 0; k < subCount; k++) {
-            const st = 0.28 + (k / subCount) * 0.54;
-            const bx = sx + Math.cos(bAng) * bLen * st;
-            const by = sy + Math.sin(bAng) * bLen * st;
-            const subSide = k % 2 === 0 ? side : -side;
-            const subAng = bAng + subSide * rng.range(0.42, 0.76);
-            const subLen = bLen * (0.44 - st * 0.18) * rng.range(0.75, 1.12);
-            drawPinnateTwig(bx, by, subAng, subLen, subSide * rng.range(-6, 10), 0.72, layer);
-          }
+        // 2..3 slender feathery tertiary sub-twigs branching with clear sky space between them
+        const subCount = bLen > 125 ? 3 : 2;
+        for (let k = 0; k < subCount; k++) {
+          const frac = 0.30 + (k / subCount) * 0.48;
+          const bx = sx + Math.cos(bAng) * bLen * frac;
+          const by = sy + Math.sin(bAng) * bLen * frac;
+          const subSide = k % 2 === 0 ? side : -side;
+          const subAng = bAng + subSide * rng.range(0.46, 0.82);
+          const subLen = bLen * (0.42 - frac * 0.16) * rng.range(0.75, 1.08);
+          drawLacyTwig(bx, by, subAng, subLen, subSide * rng.range(-6, 9), 0.72);
         }
       }
-      // Central feathery terminal spray along upper spine
-      const [tx0, ty0, tAng] = spinePoint(0.42);
-      drawPinnateTwig(tx0, ty0, tAng + rng.range(-0.04, 0.04), 268, rng.range(-6, 6), 0.86, layer);
     }
 
-    // Main woody bough stem drawn subtly over base collar
+    // Feathery terminal shoot along upper 38% of main spine
+    const [tx0, ty0, tAng] = spinePoint(0.62);
+    drawLacyTwig(tx0, ty0, tAng, 174, rng.range(-5, 5), 0.82);
+
+    // Tapered woody main branchlet spine
     ctx.strokeStyle = '#472f1e';
     for (let i = 0; i < 16; i++) {
       const t0 = i / 16;
       const t1 = (i + 1) / 16;
       const [x0, y0] = spinePoint(t0);
       const [x1, y1] = spinePoint(t1);
-      ctx.lineWidth = Math.max(1.2, (1 - t0 * 0.82) * 6.5);
+      ctx.lineWidth = Math.max(1.2, (1 - t0 * 0.82) * 5.2);
       ctx.beginPath();
       ctx.moveTo(x0, y0);
       ctx.lineTo(x1, y1);
@@ -972,7 +961,7 @@ class MaterialLibrary {
     return tex;
   }
 
-  /** Alpha-tested Western Sword Fern frond — deep woodland green finely serrated pinnae */
+  /** Alpha-tested Western Sword Fern frond — delicate finely serrated pinnae with clear open air gaps */
   public getSwordFern(): THREE.CanvasTexture {
     if (this.swordFern) return this.swordFern;
     const size = 512;
@@ -981,43 +970,67 @@ class MaterialLibrary {
     c.height = size;
     const ctx = c.getContext('2d')!;
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
 
-    // Rachis stem (dark olive-brown base fading to rich woodland green tip)
-    const stemGrad = ctx.createLinearGradient(256, 504, 256, 20);
-    stemGrad.addColorStop(0, '#3a341e');
-    stemGrad.addColorStop(0.25, '#2b471e');
-    stemGrad.addColorStop(1, '#3e6d2a');
+    // Slender dark-brown-to-emerald rachis stem
+    const stemGrad = ctx.createLinearGradient(256, 504, 256, 18);
+    stemGrad.addColorStop(0, '#3e2d1a');
+    stemGrad.addColorStop(0.28, '#2b471e');
+    stemGrad.addColorStop(1, '#3d6b29');
     ctx.strokeStyle = stemGrad;
-    ctx.lineWidth = 5.0;
+    ctx.lineWidth = 3.8;
     ctx.beginPath();
     ctx.moveTo(256, 504);
-    ctx.lineTo(256, 20);
+    ctx.lineTo(256, 18);
     ctx.stroke();
 
-    // 38 finely separated, glossy woodland forest-green serrated pinnae with basal "sword hilt" lobe
-    for (let i = 0; i < 38; i++) {
-      const t = i / 37;
-      const y = 478 - t * 448;
-      const pinnaLen = Math.sin(Math.pow(t, 0.7) * Math.PI) * 144 + 10;
+    // 26 slender, deeply separated serrated pinnae (~17.5 px spacing vs ~7 px height => ~55% open air gaps!)
+    const pinnaCount = 26;
+    for (let i = 0; i < pinnaCount; i++) {
+      const t = i / (pinnaCount - 1);
+      const y = 474 - t * 442;
+      const pinnaLen = Math.sin(Math.pow(t, 0.68) * Math.PI * 0.96) * 148 + 14;
+      const halfW = 3.2 + Math.sin(t * Math.PI) * 1.9;
       for (const side of [-1, 1]) {
+        // Alternate slightly left/right for true botanical Sword Fern attachment
+        const yOff = side > 0 ? 0 : 4.2;
         ctx.save();
-        ctx.translate(256, y);
-        ctx.rotate(side * (-0.2 + t * 0.16));
+        ctx.translate(256, y + yOff);
+        ctx.rotate(side * (-0.24 + t * 0.22));
         const g = ctx.createLinearGradient(0, 0, side * pinnaLen, 0);
-        g.addColorStop(0, i % 2 === 0 ? '#1f421a' : '#264d1f');
-        g.addColorStop(0.6, i % 2 === 0 ? '#2c5b22' : '#356a29');
-        g.addColorStop(1, '#477f33');
+        g.addColorStop(0, i % 2 === 0 ? '#1b3d18' : '#22471d');
+        g.addColorStop(0.55, i % 2 === 0 ? '#2b5922' : '#336528');
+        g.addColorStop(1, '#498035');
         ctx.fillStyle = g;
+
+        // Serrated lanceolate pinna with basal "sword hilt" auricle & fine toothed margin
         ctx.beginPath();
-        ctx.moveTo(0, -3.5);
-        // Classic Polystichum munitum upper basal auricle ("sword hilt")
-        ctx.lineTo(side * Math.min(18, pinnaLen * 0.2), -7.5);
-        ctx.quadraticCurveTo(side * pinnaLen * 0.56, -5.2, side * pinnaLen, 0);
-        ctx.quadraticCurveTo(side * pinnaLen * 0.52, 5.2, 0, 3.2);
+        ctx.moveTo(0, -halfW * 0.55);
+        ctx.lineTo(side * Math.min(13, pinnaLen * 0.16), -halfW * 1.45);
+        const teeth = Math.max(4, Math.floor(pinnaLen / 18));
+        for (let k = 1; k < teeth; k++) {
+          const ft = k / teeth;
+          const taper = 1 - ft * 0.72;
+          ctx.lineTo(side * pinnaLen * (ft - 0.03), -halfW * taper * 0.78);
+          ctx.lineTo(side * pinnaLen * ft, -halfW * taper * 1.12);
+        }
+        ctx.lineTo(side * pinnaLen, 0);
+        for (let k = teeth - 1; k >= 1; k--) {
+          const ft = k / teeth;
+          const taper = 1 - ft * 0.72;
+          ctx.lineTo(side * pinnaLen * ft, halfW * taper * 0.96);
+          ctx.lineTo(side * pinnaLen * (ft - 0.03), halfW * taper * 0.65);
+        }
+        ctx.lineTo(0, halfW * 0.5);
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = 'rgba(16, 36, 12, 0.35)';
-        ctx.lineWidth = 0.8;
+
+        // Pale central pinna midvein for close-up botanical crispness
+        ctx.strokeStyle = 'rgba(130, 175, 92, 0.36)';
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.moveTo(side * 2, 0);
+        ctx.lineTo(side * pinnaLen * 0.88, 0);
         ctx.stroke();
         ctx.restore();
       }
