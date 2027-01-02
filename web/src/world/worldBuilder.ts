@@ -17,7 +17,7 @@ import { buildTrailProceduralBrush, hillsideBrush } from './hillsideBrush';
 import { enhancePlantMaterial } from './plantGeometry';
 import { addMeadow } from './meadow';
 import { wind } from './wind';
-import { BaySkyline } from './skyline';
+import { BaySkyline, buildHorizonMountainSkirt } from './skyline';
 import { WildlifeSystem } from './wildlife';
 import { AircraftAcousticTarget, AirspaceSystem, Vec3Like } from './aircraft';
 import {
@@ -284,6 +284,9 @@ export async function buildTrailWorld(
   const skyline = new BaySkyline(trail);
   root.add(skyline.group);
 
+  const horizonSkirt = buildHorizonMountainSkirt(baseElevM, trail.seed);
+  root.add(horizonSkirt);
+
   const colliders = new CollisionWorld();
   const { group: landmarksGroup, bulletins, benches, beacons } = buildLandmarksAndMarkers(
     terrain,
@@ -408,6 +411,9 @@ export async function buildTrailWorld(
       brush.dispose();
       foliage.dispose();
       skyline.dispose();
+      horizonSkirt.geometry.dispose();
+      if (Array.isArray(horizonSkirt.material)) horizonSkirt.material.forEach((m) => m.dispose());
+      else horizonSkirt.material.dispose();
       wildlife.dispose();
       airspace.dispose();
       for (const grp of [terrainGroup, landmarksGroup]) {

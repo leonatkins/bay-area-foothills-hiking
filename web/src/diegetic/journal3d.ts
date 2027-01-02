@@ -9,6 +9,18 @@ export interface JournalPrefAction {
   apply: () => void;
 }
 
+export interface MountedInstantPrint {
+  id: string;
+  trailId: string;
+  trailName: string;
+  caption: string;
+  dataUrl: string;
+  timestampIso: string;
+}
+
+const MOUNTED_PRINTS_STORAGE_KEY = 'baf-mounted-prints-v1';
+const MAX_MOUNTED_PRINTS = 8;
+
 interface PrefHitRegion {
   uMin: number;
   uMax: number;
@@ -25,7 +37,7 @@ const PRINT_FONT = '"EB Garamond", Georgia, serif';
 /**
  * Physical 3D Pebbled-Leather Field Journal with real fibrous rag paper,
  * authentic handwritten fountain-pen script (`Caveat`), hand-drawn wildlife ink sketches,
- * and inside-back-cover ink preference checkboxes.
+ * mounted instant-camera Polaroid prints, and inside-back-cover ink preference checkboxes.
  */
 export class Journal3D {
   public readonly group = new THREE.Group();
@@ -46,12 +58,79 @@ export class Journal3D {
   private lastData: JournalData | null = null;
   private onPreferenceChange: ((patch: Partial<JournalData['preferences']>) => void) | null = null;
   private onResetProgress: (() => void) | null = null;
+  private mountedPrints: MountedInstantPrint[] = [];
+  private readonly printImageCache = new Map<string, HTMLImageElement>();
 
   public setHardwareProbe(probe: HardwareProbeResult): void {
     this.hardwareProbe = probe;
     if (this.isOpen && this.lastData && this.currentSpread === this.totalSpreads - 1) {
       this.renderSpread(this.lastData);
     }
+  }
+
+  public getInstantPrints(): MountedInstantPrint[] {
+    return this.mountedPrints.slice();
+  }
+
+  public addInstantPrint(entry: Omit<MountedInstantPrint, 'id'>): MountedInstantPrint {
+    const id = `print-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const print: MountedInstantPrint = { id, ...entry };
+    this.mountedPrints = [print, ...this.mountedPrints].slice(0, MAX_MOUNTED_PRINTS);
+    this.saveMountedPrints();
+    this.preloadPrintImage(print);
+    if (this.isOpen && this.lastData) {
+      this.renderSpread(this.lastData);
+    }
+    return print;
+  }
+
+  private loadMountedPrints(): void {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      const raw = localStorage.getItem(MOUNTED_PRINTS_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return;
+      this.mountedPrints = parsed
+        .filter(
+          (p): p is MountedInstantPrint =>
+            Boolean(p) &&
+            typeof p.id === 'string' &&
+            typeof p.trailId === 'string' &&
+            typeof p.trailName === 'string' &&
+            typeof p.caption === 'string' &&
+            typeof p.dataUrl === 'string' &&
+            typeof p.timestampIso === 'string'
+        )
+        .slice(0, MAX_MOUNTED_PRINTS);
+      for (const p of this.mountedPrints) {
+        this.preloadPrintImage(p);
+      }
+    } catch {
+      this.mountedPrints = [];
+    }
+  }
+
+  private saveMountedPrints(): void {
+    try {
+      if (typeof localStorage === 'undefined') return;
+      localStorage.setItem(MOUNTED_PRINTS_STORAGE_KEY, JSON.stringify(this.mountedPrints));
+    } catch {
+      // Ignore quota / private-mode storage errors cleanly
+    }
+  }
+
+  private preloadPrintImage(print: MountedInstantPrint): void {
+    if (typeof Image === 'undefined' || !print.dataUrl) return;
+    if (this.printImageCache.has(print.id)) return;
+    const img = new Image();
+    img.onload = () => {
+      if (this.isOpen && this.lastData && this.currentSpread === this.totalSpreads - 1) {
+        this.renderSpread(this.lastData);
+      }
+    };
+    img.src = print.dataUrl;
+    this.printImageCache.set(print.id, img);
   }
 
   constructor(
@@ -62,6 +141,7 @@ export class Journal3D {
     this.group.visible = false;
     this.onPreferenceChange = onPreferenceChange;
     this.onResetProgress = onResetProgress;
+    this.loadMountedPrints();
 
     const leatherPBR = materialLibrary.getLeather();
     const leatherMat = new THREE.MeshStandardMaterial({
@@ -789,34 +869,120 @@ export class Journal3D {
   private drawFieldNotesGuideLeft(ctx: CanvasRenderingContext2D): void {
     ctx.fillStyle = '#292016';
     ctx.font = `700 22px ${PRINT_FONT}`;
-    ctx.fillText('TRAIL CRAFT & GEAR', 58, 84);
+    ctx.fillText('TRAIL CRAFT & GEAR', 58, 80);
 
     const lines: [string, string][] = [
-      ['G', 'Open / Pack Hiking Backpack'],
-      ['M', 'Pull Out Paper Trail Map'],
-      ['R', 'Flip Map / Rest on Bench'],
-      ['T', 'Check Analog Wristwatch'],
-      ['F', 'Read Carried Weather Forecast'],
-      ['L', 'Toggle Headlamp'],
-      ['E', 'Record Landmark / Take Forecast / Sit'],
+      ['G / M', 'Backpack  •  Trail & Regional Maps (R flip)'],
+      ['T / F', 'Analog Watch  •  Carried Weather Forecast'],
+      ['B / C', 'Binoculars  •  Instant Camera ([ ] EV, , . Focus)'],
+      ['K / L', 'Brass Compass  •  Toggle Headlamp'],
+      ['E', 'Record Landmark / Take Forecast / Sit on Bench'],
       ['WASD', 'Walk  •  Shift Jog  •  F1–F6 Quality'],
     ];
 
-    let y = 148;
+    let y = 122;
     for (const [k, desc] of lines) {
       ctx.fillStyle = '#7c2e1c';
-      ctx.font = `700 22px ${HAND_FONT}`;
+      ctx.font = `700 20px ${HAND_FONT}`;
       ctx.fillText(k, 58, y);
       ctx.fillStyle = '#2a2016';
-      ctx.font = `600 22px ${HAND_FONT}`;
-      ctx.fillText(desc, 128, y);
-      y += 50;
+      ctx.font = `600 19px ${HAND_FONT}`;
+      ctx.fillText(desc, 124, y);
+      y += 38;
     }
 
     ctx.fillStyle = '#5f4d39';
-    ctx.font = `500 21px ${HAND_FONT}`;
-    ctx.fillText('Paper forecasts stay static once printed.', 58, 594);
-    ctx.fillText('Take fresh copies from Trail Bulletins.', 58, 622);
+    ctx.font = `500 18px ${HAND_FONT}`;
+    ctx.fillText('Paper forecasts stay static once printed; refresh at Trail Bulletins.', 58, 368);
+
+    // Mounted Instant Prints gallery (up to 3 most recent taped Polaroid prints)
+    ctx.fillStyle = '#4e3d2b';
+    ctx.font = `700 14px ${PRINT_FONT}`;
+    ctx.fillText(
+      `MOUNTED INSTANT PRINTS (${this.mountedPrints.length}/${MAX_MOUNTED_PRINTS})`,
+      58,
+      416
+    );
+
+    const recent = this.mountedPrints.slice(0, 3);
+    if (recent.length === 0) {
+      ctx.strokeStyle = 'rgba(108, 90, 68, 0.35)';
+      ctx.setLineDash([5, 5]);
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(58, 434, 404, 178);
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#7b6852';
+      ctx.font = `500 20px ${HAND_FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillText('Raise Camera (C) & snap instant prints', 260, 514);
+      ctx.fillText('to tape developing Polaroids here.', 260, 542);
+      ctx.textAlign = 'left';
+      return;
+    }
+
+    const cardW = 122;
+    const cardH = 148;
+    const startX = 62;
+    const stepX = 138;
+    const baseY = 446;
+    const tilts = [-0.045, 0.032, -0.028];
+
+    recent.forEach((print, idx) => {
+      const cx = startX + idx * stepX + cardW * 0.5;
+      const cy = baseY + cardH * 0.5 + (idx === 1 ? -6 : 4);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(tilts[idx % tilts.length]);
+
+      // Subtle paper drop shadow
+      ctx.fillStyle = 'rgba(42, 30, 18, 0.22)';
+      ctx.fillRect(-cardW * 0.5 + 3, -cardH * 0.5 + 4, cardW, cardH);
+
+      const cached = this.printImageCache.get(print.id);
+      if (cached && cached.complete && cached.naturalWidth > 0) {
+        try {
+          ctx.drawImage(cached, -cardW * 0.5, -cardH * 0.5, cardW, cardH);
+        } catch {
+          ctx.fillStyle = '#f8f3e8';
+          ctx.fillRect(-cardW * 0.5, -cardH * 0.5, cardW, cardH);
+        }
+        ctx.strokeStyle = 'rgba(92, 74, 54, 0.42)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(-cardW * 0.5, -cardH * 0.5, cardW, cardH);
+      } else {
+        if (!cached) this.preloadPrintImage(print);
+        // Warm cream Polaroid border stock fallback while image decodes
+        ctx.fillStyle = '#f8f3e8';
+        ctx.fillRect(-cardW * 0.5, -cardH * 0.5, cardW, cardH);
+        ctx.strokeStyle = 'rgba(92, 74, 54, 0.42)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(-cardW * 0.5, -cardH * 0.5, cardW, cardH);
+
+        const pad = 8;
+        ctx.fillStyle = '#dfd5c0';
+        ctx.fillRect(-cardW * 0.5 + pad, -cardH * 0.5 + pad, cardW - pad * 2, 100);
+
+        ctx.fillStyle = '#33251a';
+        ctx.font = `600 14px ${HAND_FONT}`;
+        ctx.textAlign = 'center';
+        const label =
+          print.caption.length > 20 ? `${print.caption.slice(0, 19)}…` : print.caption || print.trailName;
+        ctx.fillText(label, 0, cardH * 0.5 - 14);
+        ctx.textAlign = 'left';
+      }
+
+      // Translucent archival masking-tape strip holding top edge
+      ctx.save();
+      ctx.rotate(idx % 2 === 0 ? 0.08 : -0.07);
+      ctx.fillStyle = 'rgba(232, 218, 178, 0.72)';
+      ctx.fillRect(-20, -cardH * 0.5 - 7, 40, 14);
+      ctx.strokeStyle = 'rgba(160, 140, 102, 0.35)';
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(-20, -cardH * 0.5 - 7, 40, 14);
+      ctx.restore();
+
+      ctx.restore();
+    });
   }
 
   private drawInsideBackCoverPrefsRight(ctx: CanvasRenderingContext2D, data: JournalData): void {

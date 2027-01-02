@@ -321,7 +321,7 @@ export function vision(
     envTarget?.dispose();
     envTarget = nextEnv;
     scene.environment = envTarget.texture;
-    (scene as T.Scene & { environmentIntensity?: number }).environmentIntensity = 0.24;
+    (scene as T.Scene & { environmentIntensity?: number }).environmentIntensity = 0.18;
   }
 
   const compose = pass(
@@ -416,7 +416,7 @@ export function vision(
       vec3 sourceColor=texture2D(source,st).rgb;
       if(!(sourceColor.r>=0.0 && sourceColor.g>=0.0 && sourceColor.b>=0.0)) sourceColor=diffuse;
 
-      // Optical Binoculars foreground DoF bokeh blur (softens near tree/slope when focused on distant skyline) + edge CA
+      // Optical Binoculars foreground DoF 2-ring 16-tap circular bokeh (softens near oaks/ridges < 260m while infinity stays crisp) + edge CA
       if(uBinoOptical>.01){
         vec2 rad=(st-0.5);
         float edgeR=clamp(length(rad)*2.0,0.0,1.0);
@@ -424,19 +424,26 @@ export function vision(
         vec2 caDir=rad*ca;
         sourceColor.r=texture2D(source,clamp(st+caDir,0.0,1.0)).r;
         sourceColor.b=texture2D(source,clamp(st-caDir,0.0,1.0)).b;
-        if(!isSky && distanceM<130.0){
-          float blurAmt=(1.0-smoothstep(22.0,130.0,distanceM))*uBinoOptical;
-          vec2 px=vec2(10.5*blurAmt*(viewport.y/450.0))/viewport;
-          vec3 sum=sourceColor*1.2;
-          float wSum=1.2;
+        if(!isSky && distanceM<260.0){
+          float blurAmt=(1.0-smoothstep(32.0,260.0,distanceM))*uBinoOptical;
+          vec2 px=vec2(15.0*blurAmt*(viewport.y/450.0))/viewport;
+          vec3 sum=sourceColor*0.9;
+          float wSum=0.9;
+          // Inner ring (6 taps at 0.48x radius)
           for(int i=0;i<6;i++){
             float a=float(i)*1.0471976;
             vec2 dir=vec2(cos(a),sin(a));
-            sum+=texture2D(source,clamp(st+dir*0.5*px,0.0,1.0)).rgb;
-            sum+=texture2D(source,clamp(st+vec2(-dir.y,dir.x)*px,0.0,1.0)).rgb;
-            wSum+=2.0;
+            sum+=texture2D(source,clamp(st+dir*0.48*px,0.0,1.0)).rgb*1.05;
+            wSum+=1.05;
           }
-          sourceColor=mix(sourceColor,sum/wSum,blurAmt*0.95);
+          // Outer ring (10 taps at 1.0x radius)
+          for(int j=0;j<10;j++){
+            float a=float(j)*0.62831853+0.31415926;
+            vec2 dir=vec2(cos(a),sin(a));
+            sum+=texture2D(source,clamp(st+dir*px,0.0,1.0)).rgb*0.95;
+            wSum+=0.95;
+          }
+          sourceColor=mix(sourceColor,sum/wSum,clamp(blurAmt*1.02,0.0,0.97));
         }
       }
 

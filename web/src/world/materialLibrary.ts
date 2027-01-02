@@ -141,50 +141,77 @@ class MaterialLibrary {
   private wildflowerPoppy: THREE.CanvasTexture | null = null;
   private wildflowerLupine: THREE.CanvasTexture | null = null;
 
-  /** Realistic California packed trail dirt with natural soil clumps, dusty grit & subtle warm pebbles */
+  /** Realistic California packed trail dirt with crisp Franciscan gravel, clods, dusty grit & pebbles */
   public getTrailDirt(): PBRTextureSet {
     if (this.dirtPBR) return this.dirtPBR;
     const pebbleRng = new SeededRandom(1101);
-    const pebbles = Array.from({ length: 180 }, () => ({
-      u: pebbleRng.next(),
-      v: pebbleRng.next(),
-      r: pebbleRng.range(0.004, 0.014),
-      h: pebbleRng.range(0.12, 0.28),
-    }));
+    const gridN = 16;
+    type Pebble = { u: number; v: number; r: number; h: number; shade: number };
+    const buckets: Pebble[][] = Array.from({ length: gridN * gridN }, () => []);
+    for (let i = 0; i < 360; i++) {
+      const p: Pebble = {
+        u: pebbleRng.next(),
+        v: pebbleRng.next(),
+        r: pebbleRng.range(0.0028, 0.0115),
+        h: pebbleRng.range(0.14, 0.34),
+        shade: pebbleRng.range(-18, 22),
+      };
+      const gx = Math.floor(p.u * gridN) % gridN;
+      const gy = Math.floor(p.v * gridN) % gridN;
+      buckets[gy * gridN + gx].push(p);
+    }
 
     this.dirtPBR = buildTileablePBR(
       512,
       4101,
       (u, v, n, rng) => {
-        const clod = tileNoise(n, u, v, 3.2) * 0.34 + tileNoise(n, u, v, 10.5) * 0.2;
-        const micro = tileNoise(n, u + 0.4, v + 0.2, 22.0) * 0.12;
-        const grit = (rng.next() - 0.5) * 0.16;
+        const clod = tileNoise(n, u, v, 3.6) * 0.28 + tileNoise(n, u, v, 11.5) * 0.22;
+        const micro = tileNoise(n, u + 0.41, v + 0.23, 26.0) * 0.14;
+        const crackVal = Math.abs(tileNoise(n, u * 1.25 + 0.18, v * 1.25 + 0.61, 4.8));
+        const crack = crackVal < 0.022 ? -(0.022 - crackVal) * 10.5 : 0;
+        const grit = (rng.next() - 0.5) * 0.2;
         let pebbleBoost = 0;
-        for (let i = 0; i < pebbles.length; i++) {
-          const p = pebbles[i];
-          let du = Math.abs(u - p.u);
-          let dv = Math.abs(v - p.v);
-          if (du > 0.5) du = 1 - du;
-          if (dv > 0.5) dv = 1 - dv;
-          const d = Math.hypot(du, dv);
-          if (d < p.r) {
-            const dome = Math.cos((d / p.r) * Math.PI * 0.5);
-            pebbleBoost = Math.max(pebbleBoost, dome * p.h);
+        const gx0 = Math.floor(u * gridN) % gridN;
+        const gy0 = Math.floor(v * gridN) % gridN;
+        for (let oy = -1; oy <= 1; oy++) {
+          const by = (gy0 + oy + gridN) % gridN;
+          for (let ox = -1; ox <= 1; ox++) {
+            const bx = (gx0 + ox + gridN) % gridN;
+            const cell = buckets[by * gridN + bx];
+            for (let i = 0; i < cell.length; i++) {
+              const p = cell[i];
+              let du = Math.abs(u - p.u);
+              let dv = Math.abs(v - p.v);
+              if (du > 0.5) du = 1 - du;
+              if (dv > 0.5) dv = 1 - dv;
+              const d = Math.hypot(du, dv);
+              if (d < p.r) {
+                const dome = Math.cos((d / p.r) * Math.PI * 0.5);
+                pebbleBoost = Math.max(pebbleBoost, dome * p.h);
+              }
+            }
           }
         }
-        return 0.48 + clod + micro + grit + pebbleBoost;
+        return 0.47 + clod + micro + crack + grit + pebbleBoost;
       },
-      (h, u, v, n) => {
+      (h, u, v, n, rng) => {
         const t = Math.max(0, Math.min(1, h));
-        const dust = tileNoise(n, u + 0.3, v + 0.1, 3.6) * 16;
-        // Natural warm earthy gravel/soil palette (no bright white polka dots!)
-        const isStone = t > 0.76;
-        const r = (isStone ? 144 : 138) + (t - 0.5) * 52 + dust;
-        const g = (isStone ? 128 : 112) + (t - 0.5) * 44 + dust * 0.85;
-        const b = (isStone ? 108 : 82) + (t - 0.5) * 34 + dust * 0.7;
-        return [r, g, b, isStone ? 0.84 : 0.95];
+        const dust = tileNoise(n, u + 0.3, v + 0.1, 3.8) * 16;
+        const fine = (rng.next() - 0.5) * 14;
+        // Crisp California hardpack clay-loam & grey-tan chert gravel pebbles (no bright dots)
+        const isStone = t > 0.74;
+        const isCrevice = t < 0.24;
+        let r = (isStone ? 142 : 134) + (t - 0.5) * 58 + dust + fine;
+        let g = (isStone ? 131 : 110) + (t - 0.5) * 48 + dust * 0.85 + fine * 0.9;
+        let b = (isStone ? 115 : 81) + (t - 0.5) * 38 + dust * 0.7 + fine * 0.8;
+        if (isCrevice) {
+          r *= 0.76;
+          g *= 0.74;
+          b *= 0.72;
+        }
+        return [r, g, b, isStone ? 0.82 : 0.95];
       },
-      3.2,
+      4.2,
       1
     );
     return this.dirtPBR;
@@ -214,24 +241,77 @@ class MaterialLibrary {
     return this.asphaltPBR;
   }
 
-  /** Redwood canyon floor duff: layered reddish-brown fallen needles, bark chips & dark humus */
+  /** Dark moist redwood canyon floor duff: matted reddish-brown fallen needles, bark chips & damp humus */
   public getRedwoodDuff(): PBRTextureSet {
     if (this.duffPBR) return this.duffPBR;
+    const chipRng = new SeededRandom(4319);
+    const gridN = 16;
+    type NeedleChip = { u: number; v: number; ca: number; sa: number; len: number; wid: number; h: number };
+    const buckets: NeedleChip[][] = Array.from({ length: gridN * gridN }, () => []);
+    for (let i = 0; i < 680; i++) {
+      const a = chipRng.range(0, Math.PI * 2);
+      const isTwig = i % 9 === 0;
+      const item: NeedleChip = {
+        u: chipRng.next(),
+        v: chipRng.next(),
+        ca: Math.cos(a),
+        sa: Math.sin(a),
+        len: isTwig ? chipRng.range(0.018, 0.042) : chipRng.range(0.011, 0.026),
+        wid: isTwig ? chipRng.range(0.0026, 0.005) : chipRng.range(0.0014, 0.0028),
+        h: isTwig ? chipRng.range(0.22, 0.36) : chipRng.range(0.14, 0.28),
+      };
+      const gx = Math.floor(item.u * gridN) % gridN;
+      const gy = Math.floor(item.v * gridN) % gridN;
+      buckets[gy * gridN + gx].push(item);
+    }
+
     this.duffPBR = buildTileablePBR(
       512,
       4303,
       (u, v, n, rng) => {
-        const humus = tileNoise(n, u, v, 5.0) * 0.28;
-        const needles =
-          Math.sin((u * 38 + v * 14) + tileNoise(n, u, v, 6.0) * 5.0) * 0.16 +
-          Math.sin((v * 42 - u * 19) + tileNoise(n, v, u, 7.0) * 5.0) * 0.14;
-        return 0.5 + humus + needles + (rng.next() - 0.5) * 0.2;
+        const humus = tileNoise(n, u, v, 4.5) * 0.26 + tileNoise(n, u + 0.3, v + 0.7, 13.0) * 0.14;
+        // Crisscrossing matted needle bed micro-relief
+        const n1 = Math.sin((u * 52 + v * 22) + tileNoise(n, u, v, 7.0) * 5.0) * 0.09;
+        const n2 = Math.sin((v * 58 - u * 27) + tileNoise(n, v, u, 8.0) * 5.0) * 0.09;
+        let needleH = 0;
+        const gx0 = Math.floor(u * gridN) % gridN;
+        const gy0 = Math.floor(v * gridN) % gridN;
+        for (let oy = -1; oy <= 1; oy++) {
+          const by = (gy0 + oy + gridN) % gridN;
+          for (let ox = -1; ox <= 1; ox++) {
+            const bx = (gx0 + ox + gridN) % gridN;
+            const cell = buckets[by * gridN + bx];
+            for (let i = 0; i < cell.length; i++) {
+              const c = cell[i];
+              let du = u - c.u;
+              let dv = v - c.v;
+              if (du > 0.5) du -= 1;
+              else if (du < -0.5) du += 1;
+              if (dv > 0.5) dv -= 1;
+              else if (dv < -0.5) dv += 1;
+              const along = Math.abs(du * c.ca + dv * c.sa);
+              if (along > c.len) continue;
+              const across = Math.abs(-du * c.sa + dv * c.ca);
+              if (across > c.wid) continue;
+              const ridge = (1 - across / c.wid) * (1 - 0.65 * (along / c.len));
+              needleH = Math.max(needleH, ridge * c.h);
+            }
+          }
+        }
+        return 0.42 + humus + n1 + n2 + needleH + (rng.next() - 0.5) * 0.14;
       },
-      (h) => {
+      (h, u, v, n) => {
         const t = Math.max(0, Math.min(1, h));
-        return [84 + t * 58, 52 + t * 38, 34 + t * 24, 0.94];
+        const damp = tileNoise(n, u + 0.5, v + 0.2, 3.2);
+        const isNeedle = t > 0.62;
+        const moistureDark = damp > 0.12 ? 0.84 : 1.0;
+        // Deep moist mahogany-umber humus with fallen cinnamon-brown redwood needles & bark chips
+        const r = ((isNeedle ? 78 : 42) + t * (isNeedle ? 46 : 36)) * moistureDark;
+        const g = ((isNeedle ? 44 : 27) + t * (isNeedle ? 28 : 22)) * moistureDark;
+        const b = ((isNeedle ? 27 : 18) + t * (isNeedle ? 18 : 14)) * moistureDark;
+        return [r, g, b, damp > 0.15 ? 0.84 : 0.94];
       },
-      3.5,
+      4.6,
       1
     );
     return this.duffPBR;
@@ -264,24 +344,57 @@ class MaterialLibrary {
     return this.grassGroundPBR;
   }
 
-  /** Stratified hillside sandstone & serpentine rock */
+  /** Non-banded mottled weathered grey-tan Franciscan sandstone & chert with pale sage crustose lichen & dark crevices */
   public getStone(): PBRTextureSet {
     if (this.rockPBR) return this.rockPBR;
     this.rockPBR = buildTileablePBR(
       512,
       8505,
       (u, v, n, rng) => {
-        const strata = Math.sin(v * Math.PI * 12 + tileNoise(n, u, v, 2.5) * 5.0) * 0.22;
-        const crag = tileNoise(n, u, v, 4.2) * 0.42 + tileNoise(n, u, v, 12.0) * 0.2;
-        return 0.5 + strata + crag + (rng.next() - 0.5) * 0.12;
+        // Oblique angular rock fracture networks (strictly zero horizontal strata bands!)
+        const wU = u + tileNoise(n, u + 0.11, v + 0.43, 2.8) * 0.12;
+        const wV = v + tileNoise(n, u + 0.67, v + 0.19, 2.8) * 0.12;
+        const crackA = Math.abs(tileNoise(n, wU * 1.15 + wV * 0.42, wV * 1.1 - wU * 0.38, 3.4));
+        const crackB = Math.abs(tileNoise(n, wU * 0.72 - wV * 0.84, wV * 0.78 + wU * 0.66, 6.2));
+        const crevice = (crackA < 0.045 ? -(0.045 - crackA) * 7.8 : 0) + (crackB < 0.032 ? -(0.032 - crackB) * 6.2 : 0);
+        const macro = tileNoise(n, u, v, 3.8) * 0.32;
+        const grain = tileNoise(n, u + 0.25, v + 0.71, 13.5) * 0.18 + tileNoise(n, u + 0.6, v + 0.1, 26.0) * 0.09;
+        return 0.54 + macro + grain + crevice + (rng.next() - 0.5) * 0.1;
       },
-      (h) => {
+      (h, u, v, n, rng) => {
         const t = Math.max(0, Math.min(1, h));
-        const base = 104 + t * 76;
-        return [base, base * 0.97, base * 0.92, 0.86 + (1 - t) * 0.12];
+        const mineral = tileNoise(n, u + 0.33, v + 0.58, 3.2);
+        const ochrePatch = Math.max(0, tileNoise(n, u + 0.81, v + 0.27, 4.4));
+        // Weathered grey-tan Franciscan sandstone base
+        let r = 104 + t * 62 + mineral * 14 + ochrePatch * 18;
+        let g = 100 + t * 57 + mineral * 11 + ochrePatch * 11;
+        let b = 92 + t * 50 + mineral * 8 - ochrePatch * 2;
+
+        // Deep dark rock crevices
+        if (t < 0.3) {
+          const dark = 0.52 + (t / 0.3) * 0.48;
+          r *= dark;
+          g *= dark;
+          b *= dark;
+        }
+
+        // Authentic Bay Area pale sage-green / dusty yellow-sage crustose lichen patches
+        const lichenField =
+          tileNoise(n, u + 0.57, v + 0.23, 3.6) + tileNoise(n, u + 0.14, v + 0.79, 9.5) * 0.42;
+        if (lichenField > 0.23 && t > 0.34) {
+          const lw = Math.min(1, (lichenField - 0.23) * 3.1) * 0.78;
+          const lr = 148 + (rng.next() - 0.5) * 16;
+          const lg = 160 + (rng.next() - 0.5) * 16;
+          const lb = 124 + (rng.next() - 0.5) * 14;
+          r = r * (1 - lw) + lr * lw;
+          g = g * (1 - lw) + lg * lw;
+          b = b * (1 - lw) + lb * lw;
+        }
+
+        return [r, g, b, 0.87 + (1 - t) * 0.11];
       },
-      4.2,
-      2
+      4.0,
+      1
     );
     return this.rockPBR;
   }
@@ -310,22 +423,53 @@ class MaterialLibrary {
     return this.oakBark;
   }
 
+  /** Deep weathered cinnamon-umber fibrous vertical Coast Redwood bark with mossy grey-green streaks & deep crevices */
   public getRedwoodBark(): PBRTextureSet {
     if (this.redwoodBark) return this.redwoodBark;
     this.redwoodBark = buildTileablePBR(
       512,
       6303,
       (u, v, n, rng) => {
-        const fibers = Math.sin(u * Math.PI * 36 + tileNoise(n, u, v * 0.22, 2.4) * 3.8) * 0.44;
-        const crevices = tileNoise(n, u, v * 0.28, 6.0) * 0.28;
-        return 0.5 + fibers + crevices + (rng.next() - 0.5) * 0.1;
+        // Interlaced organic longitudinal bark ridges (splitting/rejoining fibers, NOT uniform orange stripes!)
+        const warp = tileNoise(n, u * 1.3, v * 0.24, 3.1) * 0.11;
+        const ridgeA = Math.abs(tileNoise(n, (u + warp) * 2.1, v * 0.19, 5.2));
+        const ridgeB = Math.abs(tileNoise(n, (u - warp * 0.75 + 0.37) * 3.8, v * 0.26, 8.6));
+        const shapedA = Math.pow(Math.min(1, ridgeA * 1.85), 0.62);
+        const shapedB = Math.pow(Math.min(1, ridgeB * 1.75), 0.72);
+        const stringy = tileNoise(n, u * 7.5 + warp * 2.0, v * 0.52, 13.5) * 0.16;
+        const plateBreak = tileNoise(n, u * 1.6, v * 1.15, 4.4) * 0.1;
+        return 0.16 + shapedA * 0.48 + shapedB * 0.26 + stringy + plateBreak + (rng.next() - 0.5) * 0.08;
       },
-      (h) => {
+      (h, u, v, n) => {
         const t = Math.max(0, Math.min(1, h));
-        return [78 + t * 72, 38 + t * 38, 25 + t * 24, 0.92 + (1 - t) * 0.06];
+        const weather = tileNoise(n, u + 0.29, v * 0.32 + 0.61, 3.4);
+        // Deep espresso-umber crevices -> weathered cinnamon-umber (#4a2c1e..#693d29) -> slightly ashy fibrous crests
+        let r = 34 + t * 72 + weather * 8;
+        let g = 21 + t * 42 + weather * 6;
+        let b = 15 + t * 29 + weather * 6;
+
+        // Subtle cool silver-grey weathering patina on highest outer stringy bark fibers
+        if (t > 0.72) {
+          const pat = Math.min(1, (t - 0.72) * 2.8) * 0.28;
+          r = r * (1 - pat) + 102 * pat;
+          g = g * (1 - pat) + 84 * pat;
+          b = b * (1 - pat) + 74 * pat;
+        }
+
+        // Damp coastal mossy grey-green streaks along shaded longitudinal crevices
+        const moss =
+          tileNoise(n, u + 0.44, v * 0.24 + 0.17, 3.5) + tileNoise(n, u * 2.3, v * 0.48, 8.2) * 0.32;
+        if (moss > 0.24) {
+          const mw = Math.min(1, (moss - 0.24) * 2.6) * (t < 0.68 ? 0.62 : 0.32);
+          r = r * (1 - mw) + 64 * mw;
+          g = g * (1 - mw) + 78 * mw;
+          b = b * (1 - mw) + 56 * mw;
+        }
+
+        return [r, g, b, 0.92 + (1 - t) * 0.06];
       },
-      4.8,
-      2
+      5.4,
+      1
     );
     return this.redwoodBark;
   }
@@ -630,7 +774,7 @@ class MaterialLibrary {
     return tex;
   }
 
-  /** Alpha-tested Coast Redwood feathery flat needle spray bough texture */
+  /** Alpha-tested Coast Redwood feathery multi-branching pinnate needle spray bough texture (512×512) */
   public getRedwoodFrond(): THREE.CanvasTexture {
     if (this.redwoodFrond) return this.redwoodFrond;
     const size = 512;
@@ -639,45 +783,140 @@ class MaterialLibrary {
     c.height = size;
     const ctx = c.getContext('2d')!;
     const rng = new SeededRandom(3202);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
 
-    const drawNeedleSpray = (ox: number, oy: number, angle: number, len: number) => {
-      ctx.save();
-      ctx.translate(ox, oy);
-      ctx.rotate(angle);
-      // Central woody shoot
-      ctx.strokeStyle = '#4e3523';
-      ctx.lineWidth = 4;
+    const deepNeedles = ['#17321b', '#1c3b20', '#214424', '#264d28'];
+    const midNeedles = ['#2b562b', '#315f30', '#386934', '#3f7239'];
+    const tipNeedles = ['#477a3c', '#518643', '#5c9149'];
+
+    // Draw a single fine distichous pinnate redwood shoot (curved twig + paired linear pointed needles)
+    const drawPinnateTwig = (
+      ox: number,
+      oy: number,
+      angle: number,
+      len: number,
+      curve: number,
+      needleScale: number,
+      layer: 0 | 1 | 2
+    ) => {
+      const steps = Math.max(8, Math.floor(len / 3.6));
+      const palette = layer === 0 ? deepNeedles : layer === 1 ? midNeedles : tipNeedles;
+
+      // Subtle curved woody stemlet
+      const ex = ox + Math.cos(angle) * len;
+      const ey = oy + Math.sin(angle) * len;
+      const cpx = (ox + ex) * 0.5 - Math.sin(angle) * curve;
+      const cpy = (oy + ey) * 0.5 + Math.cos(angle) * curve;
+
+      ctx.strokeStyle = layer === 0 ? '#3a2417' : '#533825';
+      ctx.lineWidth = Math.max(1.2, len * 0.015);
       ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(len, 0);
+      ctx.moveTo(ox, oy);
+      ctx.quadraticCurveTo(cpx, cpy, ex, ey);
       ctx.stroke();
 
-      // Feather-like flat redwood needles along both sides
-      const steps = Math.floor(len / 5.5);
-      for (let i = 1; i < steps; i++) {
-        const t = i / steps;
-        const x = t * len;
-        const nLen = (1 - Math.abs(t - 0.35) * 0.85) * 34;
+      // Fine flat linear redwood needles along both sides of the curved twig
+      for (let i = 1; i <= steps; i++) {
+        const t = i / (steps + 0.5);
+        const inv = 1 - t;
+        const px = inv * inv * ox + 2 * inv * t * cpx + t * t * ex;
+        const py = inv * inv * oy + 2 * inv * t * cpy + t * t * ey;
+        const tx = 2 * inv * (cpx - ox) + 2 * t * (ex - cpx);
+        const ty = 2 * inv * (cpy - oy) + 2 * t * (ey - cpy);
+        const tang = Math.atan2(ty, tx);
+
+        // Taper needles gently at stem base and pointed shoot tip
+        const env = Math.sin(Math.pow(t, 0.72) * Math.PI * 0.96);
+        const baseLen = (9 + 17 * env) * needleScale;
+
         for (const side of [-1, 1]) {
-          ctx.strokeStyle = rng.next() > 0.35 ? '#2c542d' : '#3d6b3b';
-          ctx.lineWidth = 3.2;
+          const nLen = baseLen * rng.range(0.78, 1.18);
+          const nAng = tang + side * rng.range(0.62, 0.96);
+          const nx = px + Math.cos(nAng) * nLen;
+          const ny = py + Math.sin(nAng) * nLen;
+          const mx = (px + nx) * 0.5 - Math.sin(nAng) * side * 1.4;
+          const my = (py + ny) * 0.5 + Math.cos(nAng) * side * 1.4;
+          const w = rng.range(1.25, 2.05) * Math.max(0.72, needleScale);
+
+          // Outer third of shoot catches warmer fresh emerald tips
+          const col =
+            layer === 2 || (t > 0.76 && rng.next() > 0.45)
+              ? rng.pick(tipNeedles)
+              : rng.pick(palette);
+
+          ctx.fillStyle = col;
           ctx.beginPath();
-          ctx.moveTo(x, 0);
-          ctx.lineTo(x + nLen * 0.55, side * nLen);
-          ctx.stroke();
+          const pxN = -Math.sin(nAng) * w * 0.5;
+          const pyN = Math.cos(nAng) * w * 0.5;
+          ctx.moveTo(px + pxN, py + pyN);
+          ctx.quadraticCurveTo(mx + pxN * 0.85, my + pyN * 0.85, nx, ny);
+          ctx.quadraticCurveTo(mx - pxN * 0.85, my - pyN * 0.85, px - pxN, py - pyN);
+          ctx.closePath();
+          ctx.fill();
         }
       }
-      ctx.restore();
     };
 
-    // Fan of lush overlapping redwood sprays
-    drawNeedleSpray(256, 470, -Math.PI / 2, 420);
-    drawNeedleSpray(256, 410, -Math.PI / 2 - 0.52, 310);
-    drawNeedleSpray(256, 410, -Math.PI / 2 + 0.52, 310);
-    drawNeedleSpray(256, 300, -Math.PI / 2 - 0.65, 250);
-    drawNeedleSpray(256, 300, -Math.PI / 2 + 0.65, 250);
-    drawNeedleSpray(256, 195, -Math.PI / 2 - 0.55, 180);
-    drawNeedleSpray(256, 195, -Math.PI / 2 + 0.55, 180);
+    // Main curved woody bough spine from bottom collar (256, 502) to pointed apex (256, 24)
+    const spinePoint = (t: number): [number, number, number] => {
+      const y = 502 - t * 476;
+      const x = 256 + Math.sin(t * Math.PI * 1.15) * 14 - Math.sin(t * Math.PI * 2.2) * 5;
+      const dx = (Math.cos(t * Math.PI * 1.15) * 14 * Math.PI * 1.15 - Math.cos(t * Math.PI * 2.2) * 5 * Math.PI * 2.2) / -476;
+      const ang = -Math.PI * 0.5 + Math.atan(dx);
+      return [x, y, ang];
+    };
+
+    // Pass 1 (deep interior shadow layer), Pass 2 (mid rich foliage), Pass 3 (bright feathery outer tips)
+    const layers: (0 | 1 | 2)[] = [0, 1, 2];
+    for (const layer of layers) {
+      const pairCount = layer === 0 ? 11 : layer === 1 ? 13 : 9;
+      for (let i = 0; i < pairCount; i++) {
+        const t = 0.08 + (i / (pairCount - 1)) * 0.86 + rng.range(-0.018, 0.018);
+        const clampedT = Math.max(0.06, Math.min(0.95, t));
+        const [sx, sy, sAng] = spinePoint(clampedT);
+        // Classic tapered feathered bough envelope: full & wide in lower/mid, narrow spire tip at top
+        const widthEnv = Math.sin(Math.pow(clampedT, 0.62) * Math.PI * 0.96);
+        const branchLen = (48 + 168 * widthEnv) * (layer === 0 ? 1.06 : layer === 1 ? 0.98 : 0.86);
+
+        for (const side of [-1, 1]) {
+          const splay = (0.48 + (1 - clampedT) * 0.42 + rng.range(-0.1, 0.12)) * side;
+          const bAng = sAng + splay;
+          const bLen = branchLen * rng.range(0.84, 1.14);
+          const curve = side * rng.range(-18, 22);
+          drawPinnateTwig(sx, sy, bAng, bLen, curve, 0.78 + widthEnv * 0.34, layer);
+
+          // Feathery tertiary sub-sprays branching off each secondary shoot
+          const subCount = bLen > 125 ? 4 : bLen > 80 ? 3 : 2;
+          for (let k = 0; k < subCount; k++) {
+            const st = 0.28 + (k / subCount) * 0.54;
+            const bx = sx + Math.cos(bAng) * bLen * st;
+            const by = sy + Math.sin(bAng) * bLen * st;
+            const subSide = k % 2 === 0 ? side : -side;
+            const subAng = bAng + subSide * rng.range(0.42, 0.76);
+            const subLen = bLen * (0.44 - st * 0.18) * rng.range(0.75, 1.12);
+            drawPinnateTwig(bx, by, subAng, subLen, subSide * rng.range(-6, 10), 0.72, layer);
+          }
+        }
+      }
+      // Central feathery terminal spray along upper spine
+      const [tx0, ty0, tAng] = spinePoint(0.42);
+      drawPinnateTwig(tx0, ty0, tAng + rng.range(-0.04, 0.04), 268, rng.range(-6, 6), 0.86, layer);
+    }
+
+    // Main woody bough stem drawn subtly over base collar
+    ctx.strokeStyle = '#472f1e';
+    for (let i = 0; i < 16; i++) {
+      const t0 = i / 16;
+      const t1 = (i + 1) / 16;
+      const [x0, y0] = spinePoint(t0);
+      const [x1, y1] = spinePoint(t1);
+      ctx.lineWidth = Math.max(1.2, (1 - t0 * 0.82) * 6.5);
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    }
 
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -741,30 +980,45 @@ class MaterialLibrary {
     c.width = size;
     c.height = size;
     const ctx = c.getContext('2d')!;
+    ctx.lineCap = 'round';
 
-    ctx.strokeStyle = '#28401e';
-    ctx.lineWidth = 4.5;
+    // Rachis stem (dark olive-brown base fading to rich woodland green tip)
+    const stemGrad = ctx.createLinearGradient(256, 504, 256, 20);
+    stemGrad.addColorStop(0, '#3a341e');
+    stemGrad.addColorStop(0.25, '#2b471e');
+    stemGrad.addColorStop(1, '#3e6d2a');
+    ctx.strokeStyle = stemGrad;
+    ctx.lineWidth = 5.0;
     ctx.beginPath();
     ctx.moveTo(256, 504);
-    ctx.lineTo(256, 22);
+    ctx.lineTo(256, 20);
     ctx.stroke();
 
-    // 34 finely separated, dark forest-green serrated leaflets along rachis
-    for (let i = 0; i < 34; i++) {
-      const t = i / 33;
-      const y = 472 - t * 436;
-      const pinnaLen = Math.sin(Math.pow(t, 0.72) * Math.PI) * 136 + 10;
+    // 38 finely separated, glossy woodland forest-green serrated pinnae with basal "sword hilt" lobe
+    for (let i = 0; i < 38; i++) {
+      const t = i / 37;
+      const y = 478 - t * 448;
+      const pinnaLen = Math.sin(Math.pow(t, 0.7) * Math.PI) * 144 + 10;
       for (const side of [-1, 1]) {
         ctx.save();
         ctx.translate(256, y);
-        ctx.rotate(side * (-0.22 + t * 0.14));
-        ctx.fillStyle = i % 2 === 0 ? '#2b5222' : '#356129';
+        ctx.rotate(side * (-0.2 + t * 0.16));
+        const g = ctx.createLinearGradient(0, 0, side * pinnaLen, 0);
+        g.addColorStop(0, i % 2 === 0 ? '#1f421a' : '#264d1f');
+        g.addColorStop(0.6, i % 2 === 0 ? '#2c5b22' : '#356a29');
+        g.addColorStop(1, '#477f33');
+        ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.moveTo(0, -3);
-        ctx.quadraticCurveTo(side * pinnaLen * 0.5, -5.5, side * pinnaLen, 0);
-        ctx.quadraticCurveTo(side * pinnaLen * 0.5, 4.5, 0, 3);
+        ctx.moveTo(0, -3.5);
+        // Classic Polystichum munitum upper basal auricle ("sword hilt")
+        ctx.lineTo(side * Math.min(18, pinnaLen * 0.2), -7.5);
+        ctx.quadraticCurveTo(side * pinnaLen * 0.56, -5.2, side * pinnaLen, 0);
+        ctx.quadraticCurveTo(side * pinnaLen * 0.52, 5.2, 0, 3.2);
         ctx.closePath();
         ctx.fill();
+        ctx.strokeStyle = 'rgba(16, 36, 12, 0.35)';
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
         ctx.restore();
       }
     }

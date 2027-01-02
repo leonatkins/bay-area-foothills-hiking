@@ -152,3 +152,139 @@ export class BaySkyline {
     });
   }
 }
+
+/**
+ * Single-draw-call 360° atmospheric Bay Area / Santa Cruz Mountains horizon mountain skirt
+ * (360 × 12 eroded ridge ring spanning 1.8..22 km with distance Rayleigh haze fade) so Purisima Creek
+ * and all other non-Dish Trails never drop off into a blank grey horizon void.
+ */
+export function buildHorizonMountainSkirt(baseElevM: number, seed: number): THREE.Mesh {
+  const safeElev = Number.isFinite(baseElevM) ? Math.max(0, baseElevM) : 150;
+  const safeSeed = Number.isFinite(seed) ? Math.floor(seed) : 1337;
+  const rng = new SeededRandom(safeSeed ^ 0x6b2f91d);
+
+  const segAz = 360;
+  const segR = 12;
+  const rInner = 1800;
+  const rOuter = 22000;
+
+  // Deterministic phase offsets so each Bay Area trail has a distinct yet authentic coastal mountain skyline.
+  const ph1 = rng.range(0, Math.PI * 2);
+  const ph2 = rng.range(0, Math.PI * 2);
+  const ph3 = rng.range(0, Math.PI * 2);
+  const ph4 = rng.range(0, Math.PI * 2);
+
+  // Higher-elevation summit trails see slightly deeper surrounding valleys and more expansive distant ranges.
+  const valleyFloor = -220 - Math.min(240, safeElev * 0.42);
+  const elevRelief = Math.max(0.62, 1.12 - safeElev / 1500);
+
+  const ringCount = (segR + 1) * (segAz + 1);
+  const verts = new Float32Array(ringCount * 3);
+  const cols = new Float32Array(ringCount * 3);
+  const indices: number[] = [];
+
+  for (let ir = 0; ir <= segR; ir++) {
+    const tr = ir / segR;
+    const rad = rInner + (rOuter - rInner) * Math.pow(tr, 1.32);
+    // Steep rise out of the hidden valley skirt at ir=0 -> layered foothills & main crest -> soft outer slope fade.
+    const riseMask = THREE.MathUtils.smoothstep(tr, 0.0, 0.18);
+    const outerFade = 1.0 - THREE.MathUtils.smoothstep(tr, 0.84, 1.0) * 0.45;
+    const distFrac = THREE.MathUtils.clamp((rad - rInner) / (rOuter - rInner), 0, 1);
+
+    for (let ia = 0; ia <= segAz; ia++) {
+      const a = (ia / segAz) * Math.PI * 2;
+      const x = Math.cos(a) * rad;
+      const z = -Math.sin(a) * rad;
+
+      // Multi-octave ridged multifractal Santa Cruz Mtns / Diablo foothill erosion spurs & canyons.
+      const broadRange =
+        0.52 +
+        0.26 * Math.sin(a * 2.0 + ph1) +
+        0.16 * Math.cos(a * 5.0 + ph2) +
+        0.10 * Math.sin(a * 9.0 - ph3);
+      const r1 = 1.0 - Math.abs(Math.sin(x * 0.00024 + z * 0.00019 + ph1));
+      const r2 = 1.0 - Math.abs(Math.sin(x * 0.00058 - z * 0.00047 + ph2));
+      const r3 = 1.0 - Math.abs(Math.sin(a * 19.0 + rad * 0.00031 + ph3));
+      const r4 = 1.0 - Math.abs(Math.sin(x * 0.00115 + z * 0.00095 + ph4));
+      const ridge = r1 * r1 * 0.44 + r2 * r2 * 0.28 + r3 * r3 * 0.18 + r4 * 0.10;
+      const canyon = 1.0 - r2;
+
+      // Two concentric mountain tiers: closer forested foothills (3..9 km) + taller coastal mountain crest (11..20 km).
+      const nearTier = Math.exp(-Math.pow((tr - 0.28) / 0.22, 2)) * (190 + 210 * ridge);
+      const farTier = Math.exp(-Math.pow((tr - 0.72) / 0.28, 2)) * (360 + 490 * ridge * broadRange);
+      const ridgeElev = (nearTier + farTier) * elevRelief * outerFade;
+
+      const y = ir === 0 ? valleyFloor : THREE.MathUtils.lerp(valleyFloor * 0.35, ridgeElev, riseMask);
+      const idx = ir * (segAz + 1) + ia;
+      verts[idx * 3] = x;
+      verts[idx * 3 + 1] = y;
+      verts[idx * 3 + 2] = z;
+
+      // Deep shaded redwood/oak chaparral on near foothills transitioning to cool California slate-blue on far ridges.
+      const hFrac = THREE.MathUtils.clamp((y + 40) / 760, 0, 1);
+      const shade = 0.74 + 0.32 * (1.0 - canyon);
+      const nearR = THREE.MathUtils.lerp(0.055, 0.11, hFrac) * shade;
+      const nearG = THREE.MathUtils.lerp(0.115, 0.16, hFrac) * shade;
+      const nearB = THREE.MathUtils.lerp(0.068, 0.13, hFrac) * shade;
+      const farR = THREE.MathUtils.lerp(0.13, 0.21, hFrac) * shade;
+      const farG = THREE.MathUtils.lerp(0.18, 0.26, hFrac) * shade;
+      const farB = THREE.MathUtils.lerp(0.24, 0.34, hFrac) * shade;
+      const distMix = THREE.MathUtils.smoothstep(distFrac, 0.08, 0.78);
+      cols[idx * 3] = THREE.MathUtils.lerp(nearR, farR, distMix);
+      cols[idx * 3 + 1] = THREE.MathUtils.lerp(nearG, farG, distMix);
+      cols[idx * 3 + 2] = THREE.MathUtils.lerp(nearB, farB, distMix);
+    }
+  }
+
+  for (let ir = 0; ir < segR; ir++) {
+    for (let ia = 0; ia < segAz; ia++) {
+      const a = ir * (segAz + 1) + ia;
+      const b = a + 1;
+      const c = (ir + 1) * (segAz + 1) + ia;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.98,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+  });
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      `varying vec3 vSkirtWPos;\n` +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vSkirtWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+      );
+    shader.fragmentShader =
+      `varying vec3 vSkirtWPos;\n` +
+      shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        float skirtDistKm = length(vSkirtWPos.xz) * 0.001;
+        float distHaze = smoothstep(3.2, 21.0, skirtDistKm);
+        float valleyMist = exp(-max(0.0, (vSkirtWPos.y + 80.0) * 0.0032));
+        float hazeWeight = clamp(distHaze * 0.72 + valleyMist * 0.24, 0.0, 0.86);
+        vec3 coastalBlueHaze = vec3(0.24, 0.35, 0.48);
+        diffuseColor.rgb = mix(diffuseColor.rgb, coastalBlueHaze, hazeWeight);`
+      );
+  };
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = 'HorizonMountainSkirt';
+  mesh.frustumCulled = false;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  return mesh;
+}
+

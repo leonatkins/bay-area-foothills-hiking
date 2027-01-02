@@ -77,24 +77,29 @@ export function seedHead(species:number){
 // rounded outer margin. Pigment reflectance is shaded by the scene lights.
 export function wildflower(poppy:boolean){
   const mesh=new Plant();
-  const green=leaf(poppy?.04:.065).multiplyScalar(poppy?.85:1);
-  const pollen=new T.Color(poppy?1.0:.96,poppy?.58:.49,.02);
-  const petal=poppy?new T.Color(.96,.24,.008):new T.Color(.32,.22,.88);
+  // California poppy has distinctive dark glaucous blue-green feathery stems & finely divided leaves
+  const green=poppy?new T.Color(.042,.138,.072):leaf(.065);
+  const pollen=new T.Color(poppy?1.0:.96,poppy?.56:.49,poppy?.025:.02);
+  const petal=poppy?new T.Color(.96,.28,.015):new T.Color(.32,.22,.88);
   const n=poppy?4:6;
-  for(let j=0;j<3;j++){
-    const angle=j*2.4;
-    const head=polar(angle,.086+j*.022,(poppy?.44:.36)-j*.042);
-    const joint=head.clone().multiplyScalar(.53);
-    mesh.stem(new T.Vector3(),joint,.0025,.0017,3,green);
+  const stemCount=poppy?4:3;
+  for(let j=0;j<stemCount;j++){
+    const angle=j*2.39996+(poppy?.18:0);
+    const spread=poppy?.056+j*.018:.086+j*.022;
+    const h=(poppy?.46:.36)-j*(poppy?.038:.042);
+    const head=polar(angle,spread,h);
+    const joint=head.clone().multiplyScalar(.52);
+    mesh.stem(new T.Vector3(),joint,.0026,.0017,3,green);
     mesh.stem(joint,head,.0017,.0013,3,green);
-    for(let i=0;i<4;i++){
-      const a=angle+i*1.45;
+    const leafPairs=poppy?5:4;
+    for(let i=0;i<leafPairs;i++){
+      const a=angle+i*1.38;
       if(!poppy)mesh.blade(new T.Vector3(),a,.084,.25-i*.02,.004,green);
       else{
-        const start=joint.clone().multiplyScalar(i*.24);
-        const end=start.clone().add(polar(a,.072,.052));
-        mesh.stem(start,end,.001,.0006,3,green);
-        for(let k=0;k<6;k++)mesh.blade(start.clone().lerp(end,.35+k*.12),a+(k%2?.72:-.72),.039,.022,.003,green);
+        const start=joint.clone().multiplyScalar(.16+i*.2);
+        const end=start.clone().add(polar(a,.076,.056));
+        mesh.stem(start,end,.0011,.00055,3,green);
+        for(let k=0;k<7;k++)mesh.blade(start.clone().lerp(end,.28+k*.11),a+(k%2?.76:-.76),.042,.024,.0028,green);
       }
     }
     for(let i=0;i<n;i++){
@@ -103,18 +108,19 @@ export function wildflower(poppy:boolean){
       const root=mesh.vertex(head,pollen);
       for(let k=1;k<=4;k++){
         const t=k*.25;
-        const r=poppy?.032:.017;
-        const mid=head.clone().add(polar(a,t*r,r*t*t*(poppy?.95+.12*(i%2):.32)));
+        const r=poppy?.036:.017;
+        // Deep silky cupped silhouette on California poppies
+        const mid=head.clone().add(polar(a,t*r,r*t*t*(poppy?1.14+.14*(i%2):.32)));
         const pigment=k===1?pollen:petal;
-        const width=r*(poppy?.76:.42)*[.28,.7,1,.62][k-1];
+        const width=r*(poppy?.80:.42)*[.30,.74,1.02,.64][k-1];
         const l=mesh.vertex(mid.clone().addScaledVector(side,width),pigment,.92);
-        mesh.vertex(mid.clone().add(polar(a,k===4?.004:0,-width*.27)),pigment,1.18);
+        mesh.vertex(mid.clone().add(polar(a,k===4?.004:0,-width*.28)),pigment,1.18);
         mesh.vertex(mid.addScaledVector(side,-width),pigment);
         if(k===1)mesh.indices.push(root,l,l+1,root,l+1,l+2);
         else for(const u of [l,l+1])mesh.indices.push(u-3,u,u-2,u-2,u,u+1);
       }
     }
-    mesh.stem(head,head.clone().add(polar(0,0,poppy?.012:.006)),.003,.004,5,pollen);
+    mesh.stem(head,head.clone().add(polar(0,0,poppy?.013:.006)),.0032,.0042,5,pollen);
   }
   return mesh.finish();
 }

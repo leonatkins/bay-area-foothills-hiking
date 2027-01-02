@@ -3,6 +3,7 @@ import { ResolvedLandmark, SurfaceKind, TrailDefinition } from '../types';
 import { Noise2D } from '../utils/prng';
 import { materialLibrary } from './materialLibrary';
 import { getLiveBayAreaSeason } from '../weather/season';
+import { DISTANCE_RANGE_M, trailDistances } from './trailDistance';
 
 export interface TrailSample {
   t: number;
@@ -345,8 +346,6 @@ export class TrailTerrain {
     geo.computeVertexNormals();
     const normals = geo.attributes.normal as THREE.BufferAttribute;
     const spanY = Math.max(1, maxY - minY);
-    const halfW = biome.trailWidth * 0.52;
-    const shoulderW = biome.trailWidth * 1.05;
 
     for (let i = 0; i < count; i++) {
       const x = pos.getX(i);
@@ -367,44 +366,34 @@ export class TrailTerrain {
         tmp.lerp(cRock, rockW * 0.55);
       }
 
-      const dist = trailDists[i];
-      let trailW = 0;
-      if (dist <= halfW) {
-        trailW = 1.0;
-      } else if (dist < shoulderW) {
-        const u = (dist - halfW) / (shoulderW - halfW);
-        trailW = 1.0 - u * u * (3 - 2 * u);
-      }
-
-      // Inside trail: neutral white vertex color so uTrailMap provides rich true dirt/asphalt color
-      // Shoulder: smooth warm transition directly into meadow vertex color (no bleached pale grey band!)
+      // Keep vertex colors purely as hillside ground/rock biome tint (NO coarse 2.35 m trail smearing!)
       const shade = 1 + this.detailNoise.sample(x * 0.11, z * 0.11) * 0.09;
       tmp.multiplyScalar(shade);
-      if (trailW > 0.001) {
-        const trailTint = new THREE.Color(0xf6f0e4);
-        tmp.lerp(trailTint, trailW * trailW);
-      }
 
       colors[i * 3] = tmp.r;
       colors[i * 3 + 1] = tmp.g;
       colors[i * 3 + 2] = tmp.b;
 
-      const rem = Math.max(0, 1 - trailW);
-      splat[i * 3] = trailW;
-      splat[i * 3 + 1] = rockW * rem;
-      splat[i * 3 + 2] = Math.max(0, 1 - trailW - rockW * rem);
+      const dist = trailDists[i];
+      splat[i * 3] = dist < biome.trailWidth ? 1 : 0;
+      splat[i * 3 + 1] = rockW;
+      splat[i * 3 + 2] = Math.max(0, 1 - rockW);
     }
 
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.setAttribute('aSplat', new THREE.BufferAttribute(splat, 3));
 
-    // Pick authentic trail surface PBR (pebble dirt, cracked asphalt, or redwood duff!)
-    const trailPBR =
-      biome.trailSurface === 'paved'
-        ? materialLibrary.getAsphalt()
-        : biome.trailSurface === 'redwood-duff'
-        ? materialLibrary.getRedwoodDuff()
-        : materialLibrary.getTrailDirt();
+    // High-res 1024×1024 per-pixel SDF trail distance texture (0.46 m/texel linear SDF -> crisp jagged edges!)
+    const trailDistTex = trailDistances(this.samples, size, 1024);
+
+    // Pick authentic trail surface PBR (crisp pebble dirt, cracked asphalt, or dark moist redwood duff!)
+    const isRedwoodDuff = biome.trailSurface === 'redwood-duff' || biome.id === 'redwood-canyon';
+    const isPaved = biome.trailSurface === 'paved';
+    const trailPBR = isPaved
+      ? materialLibrary.getAsphalt()
+      : isRedwoodDuff
+      ? materialLibrary.getRedwoodDuff()
+      : materialLibrary.getTrailDirt();
     const grassPBR = materialLibrary.getGrassGround();
     const rockPBR = materialLibrary.getStone();
 
@@ -412,19 +401,35 @@ export class TrailTerrain {
       vertexColors: true,
       map: grassPBR.map,
       normalMap: grassPBR.normalMap,
-      normalScale: new THREE.Vector2(1.15, 1.15),
+      normalScale: new THREE.Vector2(1.25, 1.25),
       roughnessMap: grassPBR.roughnessMap,
       roughness: 0.94,
       metalness: 0.02,
       flatShading: false,
     });
 
+    const origDispose = this.terrainMat.dispose.bind(this.terrainMat);
+    this.terrainMat.dispose = () => {
+      trailDistTex.dispose();
+      origDispose();
+    };
+
+    const trailHalfW = biome.trailWidth * 0.5;
+    const halfSizeM = this.worldHalfSize;
+
     this.terrainMat.onBeforeCompile = (shader) => {
       shader.uniforms.uTrailMap = { value: trailPBR.map };
       shader.uniforms.uTrailNormal = { value: trailPBR.normalMap };
       shader.uniforms.uGrassMap = { value: grassPBR.map };
+      shader.uniforms.uGrassNormal = { value: grassPBR.normalMap };
       shader.uniforms.uRockMap = { value: rockPBR.map };
+      shader.uniforms.uRockNormal = { value: rockPBR.normalMap };
+      shader.uniforms.uTrailDist = { value: trailDistTex };
       shader.uniforms.uSeasonGreen = { value: getLiveBayAreaSeason().greenness };
+      shader.uniforms.uHalfSize = { value: halfSizeM };
+      shader.uniforms.uTrailHalfW = { value: trailHalfW };
+      shader.uniforms.uIsRedwoodDuff = { value: isRedwoodDuff ? 1.0 : 0.0 };
+      shader.uniforms.uIsPaved = { value: isPaved ? 1.0 : 0.0 };
 
       shader.vertexShader =
         `attribute vec3 aSplat;\nvarying vec3 vSplat;\nvarying vec3 vWorldPos;\n` +
@@ -440,38 +445,149 @@ export class TrailTerrain {
       );
 
       shader.fragmentShader =
-        `uniform sampler2D uTrailMap;\nuniform sampler2D uTrailNormal;\nuniform sampler2D uGrassMap;\nuniform sampler2D uRockMap;\nuniform float uSeasonGreen;\nvarying vec3 vSplat;\nvarying vec3 vWorldPos;\n` +
-        shader.fragmentShader;
+        `
+        uniform sampler2D uTrailMap;
+        uniform sampler2D uTrailNormal;
+        uniform sampler2D uGrassMap;
+        uniform sampler2D uGrassNormal;
+        uniform sampler2D uRockMap;
+        uniform sampler2D uRockNormal;
+        uniform sampler2D uTrailDist;
+        uniform float uSeasonGreen;
+        uniform float uHalfSize;
+        uniform float uTrailHalfW;
+        uniform float uIsRedwoodDuff;
+        uniform float uIsPaved;
+        varying vec3 vSplat;
+        varying vec3 vWorldPos;
 
-      // Replace map_fragment with crisp world-space multi-surface dirt / asphalt / grass / rock splatting!
+        float trHash(vec2 p) {
+          vec3 a = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
+          a += dot(a, a.yzx + 33.33);
+          return fract((a.x + a.y) * a.z);
+        }
+        float trNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(trHash(i), trHash(i + vec2(1.0, 0.0)), f.x),
+            mix(trHash(i + vec2(0.0, 1.0)), trHash(i + vec2(1.0, 1.0)), f.x),
+            f.y
+          );
+        }
+        vec2 trRot37(vec2 p) {
+          return vec2(0.8 * p.x - 0.6 * p.y, 0.6 * p.x + 0.8 * p.y);
+        }
+        ` + shader.fragmentShader;
+
+      // Defer multi-surface splatting until after #include <color_fragment> so vertex colors only tint hillsides
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <map_fragment>',
+        `// World-space SDF trail & multi-frequency surface splatting applied after color_fragment`
+      );
+
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <color_fragment>',
         `
-        vec2 uvTrail = vWorldPos.xz * 0.24;
-        vec2 uvGrass = vWorldPos.xz * 0.14;
-        vec2 uvRock = vWorldPos.xz * 0.09;
+        #include <color_fragment>
+        vec2 trMuv = clamp((vWorldPos.xz + uHalfSize) / (uHalfSize * 2.0), 0.001, 0.999);
+        float trDistM = texture2D(uTrailDist, trMuv).r * ${DISTANCE_RANGE_M.toFixed(1)};
 
-        vec3 colTrail = texture2D(uTrailMap, uvTrail).rgb;
-        vec3 colGrass = texture2D(uGrassMap, uvGrass).rgb;
-        vec3 colRock = texture2D(uRockMap, uvRock).rgb;
+        // Jagged organic trail-shoulder boundary (zero blurry ribbon or smeared vertex gradient!)
+        float trEdgeJagged =
+          (trNoise(vWorldPos.xz * 1.15) - 0.5) * 0.44 +
+          (trNoise(vWorldPos.xz * 3.55) - 0.5) * 0.18 +
+          (trNoise(vWorldPos.xz * 8.4) - 0.5) * 0.07;
+        float trSoft = clamp(0.09 + fwidth(trDistM) * 0.55, 0.09, 0.55);
+        float trTrailMask = 1.0 - smoothstep(uTrailHalfW - trSoft, uTrailHalfW + trSoft + 0.18, trDistM + trEdgeJagged);
+        float trShoulder =
+          smoothstep(uTrailHalfW - 0.22, uTrailHalfW + 0.08, trDistM + trEdgeJagged) *
+          (1.0 - smoothstep(uTrailHalfW + 0.16, uTrailHalfW + 0.92, trDistM + trEdgeJagged * 1.35));
 
-        // Subtle macro variation + live Bay Area seasonal grass tint across all trails
-        float macro = 0.90 + 0.18 * sin(vWorldPos.x * 0.065) * cos(vWorldPos.z * 0.065);
-        vec3 splatWeights = vSplat / max(0.001, vSplat.x + vSplat.y + vSplat.z);
-        vec3 seasonGrass = mix(colGrass * vec3(1.12, 0.96, 0.68), colGrass * vec3(0.68, 1.08, 0.56), smoothstep(0.18, 0.72, uSeasonGreen));
-        vec3 blendedTex = colTrail * splatWeights.x + colRock * splatWeights.y + seasonGrass * splatWeights.z;
-        diffuseColor.rgb *= blendedTex * macro;
+        // Dual rotated incommensurate world-space octaves for crisp gravel/pebble/needle detail right underfoot
+        vec2 uvT1 = vWorldPos.xz * 0.36;
+        vec2 uvT2 = trRot37(vWorldPos.xz) * 1.24;
+        vec3 colT1 = texture2D(uTrailMap, uvT1).rgb;
+        vec3 colT2 = texture2D(uTrailMap, uvT2).rgb;
+        float pebbleGrit = (trNoise(vWorldPos.xz * 15.0) - 0.5) * 0.18 + (trNoise(vWorldPos.xz * 32.0) - 0.5) * 0.11;
+        float macroDirt = 0.88 + 0.24 * trNoise(vWorldPos.xz * 0.16);
+        vec3 colTrail = mix(colT1, colT1 * (0.48 + colT2 * 1.04), 0.68) * (1.0 + pebbleGrit) * macroDirt;
+
+        // Subtle wheel/boot dual-track ruts along fire-road centerline vs damp boot track + rich redwood duff rim
+        float trRNorm = trDistM / max(0.55, uTrailHalfW);
+        float trTrackVar = 0.72 + 0.28 * trNoise(vWorldPos.xz * 0.21);
+        float trDualRut = exp(-pow((trRNorm - 0.47) / 0.19, 2.0)) * trTrackVar * (1.0 - uIsRedwoodDuff) * (1.0 - uIsPaved);
+        float trCenterCrown = exp(-pow(trRNorm / 0.22, 2.0)) * (1.0 - uIsRedwoodDuff) * (1.0 - uIsPaved);
+        float trDuffBoot = exp(-pow(trRNorm / 0.48, 2.0)) * uIsRedwoodDuff;
+        float trDuffRim = smoothstep(0.36, 0.94, trRNorm) * uIsRedwoodDuff;
+
+        // Dirt/gravel: darker compacted dual tracks + lighter pebble-strewn center crown + scattered stones
+        colTrail *= mix(1.0, 0.78, trDualRut);
+        colTrail = mix(colTrail, colTrail * vec3(1.07, 1.05, 0.96), trCenterCrown * 0.44);
+        // Redwood duff: dark moist packed central earth flanked by deep cinnamon-umber fallen needles
+        colTrail *= mix(1.0, 0.74, trDuffBoot);
+        colTrail = mix(colTrail, colTrail * vec3(0.92, 0.76, 0.62), trDuffRim * 0.45);
+        // Scattered dark & pale mineral pebbles along dirt/gravel shoulders
+        float looseGravel = smoothstep(0.68, 0.88, trNoise(vWorldPos.xz * 19.0)) * (1.0 - uIsPaved);
+        colTrail = mix(colTrail, colTrail * vec3(1.16, 1.13, 1.08), looseGravel * (0.28 + 0.35 * trCenterCrown) * (1.0 - uIsRedwoodDuff));
+
+        // Hillside grass & Franciscan rock (shaded moist humus-emerald floor on redwood canyon trails)
+        vec2 uvG1 = vWorldPos.xz * 0.15;
+        vec2 uvG2 = trRot37(vWorldPos.xz) * 0.48;
+        vec3 colGrass = mix(texture2D(uGrassMap, uvG1).rgb, texture2D(uGrassMap, uvG2).rgb, 0.35);
+        vec2 uvR1 = vWorldPos.xz * 0.11;
+        vec2 uvR2 = trRot37(vWorldPos.xz) * 0.34;
+        vec3 colRock = mix(texture2D(uRockMap, uvR1).rgb, texture2D(uRockMap, uvR2).rgb, 0.42);
+        float hillMacro = 0.88 + 0.22 * trNoise(vWorldPos.xz * 0.055);
+        float rockW = clamp(vSplat.y, 0.0, 1.0);
+        vec3 openGrass = mix(colGrass * vec3(1.12, 0.96, 0.68), colGrass * vec3(0.68, 1.08, 0.56), smoothstep(0.18, 0.72, uSeasonGreen));
+        vec3 redwoodFloor = mix(colT1 * vec3(0.72, 0.62, 0.52), colGrass * vec3(0.42, 0.68, 0.38), smoothstep(0.32, 0.72, trNoise(vWorldPos.xz * 0.26)));
+        vec3 biomeGrass = mix(openGrass, redwoodFloor, uIsRedwoodDuff);
+        vec3 hillCol = diffuseColor.rgb * mix(biomeGrass, colRock, rockW) * hillMacro;
+
+        // Organic gritty shoulder blend where loose dirt/duff meets grass roots
+        vec3 shoulderCol = mix(hillCol, colTrail * vec3(0.88, 0.85, 0.80), 0.58 + 0.25 * (trNoise(vWorldPos.xz * 6.5) - 0.5));
+        vec3 groundCol = mix(hillCol, shoulderCol, trShoulder);
+        diffuseColor.rgb = mix(groundCol, colTrail, trTrailMask);
         `
       );
 
-      // Use world-space tiled normal map transformed into view space for tactile ground grit up close!
+      // Crisp multi-frequency gravel/pebble/needle normal micro-bump + subtle dual-track rut beveling
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <normal_fragment_maps>',
         `
-        vec2 nUv = vWorldPos.xz * 0.24;
-        vec3 mapN = texture2D(uTrailNormal, nUv).xyz * 2.0 - 1.0;
-        mapN.xy *= normalScale * (0.65 + 0.65 * vSplat.x);
-        normal = normalize(normal + (viewMatrix * vec4(mapN.x * 0.32, 0.0, mapN.y * 0.32, 0.0)).xyz);
+        vec2 nMuv = clamp((vWorldPos.xz + uHalfSize) / (uHalfSize * 2.0), 0.002, 0.998);
+        float nDist = texture2D(uTrailDist, nMuv).r * ${DISTANCE_RANGE_M.toFixed(1)};
+        float nMask = 1.0 - smoothstep(uTrailHalfW - 0.15, uTrailHalfW + 0.35, nDist);
+        float nRockW = clamp(vSplat.y, 0.0, 1.0);
+
+        vec3 tN1 = texture2D(uTrailNormal, vWorldPos.xz * 0.36).xyz * 2.0 - 1.0;
+        vec3 tN2 = texture2D(uTrailNormal, trRot37(vWorldPos.xz) * 1.24).xyz * 2.0 - 1.0;
+        vec2 trailN = (tN1.xy * 0.68 + tN2.xy * 0.66) * normalScale;
+
+        vec3 gN = texture2D(uGrassNormal, vWorldPos.xz * 0.22).xyz * 2.0 - 1.0;
+        vec3 rN = texture2D(uRockNormal, vWorldPos.xz * 0.14).xyz * 2.0 - 1.0;
+        vec2 hillN = mix(gN.xy * 0.72, rN.xy * 1.15, nRockW) * normalScale;
+
+        // Cross-rut bevel tilt along fire-road dual wheel/boot tracks
+        vec2 rutTilt = vec2(0.0);
+        if (nMask > 0.05 && uIsRedwoodDuff < 0.5 && uIsPaved < 0.5) {
+          float stepUv = 0.65 / (uHalfSize * 2.0);
+          float dR = texture2D(uTrailDist, clamp(nMuv + vec2(stepUv, 0.0), 0.001, 0.999)).r * ${DISTANCE_RANGE_M.toFixed(1)};
+          float dU = texture2D(uTrailDist, clamp(nMuv + vec2(0.0, stepUv), 0.001, 0.999)).r * ${DISTANCE_RANGE_M.toFixed(1)};
+          vec2 grad = vec2(dR - nDist, dU - nDist);
+          float gLen = length(grad);
+          if (gLen > 0.001) {
+            float rn = nDist / max(0.55, uTrailHalfW);
+            // Derivative of Gaussian rut depression centered at rn = 0.47
+            float rutSlope = -((rn - 0.47) / 0.036) * exp(-pow((rn - 0.47) / 0.19, 2.0));
+            rutTilt = (grad / gLen) * clamp(rutSlope, -1.0, 1.0) * 0.18 * nMask;
+          }
+        }
+
+        vec2 finalN = mix(hillN * 0.34, trailN * 0.56, nMask) + rutTilt;
+        normal = normalize(normal + (viewMatrix * vec4(finalN.x, 0.0, finalN.y, 0.0)).xyz);
         `
       );
     };

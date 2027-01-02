@@ -115,29 +115,196 @@ function createOakBotanicalParts(tallBlueOak = false): {
   return { trunk: mergeGeometries(trunks), leaves: mergeGeometries(cards) };
 }
 
-/** Coast Redwood: furrowed reddish trunk + organic asymmetric drooping needle-spray boughs */
+/**
+ * Coast Redwood (Sequoia sempervirens):
+ * - Tall tapered 14-rib fluted & buttressed trunk (28.5 m base height, flared r=1.35 m base -> 0.18 m top)
+ * - 76 multi-angled, drooping arched 3D pinnate bough cards climbing the upper 72% + pointed interlocking spire crown
+ */
 function createRedwoodBotanicalParts(): {
   trunk: THREE.BufferGeometry;
   fronds: THREE.BufferGeometry;
 } {
-  const trunk = new THREE.CylinderGeometry(0.18, 0.84, 16.0, 11);
-  trunk.translate(0, 8.0, 0);
+  const height = 28.5;
+  const underground = 1.25;
+  const radialSegs = 42; // 14 flutes × 3 segments per flute for crisp fluted silhouettes
+  const heightSegs = 20;
+
+  const trunkRadiusAt = (y: number): number => {
+    const t = THREE.MathUtils.clamp(y / height, 0, 1);
+    const body = THREE.MathUtils.lerp(0.92, 0.18, Math.pow(t, 0.82));
+    const buttress = 0.43 * Math.exp(-t * 7.2);
+    const extraRoot = y < 0 ? (-y / underground) * 0.24 : 0;
+    return body + buttress + extraRoot;
+  };
+
+  const trunkOffsetAt = (y: number): [number, number] => {
+    const t = THREE.MathUtils.clamp(y / height, 0, 1);
+    return [
+      Math.sin(t * Math.PI * 0.92) * 0.17 + Math.sin(t * Math.PI * 2.1) * 0.04,
+      Math.cos(t * Math.PI * 1.08) * 0.12 - 0.12,
+    ];
+  };
+
+  // Build custom indexed 14-rib fluted/buttressed redwood trunk
+  const vertCount = (heightSegs + 1) * (radialSegs + 1);
+  const positions = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const indices: number[] = [];
+
+  for (let iy = 0; iy <= heightSegs; iy++) {
+    const vFrac = iy / heightSegs;
+    const y = -underground + vFrac * (height + underground);
+    const t = THREE.MathUtils.clamp(y / height, 0, 1);
+    const baseR = trunkRadiusAt(y);
+    const [ox, oz] = trunkOffsetAt(y);
+    const rootMask = Math.exp(-Math.max(0, t) * 5.8);
+    const fluteDepth = 0.068 + 0.072 * rootMask;
+
+    for (let ix = 0; ix <= radialSegs; ix++) {
+      const uFrac = ix / radialSegs;
+      const theta = uFrac * Math.PI * 2;
+      // 14 longitudinal fluted ribs with subtle organic twist & irregular buttress channels
+      const flute14 = Math.sin(theta * 14 + t * 0.55) * (0.72 + 0.28 * Math.cos(theta * 5 + 0.9));
+      const buttress7 = Math.cos(theta * 7 - 0.35 + t * 0.25) * 0.15 * rootMask;
+      const ripple = Math.sin(theta * 21 - t * 3.4) * 0.018;
+      const r = baseR * (1 + fluteDepth * flute14 + buttress7 + ripple);
+
+      const idx = iy * (radialSegs + 1) + ix;
+      positions[idx * 3] = ox + Math.cos(theta) * r;
+      positions[idx * 3 + 1] = y;
+      positions[idx * 3 + 2] = oz + Math.sin(theta) * r;
+      uvs[idx * 2] = uFrac * 2.6;
+      uvs[idx * 2 + 1] = (y / height) * 7.2;
+    }
+  }
+
+  const stride = radialSegs + 1;
+  for (let iy = 0; iy < heightSegs; iy++) {
+    for (let ix = 0; ix < radialSegs; ix++) {
+      const a = iy * stride + ix;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const trunk = new THREE.BufferGeometry();
+  trunk.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  trunk.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  trunk.setIndex(indices);
+  trunk.computeVertexNormals();
+
+  // Helper: build a single arched, drooping 3D bough card with V-trough cross-camber
+  const buildArchedBoughCard = (
+    width: number,
+    length: number,
+    droop: number,
+    tipLift: number,
+    pitch: number,
+    roll: number,
+    yaw: number,
+    yBase: number,
+    anchorR: number
+  ): THREE.BufferGeometry => {
+    const segU = 2;
+    const segV = 4;
+    const card = new THREE.PlaneGeometry(1, 1, segU, segV);
+    const pos = card.attributes.position as THREE.BufferAttribute;
+    const uv = card.attributes.uv as THREE.BufferAttribute;
+
+    const cosP = Math.cos(pitch);
+    const sinP = Math.sin(pitch);
+    const cosR = Math.cos(roll);
+    const sinR = Math.sin(roll);
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    const [ox, oz] = trunkOffsetAt(yBase);
+
+    for (let i = 0; i < pos.count; i++) {
+      // PlaneGeometry starts in XY with x in [-0.5, 0.5], y in [-0.5, 0.5]
+      const uNorm = pos.getX(i) * 2; // -1 .. +1 across width
+      const f = pos.getY(i) + 0.5; // 0 (trunk collar) .. 1 (outer bough tip)
+      uv.setXY(i, uNorm * 0.5 + 0.5, f);
+
+      // Taper collar slightly while letting feathery frond spread wide in mid/outer bough
+      const spreadEnv = 0.72 + 0.28 * Math.sin(f * Math.PI * 0.85);
+      let lx = uNorm * width * 0.5 * spreadEnv;
+      // Local forward reach along +Z with graceful Coast Redwood droop & upturned tip
+      let lz = anchorR + f * length;
+      let ly =
+        -Math.sin(f * Math.PI * 0.88) * droop +
+        Math.pow(f, 2.5) * tipLift -
+        Math.abs(uNorm) * width * 0.14;
+
+      // Apply organic roll around length axis (+Z)
+      const rx = lx * cosR - ly * sinR;
+      const ry = lx * sinR + ly * cosR;
+      lx = rx;
+      ly = ry;
+
+      // Apply pitch around side axis (+X) pivoting near trunk collar
+      const dz = lz - anchorR;
+      const py = ly * cosP + dz * sinP;
+      const pz = -ly * sinP + dz * cosP + anchorR;
+      ly = py;
+      lz = pz;
+
+      // Apply golden-angle yaw around trunk axis (+Y)
+      const wx = ox + lx * cosY + lz * sinY;
+      const wz = oz - lx * sinY + lz * cosY;
+      pos.setXYZ(i, wx, yBase + ly, wz);
+    }
+    card.computeVertexNormals();
+    return card;
+  };
 
   const fronds: THREE.BufferGeometry[] = [];
   const rng = new SeededRandom(9191);
-  // 28 organic staggered boughs climbing the upper 2/3 of the redwood trunk (no symmetric star rings!)
-  for (let i = 0; i < 34; i++) {
-    const frac = i / 33;
-    const y = 3.6 + frac * 12.2 + rng.range(-0.35, 0.35);
-    const radius = (1 - frac * 0.7) * rng.range(2.9, 4.4);
-    const a = i * 2.39996 + rng.range(-0.35, 0.35); // Golden-angle phyllotaxis spiral!
-    const card = new THREE.PlaneGeometry(radius * 1.15, radius * 1.38);
-    card.translate(0, radius * 0.52, 0);
-    card.rotateX(rng.range(0.95, 1.48));
-    card.rotateZ(rng.range(-0.22, 0.22));
-    card.rotateY(a);
-    card.translate(0, y, 0);
-    fronds.push(card);
+
+  // 1. Lower & mid cathedral boughs: 56 staggered, drooping 3D boughs across upper 72% (y = 7.6..25.6 m)
+  const mainBoughs = 56;
+  for (let i = 0; i < mainBoughs; i++) {
+    const frac = i / (mainBoughs - 1);
+    // Subtle organic whorl/tier clumping so skyline silhouette has authentic broken redwood tiers
+    const tierWave = Math.sin(frac * Math.PI * 11) * 0.34;
+    const y = 7.6 + frac * 18.0 + tierWave + rng.range(-0.32, 0.32);
+    const trunkR = trunkRadiusAt(y);
+    const crownProfile = Math.pow(1 - frac * 0.72, 0.82);
+    const len = (2.25 + 4.35 * crownProfile) * rng.range(0.82, 1.18);
+    const wid = len * rng.range(0.76, 1.06);
+    const droop = (0.35 + 1.25 * (1 - frac)) * rng.range(0.78, 1.24);
+    const tipLift = (0.28 + 0.42 * (1 - frac * 0.5)) * rng.range(0.8, 1.25);
+    // Lower boughs sweep gently downward; upper boughs angle increasingly upward
+    const pitch = THREE.MathUtils.lerp(-0.18, 0.36, frac) + rng.range(-0.14, 0.14);
+    // Alternate moderate roll with occasional steeper cross-roll cards for full 360° volumetric canopy depth
+    const roll = (i % 4 === 0 ? rng.range(0.45, 0.72) : rng.range(0.12, 0.38)) * (i % 2 === 0 ? 1 : -1);
+    const yaw = i * 2.399963 + rng.range(-0.24, 0.24);
+
+    fronds.push(buildArchedBoughCard(wid, len, droop, tipLift, pitch, roll, yaw, y, trunkR * 0.52));
+  }
+
+  // 2. Pointed interlocking spire crown (20 ascending feathery boughs + 4 crossed apex plumes, y = 24.4..29.6 m)
+  const spireCount = 16;
+  for (let i = 0; i < spireCount; i++) {
+    const frac = i / (spireCount - 1);
+    const y = 24.3 + frac * 4.5 + rng.range(-0.16, 0.16);
+    const trunkR = trunkRadiusAt(y);
+    const len = THREE.MathUtils.lerp(2.75, 0.95, frac) * rng.range(0.86, 1.15);
+    const wid = len * rng.range(0.78, 1.02);
+    const droop = (1 - frac) * 0.26;
+    const tipLift = 0.22;
+    const pitch = THREE.MathUtils.lerp(0.28, 0.92, frac) + rng.range(-0.1, 0.1);
+    const roll = rng.range(-0.42, 0.42);
+    const yaw = (mainBoughs + i) * 2.399963 + rng.range(-0.22, 0.22);
+
+    fronds.push(buildArchedBoughCard(wid, len, droop, tipLift, pitch, roll, yaw, y, trunkR * 0.38));
+  }
+
+  // 4 crossed upright apex spire plumes crowning the very top of the redwood
+  for (let k = 0; k < 4; k++) {
+    const yaw = (k / 4) * Math.PI * 2 + 0.35;
+    fronds.push(buildArchedBoughCard(1.05, 1.45, 0.06, 0.1, 1.24, k % 2 === 0 ? 0.25 : -0.25, yaw, 28.25, 0.05));
   }
 
   return { trunk, fronds: mergeGeometries(fronds) };
@@ -164,20 +331,34 @@ function createCrossedPlantGeometry(w: number, h: number, cardCount = 3, arch = 
   return mergeGeometries(planes);
 }
 
-/** Sword Fern rosette of 6 arching pinnate fronds */
+/** Western Sword Fern (Polystichum munitum) lush rosette of 9 arching pinnate fronds (inner upright + outer cascading) */
 function createSwordFernRosette(): THREE.BufferGeometry {
   const fronds: THREE.BufferGeometry[] = [];
-  const count = 6;
-  for (let i = 0; i < count; i++) {
-    const a = (i / count) * Math.PI * 2 + 0.2;
-    const p = new THREE.PlaneGeometry(0.72, 1.35, 1, 4);
+  const outerCount = 5;
+  for (let i = 0; i < outerCount; i++) {
+    const a = (i / outerCount) * Math.PI * 2 + 0.18;
+    const p = new THREE.PlaneGeometry(0.82, 1.52, 1, 4);
     const pos = p.attributes.position as THREE.BufferAttribute;
     for (let v = 0; v < pos.count; v++) {
-      const py = pos.getY(v) + 0.675;
-      const f = py / 1.35;
-      // Graceful outward arch
-      pos.setZ(v, Math.sin(f * Math.PI * 0.72) * 0.62);
-      pos.setY(v, Math.sin(f * Math.PI * 0.55) * 0.88);
+      const py = pos.getY(v) + 0.76;
+      const f = py / 1.52;
+      pos.setZ(v, Math.sin(f * Math.PI * 0.76) * 0.84);
+      pos.setY(v, Math.sin(f * Math.PI * 0.58) * 0.82);
+    }
+    p.computeVertexNormals();
+    p.rotateY(a);
+    fronds.push(p);
+  }
+  const innerCount = 4;
+  for (let i = 0; i < innerCount; i++) {
+    const a = (i / innerCount) * Math.PI * 2 + 0.62;
+    const p = new THREE.PlaneGeometry(0.68, 1.32, 1, 4);
+    const pos = p.attributes.position as THREE.BufferAttribute;
+    for (let v = 0; v < pos.count; v++) {
+      const py = pos.getY(v) + 0.66;
+      const f = py / 1.32;
+      pos.setZ(v, Math.sin(f * Math.PI * 0.62) * 0.48);
+      pos.setY(v, Math.sin(f * Math.PI * 0.52) * 1.06);
     }
     p.computeVertexNormals();
     p.rotateY(a);
@@ -186,17 +367,137 @@ function createSwordFernRosette(): THREE.BufferGeometry {
   return mergeGeometries(fronds);
 }
 
+/**
+ * Angular fractured Franciscan sandstone / chert rock outcrop:
+ * - 7 oblique planar fracture facets + sharp angular ridge folds (zero round beehive domes!)
+ * - Broad grounded base extending well below y=0 for slope embedding
+ * - Box-projected UVs (zero spherical pole pinching or horizontal banding!) & crease-aware normals
+ */
 function createBoulderGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.IcosahedronGeometry(1, 2);
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const lump = 1 + 0.14 * Math.sin(x * 3.1 + y * 2.4) * Math.cos(z * 2.9);
-    pos.setXYZ(i, x * 1.25 * lump, y * 0.74 * lump + 0.36, z * 1.08 * lump);
+  const base = new THREE.IcosahedronGeometry(1.16, 3);
+  const posAttr = base.attributes.position as THREE.BufferAttribute;
+
+  // 7 oblique cleavage planes that slice sharp angular Franciscan rock facets
+  const planes: [THREE.Vector3, number][] = [
+    [new THREE.Vector3(0.42, 0.86, 0.28).normalize(), 0.76],
+    [new THREE.Vector3(-0.74, 0.48, 0.47).normalize(), 0.86],
+    [new THREE.Vector3(0.81, 0.34, -0.48).normalize(), 0.84],
+    [new THREE.Vector3(-0.28, 0.54, -0.79).normalize(), 0.78],
+    [new THREE.Vector3(0.32, 0.22, 0.92).normalize(), 0.82],
+    [new THREE.Vector3(-0.84, -0.05, -0.54).normalize(), 0.92],
+    [new THREE.Vector3(0.68, -0.18, 0.71).normalize(), 0.94],
+  ];
+
+  const p = new THREE.Vector3();
+  for (let i = 0; i < posAttr.count; i++) {
+    p.set(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i));
+
+    // Asymmetric outcrop proportions + broad flared grounded base
+    const baseFlare = p.y < 0 ? 1 + -p.y * 0.34 : 1;
+    p.set(p.x * 1.42 * baseFlare, p.y * 0.92, p.z * 1.08 * baseFlare);
+
+    // Off-axis sharp ridge folds (strictly non-horizontal!)
+    const ridgeA = Math.abs(Math.sin(p.x * 2.15 + p.z * 1.45 - p.y * 1.25));
+    const ridgeB = Math.abs(Math.cos(p.z * 2.45 - p.x * 1.65 + p.y * 1.55));
+    const crag = 0.88 + 0.14 * (1 - ridgeA) + 0.1 * (1 - ridgeB);
+    p.multiplyScalar(crag);
+
+    // Clip/flatten against the 7 angled fracture facets
+    for (let k = 0; k < planes.length; k++) {
+      const [n, d] = planes[k];
+      const proj = p.dot(n);
+      if (proj > d) {
+        p.addScaledVector(n, -(proj - d) * 0.88);
+      }
+    }
+
+    // Flatten underside softly while extending grounded skirt down to y ~ -0.45
+    if (p.y < -0.52) p.y = -0.52 + (p.y + 0.52) * 0.2;
+    p.y += 0.22;
+    posAttr.setXYZ(i, p.x, p.y, p.z);
   }
-  geo.computeVertexNormals();
+
+  // Convert to non-indexed for crisp box-projected UVs and crease-aware angular facet shading
+  const geo = base.index ? base.toNonIndexed() : base;
+  if (geo !== base) base.dispose();
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const count = pos.count;
+  const uvs = new Float32Array(count * 2);
+  const faceNormals: THREE.Vector3[] = [];
+  const vA = new THREE.Vector3();
+  const vB = new THREE.Vector3();
+  const vC = new THREE.Vector3();
+  const e1 = new THREE.Vector3();
+  const e2 = new THREE.Vector3();
+
+  // Accumulate smooth vertex normals by quantized position key for crease-angle blending
+  const smoothAccum = new Map<string, THREE.Vector3>();
+  const keyOf = (x: number, y: number, z: number) =>
+    `${Math.round(x * 200)},${Math.round(y * 200)},${Math.round(z * 200)}`;
+
+  for (let i = 0; i < count; i += 3) {
+    vA.fromBufferAttribute(pos, i);
+    vB.fromBufferAttribute(pos, i + 1);
+    vC.fromBufferAttribute(pos, i + 2);
+    e1.subVectors(vB, vA);
+    e2.subVectors(vC, vA);
+    const fn = new THREE.Vector3().crossVectors(e1, e2).normalize();
+    faceNormals.push(fn);
+
+    // Box-project UVs per triangle based on dominant face normal axis
+    const ax = Math.abs(fn.x);
+    const ay = Math.abs(fn.y);
+    const az = Math.abs(fn.z);
+    for (let k = 0; k < 3; k++) {
+      const vi = i + k;
+      const vx = pos.getX(vi);
+      const vy = pos.getY(vi);
+      const vz = pos.getZ(vi);
+      if (ax >= ay && ax >= az) {
+        uvs[vi * 2] = vz * 0.45 + 0.5;
+        uvs[vi * 2 + 1] = vy * 0.45 + 0.5;
+      } else if (ay >= ax && ay >= az) {
+        uvs[vi * 2] = vx * 0.45 + 0.5;
+        uvs[vi * 2 + 1] = vz * 0.45 + 0.5;
+      } else {
+        uvs[vi * 2] = vx * 0.45 + 0.5;
+        uvs[vi * 2 + 1] = vy * 0.45 + 0.5;
+      }
+      const key = keyOf(vx, vy, vz);
+      let acc = smoothAccum.get(key);
+      if (!acc) {
+        acc = new THREE.Vector3();
+        smoothAccum.set(key, acc);
+      }
+      acc.add(fn);
+    }
+  }
+
+  // Blend face normal toward smooth normal only across gentle facets (preserve crisp fracture ridges!)
+  const normals = new Float32Array(count * 3);
+  const tmpN = new THREE.Vector3();
+  for (let i = 0; i < count; i += 3) {
+    const fn = faceNormals[i / 3];
+    for (let k = 0; k < 3; k++) {
+      const vi = i + k;
+      const key = keyOf(pos.getX(vi), pos.getY(vi), pos.getZ(vi));
+      const sn = tmpN.copy(smoothAccum.get(key)!).normalize();
+      // Keep crisp ridge edges where dihedral angle is sharp; bevel smoothly on gentle faces
+      const dot = fn.dot(sn);
+      if (dot > 0.84) {
+        tmpN.copy(fn).lerp(sn, 0.55).normalize();
+      } else {
+        tmpN.copy(fn).lerp(sn, 0.14).normalize();
+      }
+      normals[vi * 3] = tmpN.x;
+      normals[vi * 3 + 1] = tmpN.y;
+      normals[vi * 3 + 2] = tmpN.z;
+    }
+  }
+
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.computeBoundingSphere();
   return geo;
 }
 
@@ -278,18 +579,18 @@ export function buildProceduralFoliage(
   const redwoodTrunkMat = new THREE.MeshStandardMaterial({
     map: redwoodBarkPBR.map,
     normalMap: redwoodBarkPBR.normalMap,
-    normalScale: new THREE.Vector2(1.3, 1.3),
+    normalScale: new THREE.Vector2(1.45, 1.45),
     roughnessMap: redwoodBarkPBR.roughnessMap,
-    roughness: 0.94,
+    roughness: 0.95,
   });
 
   const stonePBR = materialLibrary.getStone();
   const boulderMat = new THREE.MeshStandardMaterial({
     map: stonePBR.map,
     normalMap: stonePBR.normalMap,
-    normalScale: new THREE.Vector2(1.2, 1.2),
+    normalScale: new THREE.Vector2(1.35, 1.35),
     roughnessMap: stonePBR.roughnessMap,
-    roughness: 0.92,
+    roughness: 0.91,
   });
 
   // Alpha-tested botanical leaf, needle, fern, grass, and flower materials!
@@ -303,7 +604,7 @@ export function buildProceduralFoliage(
 
   const redwoodFrondMat = new THREE.MeshStandardMaterial({
     map: materialLibrary.getRedwoodFrond(),
-    alphaTest: 0.4,
+    alphaTest: 0.34,
     side: THREE.DoubleSide,
     roughness: 0.82,
   });
@@ -318,11 +619,11 @@ export function buildProceduralFoliage(
 
   const fernMat = new THREE.MeshStandardMaterial({
     map: materialLibrary.getSwordFern(),
-    alphaTest: 0.42,
+    alphaTest: 0.38,
     side: THREE.DoubleSide,
-    roughness: 0.76,
+    roughness: 0.74,
   });
-  applyWindShader(fernMat, 0.06);
+  applyWindShader(fernMat, 0.055);
 
   const grassMat = new THREE.MeshStandardMaterial({
     map: materialLibrary.getGrassBlades(),
@@ -376,6 +677,10 @@ export function buildProceduralFoliage(
       maxSlope: number;
       sinkY: number;
       colliderRadius?: number;
+      clumpChance?: number;
+      clumpRadiusMin?: number;
+      clumpRadiusMax?: number;
+      trunkTintFn?: () => THREE.Color;
       tintFn: () => THREE.Color;
     }
   ) => {
@@ -392,40 +697,60 @@ export function buildProceduralFoliage(
     leafMesh.castShadow = true;
     leafMesh.receiveShadow = true;
 
-    let placed = 0;
-    let attempts = 0;
-    while (placed < count && attempts < count * 12) {
-      attempts++;
-      const x = rng.range(-halfWorld, halfWorld);
-      const z = rng.range(-halfWorld, halfWorld);
-      if (groveNoise.fbm(x * 0.016, z * 0.016, 2) < opts.groveThreshold) continue;
-      if (terrain.isInsideWater(x, z, opts.trailClearance * 0.5)) continue;
-      if (isNearLandmark(x, z, opts.landmarkPad)) continue;
-      if (terrain.queryTrail(x, z).dist < trailHalfW + opts.trailClearance) continue;
-      if (terrain.getNormal(x, z).y < opts.maxSlope) continue;
+    const placeOne = (x: number, z: number, scaleMult = 1): boolean => {
+      if (Math.abs(x) > halfWorld || Math.abs(z) > halfWorld) return false;
+      if (terrain.isInsideWater(x, z, opts.trailClearance * 0.5)) return false;
+      if (isNearLandmark(x, z, opts.landmarkPad)) return false;
+      if (terrain.queryTrail(x, z).dist < trailHalfW + opts.trailClearance) return false;
+      if (terrain.getNormal(x, z).y < opts.maxSlope) return false;
 
       const y = terrain.getHeight(x, z) - opts.sinkY;
-      const s = rng.range(opts.scaleMin, opts.scaleMax);
-      const sy = s * rng.range(0.88, 1.18);
+      const s = rng.range(opts.scaleMin, opts.scaleMax) * scaleMult;
+      const sy = s * rng.range(0.92, 1.14);
 
       dummy.position.set(x, y, z);
-      dummy.rotation.set(rng.range(-0.06, 0.06), rng.range(0, Math.PI * 2), rng.range(-0.06, 0.06));
+      dummy.rotation.set(rng.range(-0.045, 0.045), rng.range(0, Math.PI * 2), rng.range(-0.045, 0.045));
       dummy.scale.set(s, sy, s);
       dummy.updateMatrix();
 
       trunkMesh.setMatrixAt(placed, dummy.matrix);
       leafMesh.setMatrixAt(placed, dummy.matrix);
+      if (opts.trunkTintFn) trunkMesh.setColorAt(placed, opts.trunkTintFn());
       leafMesh.setColorAt(placed, opts.tintFn());
       if (colliders && opts.colliderRadius) {
         colliders.addCircle(x, z, opts.colliderRadius * s);
       }
       placed++;
+      return true;
+    };
+
+    let placed = 0;
+    let attempts = 0;
+    while (placed < count && attempts < count * 14) {
+      attempts++;
+      const x = rng.range(-halfWorld, halfWorld);
+      const z = rng.range(-halfWorld, halfWorld);
+      if (groveNoise.fbm(x * 0.016, z * 0.016, 2) < opts.groveThreshold) continue;
+      if (!placeOne(x, z, 1)) continue;
+
+      // Optional Coast Redwood fairy-ring / canyon grove clumping (overlapping cathedral groves!)
+      if (opts.clumpChance && placed < count && rng.next() < opts.clumpChance) {
+        const siblings = rng.int(1, 2);
+        const rMin = opts.clumpRadiusMin ?? 3.4;
+        const rMax = opts.clumpRadiusMax ?? 6.8;
+        for (let k = 0; k < siblings && placed < count; k++) {
+          const a = rng.range(0, Math.PI * 2);
+          const r = rng.range(rMin, rMax);
+          placeOne(x + Math.cos(a) * r, z + Math.sin(a) * r, rng.range(0.84, 1.06));
+        }
+      }
     }
 
     trunkMesh.count = placed;
     leafMesh.count = placed;
     trunkMesh.instanceMatrix.needsUpdate = true;
     leafMesh.instanceMatrix.needsUpdate = true;
+    if (trunkMesh.instanceColor) trunkMesh.instanceColor.needsUpdate = true;
     if (leafMesh.instanceColor) leafMesh.instanceColor.needsUpdate = true;
     meshes.push(trunkMesh, leafMesh);
     group.add(trunkMesh, leafMesh);
@@ -444,6 +769,8 @@ export function buildProceduralFoliage(
       castShadow?: boolean;
       scalable?: boolean;
       colliderRadius?: number;
+      asymmetricScale?: boolean;
+      tiltMax?: number;
       colorFn: () => THREE.Color;
       sinkY?: number;
     }
@@ -457,6 +784,7 @@ export function buildProceduralFoliage(
     mesh.castShadow = Boolean(opts.castShadow);
     mesh.receiveShadow = true;
 
+    const tilt = opts.tiltMax ?? 0.06;
     let placed = 0;
     let attempts = 0;
     while (placed < count && attempts < count * 12) {
@@ -473,18 +801,20 @@ export function buildProceduralFoliage(
       if (isNearLandmark(x, z, opts.landmarkPad)) continue;
       if (terrain.queryTrail(x, z).dist < trailHalfW + opts.trailClearance) continue;
 
-      const y = terrain.getHeight(x, z) - (opts.sinkY ?? 0.08);
       const s = rng.range(opts.scaleMin, opts.scaleMax);
-      const sy = s * rng.range(0.85, 1.18);
+      const sx = opts.asymmetricScale ? s * rng.range(0.82, 1.24) : s;
+      const sy = s * rng.range(opts.asymmetricScale ? 0.72 : 0.85, opts.asymmetricScale ? 1.16 : 1.18);
+      const sz = opts.asymmetricScale ? s * rng.range(0.82, 1.24) : s;
+      const y = terrain.getHeight(x, z) - (opts.sinkY ?? 0.08) * (opts.asymmetricScale ? Math.max(0.85, s * 0.65) : 1);
 
       dummy.position.set(x, y, z);
-      dummy.rotation.set(rng.range(-0.06, 0.06), rng.range(0, Math.PI * 2), rng.range(-0.06, 0.06));
-      dummy.scale.set(s, sy, s);
+      dummy.rotation.set(rng.range(-tilt, tilt), rng.range(0, Math.PI * 2), rng.range(-tilt, tilt));
+      dummy.scale.set(sx, sy, sz);
       dummy.updateMatrix();
       mesh.setMatrixAt(placed, dummy.matrix);
       mesh.setColorAt(placed, opts.colorFn());
       if (colliders && opts.colliderRadius) {
-        colliders.addCircle(x, z, opts.colliderRadius * s);
+        colliders.addCircle(x, z, opts.colliderRadius * Math.max(sx, sz));
       }
       placed++;
     }
@@ -500,6 +830,7 @@ export function buildProceduralFoliage(
   const grassA = new THREE.Color(cfg.grassColorA);
   const grassB = new THREE.Color(cfg.grassColorB);
   const rockBase = new THREE.Color(trail.biome.rockColor);
+  const isRedwoodCanyon = trail.biome.id === 'redwood-canyon' || cfg.redwood > 180;
 
   // 1. Coast Live Oaks (skipped when flagship 4-LOD buildTrailProceduralBrush is active)
   if (!skipOaksAndGrass) {
@@ -536,18 +867,27 @@ export function buildProceduralFoliage(
   featherShadow(fernMat);
   featherShadow(boulderMat);
 
-  // 3. Coast Redwoods (feathery alpha-tested needle-spray boughs!)
+  // 3. Coast Redwoods (soaring fluted cathedral groves with fairy-ring clustering & feathered 3D boughs!)
   const redwood = createRedwoodBotanicalParts();
-  scatterTree(cfg.redwood, redwood.trunk, redwood.fronds, redwoodTrunkMat, redwoodFrondMat, {
-    trailClearance: 3.3,
-    landmarkPad: 3.0,
-    scaleMin: 0.95,
-    scaleMax: 1.75,
-    groveThreshold: trail.biome.id === 'redwood-canyon' ? -0.45 : 0.08,
-    maxSlope: 0.72,
-    sinkY: 0.35,
-    colliderRadius: 0.76,
-    tintFn: () => color.setRGB(rng.range(0.86, 1.06), rng.range(0.9, 1.08), rng.range(0.86, 1.04)),
+  const redwoodCount = isRedwoodCanyon
+    ? Math.round(cfg.redwood * 2.15)
+    : cfg.redwood > 0
+    ? Math.round(cfg.redwood * 1.25)
+    : 0;
+  scatterTree(redwoodCount, redwood.trunk, redwood.fronds, redwoodTrunkMat, redwoodFrondMat, {
+    trailClearance: isRedwoodCanyon ? 2.35 : 3.0,
+    landmarkPad: 3.2,
+    scaleMin: 0.91,
+    scaleMax: 1.16,
+    groveThreshold: isRedwoodCanyon ? -0.58 : 0.04,
+    maxSlope: isRedwoodCanyon ? 0.56 : 0.68,
+    sinkY: 0.55,
+    colliderRadius: 0.92,
+    clumpChance: isRedwoodCanyon ? 0.58 : 0.32,
+    clumpRadiusMin: 3.4,
+    clumpRadiusMax: 6.8,
+    trunkTintFn: () => color.setRGB(rng.range(0.84, 1.08), rng.range(0.82, 1.05), rng.range(0.8, 1.04)),
+    tintFn: () => color.setRGB(rng.range(0.78, 1.04), rng.range(0.84, 1.08), rng.range(0.78, 1.02)),
   });
 
   // 4. Chaparral / Coyote Brush leafy shrubs (legacy fallback only)
@@ -563,17 +903,25 @@ export function buildProceduralFoliage(
     });
   }
 
-  // 5. Western Sword Ferns (lush in redwood canyons & oak creeks!)
-  const fernCount = trail.biome.id === 'redwood-canyon' ? 520 : cfg.redwood > 0 ? 160 : 70;
+  // 5. Western Sword Ferns (dense lush carpets in redwood canyons & oak creeks!)
+  const cfgSwordFern = (cfg as { swordFern?: number }).swordFern;
+  const fernCount =
+    cfgSwordFern !== undefined
+      ? cfgSwordFern
+      : isRedwoodCanyon
+      ? 2200
+      : cfg.redwood > 0
+      ? 480
+      : 90;
   scatterPlant(fernCount, createSwordFernRosette(), fernMat, {
-    trailClearance: 1.0,
+    trailClearance: isRedwoodCanyon ? 0.42 : 0.95,
     landmarkPad: 0.8,
-    scaleMin: 0.75,
-    scaleMax: 1.4,
-    groveThreshold: trail.biome.id === 'redwood-canyon' ? -0.4 : 0.05,
+    scaleMin: isRedwoodCanyon ? 1.05 : cfg.redwood > 0 ? 0.88 : 0.75,
+    scaleMax: isRedwoodCanyon ? 2.05 : cfg.redwood > 0 ? 1.62 : 1.4,
+    groveThreshold: isRedwoodCanyon ? -0.62 : 0.02,
     scalable: true,
     sinkY: 0.08,
-    colorFn: () => color.setRGB(rng.range(0.88, 1.1), rng.range(0.92, 1.12), rng.range(0.85, 1.02)),
+    colorFn: () => color.setRGB(rng.range(0.76, 1.04), rng.range(0.84, 1.08), rng.range(0.74, 0.98)),
   });
 
   // 6-7. Legacy card grass & wildflowers (skipped when flagship addMeadow is active!)
@@ -589,8 +937,8 @@ export function buildProceduralFoliage(
         color.copy(grassA).lerp(grassB, rng.next()).offsetHSL(0, 0, rng.range(-0.05, 0.06)),
     });
 
-    const poppyCount = Math.round(cfg.wildflowers * 0.6);
-    const lupineCount = cfg.wildflowers - poppyCount;
+    const poppyCount = isRedwoodCanyon ? 0 : Math.round(cfg.wildflowers * 0.6);
+    const lupineCount = isRedwoodCanyon ? 0 : cfg.wildflowers - poppyCount;
     scatterPlant(poppyCount, createCrossedPlantGeometry(0.82, 0.62, 2), poppyMat, {
       trailClearance: 0.55,
       landmarkPad: 0.2,
@@ -611,16 +959,21 @@ export function buildProceduralFoliage(
     });
   }
 
-  // 8. Faceted weathered foothill boulders (solid physical collision!)
+  // 8. Angular fractured Franciscan sandstone / chert outcrops (deeply grounded base + solid collision!)
   scatterPlant(cfg.boulders, createBoulderGeometry(), boulderMat, {
     trailClearance: 2.0,
     landmarkPad: 1.5,
-    scaleMin: 0.7,
-    scaleMax: 2.3,
+    scaleMin: 0.75,
+    scaleMax: 2.15,
     castShadow: true,
     colliderRadius: 1.05,
-    sinkY: 0.32,
-    colorFn: () => color.copy(rockBase).offsetHSL(0, 0, rng.range(-0.06, 0.08)),
+    asymmetricScale: true,
+    tiltMax: 0.16,
+    sinkY: 0.38,
+    colorFn: () =>
+      color
+        .setRGB(rng.range(0.88, 1.08), rng.range(0.87, 1.06), rng.range(0.84, 1.02))
+        .lerp(rockBase, 0.22),
   });
 
   const applyQuality = (q: GraphicsQuality) => {

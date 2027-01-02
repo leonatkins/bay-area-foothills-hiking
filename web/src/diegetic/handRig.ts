@@ -46,18 +46,61 @@ export class PointerHand3D {
   }
 }
 
+/** Creates a soft vertical-gradient alpha CanvasTexture for the additive headlamp scatter cone. */
+function createHeadlampConeTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+  const w = 64;
+  const h = 256;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext?.('2d');
+  if (!ctx) return null;
+
+  const img = ctx.createImageData(w, h);
+  for (let y = 0; y < h; y++) {
+    // v = 0 near emitter apex (top of canvas -> +Y cylinder top), v = 1 far mouth (bottom)
+    const v = y / (h - 1);
+    const nearFade = THREE.MathUtils.smoothstep(v, 0.0, 0.14);
+    const farFade = Math.pow(Math.max(0, 1 - THREE.MathUtils.clamp((v - 0.10) / 0.90, 0, 1)), 2.15);
+    const axial = nearFade * farFade;
+    for (let x = 0; x < w; x++) {
+      // Gentle radial air-dust mist modulation around circumference
+      const u = (x / w) * Math.PI * 2;
+      const mist = 0.88 + 0.12 * Math.sin(u * 2 + v * 4.5);
+      const a = THREE.MathUtils.clamp(Math.round(axial * mist * 255), 0, 255);
+      const idx = (y * w + x) * 4;
+      img.data[idx] = 255;
+      img.data[idx + 1] = 242;
+      img.data[idx + 2] = 216;
+      img.data[idx + 3] = a;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  return tex;
+}
+
 /**
  * Camera-attached 3D viewmodel root holding all diegetic physical gear, paper maps,
- * journal, watch, backpack, binoculars, and the player's headlamp spotlight.
+ * journal, watch, backpack, binoculars, and the player's headlamp spotlight + volumetric scatter cone.
  */
 export class HandRig {
   public readonly root = new THREE.Group();
   public readonly pointerHand: PointerHand3D;
   public readonly headlampSpot: THREE.SpotLight;
   public readonly headlampTarget: THREE.Object3D;
+  public readonly headlampCone: THREE.Mesh;
   public readonly paperReadFill: THREE.PointLight;
 
+  private readonly headlampConeMat: THREE.MeshBasicMaterial;
   private headlampOn = false;
+  private headlampDark = true;
+  private lastNightFactor = 0;
+  private lastWeatherDim = false;
   private readonly warmTint = new THREE.Color(0xfff0d6);
   private readonly moonTint = new THREE.Color(0xc2d5ec);
   private readonly overcastTint = new THREE.Color(0xf2efe6);
@@ -80,6 +123,27 @@ export class HandRig {
     this.root.add(this.headlampTarget);
     this.headlampSpot.target = this.headlampTarget;
 
+    // Subtle additive translucent volumetric Tyndall light scatter cone visible at twilight/night/fog
+    const coneTex = createHeadlampConeTexture();
+    const coneGeo = new THREE.CylinderGeometry(0.055, 1.55, 7.8, 28, 1, true);
+    this.headlampConeMat = new THREE.MeshBasicMaterial({
+      color: 0xffe8be,
+      ...(coneTex ? { map: coneTex } : {}),
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    this.headlampCone = new THREE.Mesh(coneGeo, this.headlampConeMat);
+    this.headlampCone.name = 'HeadlampVolumetricCone';
+    this.headlampCone.rotation.x = Math.PI / 2 - 0.04;
+    this.headlampCone.position.set(0, -0.12, -4.67);
+    this.headlampCone.renderOrder = 6;
+    this.headlampCone.frustumCulled = false;
+    this.headlampCone.visible = false;
+    this.root.add(this.headlampCone);
+
     // Gentle side-raking reading light with decay=0 so paper, watch, and skin stay richly shaded
     // and clearly legible across day, golden hour, fog, rain, and night with zero flash blowout!
     this.paperReadFill = new THREE.PointLight(0xfff0d6, 0.14, 1.35, 0);
@@ -91,14 +155,31 @@ export class HandRig {
     return this.headlampOn;
   }
 
-  public setHeadlamp(on: boolean): void {
+  public setHeadlamp(on: boolean, isDark = true): void {
     this.headlampOn = on;
+    this.headlampDark = isDark;
     this.headlampSpot.intensity = on ? 7.2 : 0;
+    this.syncHeadlampCone();
   }
 
-  public toggleHeadlamp(): boolean {
-    this.setHeadlamp(!this.headlampOn);
+  public toggleHeadlamp(isDark = this.headlampDark): boolean {
+    this.setHeadlamp(!this.headlampOn, isDark);
     return this.headlampOn;
+  }
+
+  private syncHeadlampCone(): void {
+    const darkness = Math.max(this.lastNightFactor, this.headlampDark ? 0.82 : 0);
+    const showCone =
+      this.headlampOn && (this.headlampDark || this.lastNightFactor > 0.16 || this.lastWeatherDim);
+    if (!showCone) {
+      this.headlampCone.visible = false;
+      this.headlampConeMat.opacity = 0;
+      return;
+    }
+    this.headlampCone.visible = true;
+    const baseOpacity = THREE.MathUtils.lerp(0.0, 0.088, darkness);
+    const mistBoost = this.lastWeatherDim ? 0.032 : 0;
+    this.headlampConeMat.opacity = THREE.MathUtils.clamp(baseOpacity + mistBoost, 0, 0.13);
   }
 
   /** Ensures held paper maps, forecast sheets, Journal, watch, and hands remain legible in all weather & lighting. */
@@ -108,6 +189,10 @@ export class HandRig {
       weatherCondition === 'overcast' ||
       weatherCondition === 'rain' ||
       weatherCondition === 'drizzle';
+
+    this.lastNightFactor = isNightFactor;
+    this.lastWeatherDim = weatherDim;
+    this.syncHeadlampCone();
 
     if (this.headlampOn) {
       this.paperReadFill.color.copy(this.warmTint);

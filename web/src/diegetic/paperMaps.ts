@@ -3,6 +3,7 @@ import { BAY_AREA_TRAILS } from '../trails/trailData';
 import { ResolvedLandmark, TrailDefinition } from '../types';
 import { TrailTerrain } from '../world/terrain';
 import { materialLibrary } from '../world/materialLibrary';
+import { buildMapHoldingLeftHand } from './humanArm';
 
 export type PaperMapSide = 'trail' | 'regional';
 
@@ -127,6 +128,11 @@ export class PaperMaps3D {
     this.paperMesh.castShadow = false;
     this.paperMesh.receiveShadow = true;
     this.group.add(this.paperMesh);
+
+    // Sculpted left holding hand + rolled sleeve gripping the left margin so maps never float in midair
+    const leftHoldHand = buildMapHoldingLeftHand();
+    leftHoldHand.position.set(-0.288, -0.068, -0.0085);
+    this.group.add(leftHoldHand);
 
     this.buildRegionalMapTexture();
     this.group.position.set(0, -0.58, -0.52);

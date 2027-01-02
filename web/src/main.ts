@@ -236,15 +236,17 @@ class BayAreaHikingApp {
       setDaytimeHours: (hours: number) => {
         const now = this.weatherClock.getPacificTime();
         this.weatherClock.advanceBenchTime((hours - now.decimalHours) * 60);
-        if (hours >= 7 && hours <= 17.5) this.handRig.setHeadlamp(false);
+        const isDark = hours < 6.5 || hours > 18.2;
+        if (hours >= 7 && hours <= 17.5) this.handRig.setHeadlamp(false, false);
+        else if (this.handRig.isHeadlampOn()) this.handRig.setHeadlamp(true, isDark);
       },
       snapToShot: (shotId: string) => {
         const shots = this.activeWorld?.sharedManifest?.verificationShots;
         const s = shots?.find((x) => x.id === shotId);
         if (!s) return false;
         this.setMode('hiking');
-        this.handRig.setHeadlamp(false);
-        // Set calendar-exact Pacific Time via ephemeris (7.5° golden hour or bright post-noon)
+        this.handRig.setHeadlamp(false, false);
+        // Set calendar-exact Pacific Time via ephemeris (4.8° golden hour or bright post-noon)
         const activeTrail = this.activeWorld?.trail ?? BAY_AREA_TRAILS[0];
         const doy = dayOfYear(new Date());
         const targetH =
@@ -307,8 +309,8 @@ class BayAreaHikingApp {
 
     // Realistic touch: if starting a hike after sunset / before dawn, start with Headlamp switched on
     const initTime = this.weatherClock.getPacificTime();
-    if (initTime.decimalHours < 6.5 || initTime.decimalHours >= 18.2) {
-      this.handRig.setHeadlamp(true);
+    if (initTime.decimalHours < 6.5 || initTime.decimalHours > 18.2) {
+      this.handRig.setHeadlamp(true, true);
     }
 
     this.bindInputs();
@@ -421,6 +423,8 @@ class BayAreaHikingApp {
     this.fieldCamera.setHeld(next === 'camera');
     this.binoculars.setRaised(next === 'binoculars');
     this.qaBinoOverlay = false;
+    this.renderer.toneMappingExposure =
+      next === 'camera' ? Math.pow(2, this.fieldCamera.getExposureEv() * 0.28) : 1.0;
 
     // Binoculars optical zoom/eyecup mask ramps smoothly in animate() as barrels raise to eyes!
     if (next !== 'binoculars') {
@@ -511,6 +515,48 @@ class BayAreaHikingApp {
     }
   }
 
+  private isPacificDarkNow(): boolean {
+    const pt = this.weatherClock.getPacificTime();
+    return pt.decimalHours < 6.5 || pt.decimalHours > 18.2;
+  }
+
+  private snapCameraInstantPrint(alsoDownloadPng: boolean): void {
+    if (!this.activeWorld) return;
+    this.audio.playCameraShutter();
+
+    const snap = this.controller.getSnapshot();
+    const nearbyLandmarkLabel =
+      snap.nearestLandmark && snap.nearestLandmarkDistMeters < 45
+        ? snap.nearestLandmark.def.name
+        : undefined;
+
+    if (alsoDownloadPng) {
+      this.fieldCamera.snapPhoto(
+        this.renderer,
+        this.scene,
+        this.camera,
+        this.activeWorld.trail.id,
+        () => this.renderScene(0)
+      );
+    }
+
+    // Render one unobstructed frame (camera hidden) right before capturing instant print from WebGL canvas
+    this.fieldCamera.group.visible = false;
+    this.renderScene(0);
+    const print = this.fieldCamera.snapInstantPrint(
+      this.renderer.domElement,
+      this.activeWorld.trail.name,
+      nearbyLandmarkLabel
+    );
+    this.journal.addInstantPrint({
+      trailId: this.activeWorld.trail.id,
+      trailName: this.activeWorld.trail.name,
+      caption: print.caption,
+      dataUrl: print.dataUrl,
+      timestampIso: print.timestampIso,
+    });
+  }
+
   private handleInteractAction(): void {
     if (!this.activeWorld) return;
 
@@ -529,17 +575,9 @@ class BayAreaHikingApp {
       return;
     }
 
-    // 2. Camera -> Snap photograph
+    // 2. Camera -> Snap instant print + PNG export (preserves E-key PNG download & mounts developing Polaroid)
     if (this.mode === 'camera') {
-      this.audio.playCameraShutter();
-      this.fieldCamera.snapPhoto(
-        this.renderer,
-        this.scene,
-        this.camera,
-        this.activeWorld.trail.id,
-        () => this.renderScene(0)
-      );
-      this.promptUI.showSubtleNote('Photograph saved');
+      this.snapCameraInstantPrint(true);
       return;
     }
 
@@ -627,7 +665,8 @@ class BayAreaHikingApp {
         if (this.hoveredPackItem) {
           const id = this.hoveredPackItem.id;
           if (id === 'headlamp') {
-            const on = this.handRig.toggleHeadlamp();
+            const on = !this.handRig.isHeadlampOn();
+            this.handRig.setHeadlamp(on, this.isPacificDarkNow());
             this.audio.playClick(on ? 1100 : 720);
             this.promptUI.showSubtleNote(on ? 'Headlamp switched on' : 'Headlamp switched off');
           } else {
@@ -653,9 +692,9 @@ class BayAreaHikingApp {
         return;
       }
 
-      // Camera shutter click
+      // Camera shutter click -> instant developing Polaroid print
       if (this.mode === 'camera') {
-        this.handleInteractAction();
+        this.snapCameraInstantPrint(false);
         return;
       }
 
@@ -737,7 +776,8 @@ class BayAreaHikingApp {
 
       if (e.code === 'KeyL') {
         e.preventDefault();
-        const on = this.handRig.toggleHeadlamp();
+        const on = !this.handRig.isHeadlampOn();
+        this.handRig.setHeadlamp(on, this.isPacificDarkNow());
         this.audio.playClick(on ? 1100 : 720);
         return;
       }
@@ -759,6 +799,47 @@ class BayAreaHikingApp {
         e.preventDefault();
         this.handleInteractAction();
         return;
+      }
+
+      if (this.mode === 'camera') {
+        if (e.code === 'Space') {
+          e.preventDefault();
+          this.snapCameraInstantPrint(false);
+          return;
+        }
+        if (e.code === 'KeyP') {
+          e.preventDefault();
+          this.snapCameraInstantPrint(true);
+          return;
+        }
+        if (e.code === 'BracketLeft') {
+          e.preventDefault();
+          const ev = this.fieldCamera.adjustExposure(-0.5);
+          this.renderer.toneMappingExposure = Math.pow(2, ev * 0.28);
+          this.audio.playClick(640);
+          return;
+        }
+        if (e.code === 'BracketRight') {
+          e.preventDefault();
+          const ev = this.fieldCamera.adjustExposure(0.5);
+          this.renderer.toneMappingExposure = Math.pow(2, ev * 0.28);
+          this.audio.playClick(820);
+          return;
+        }
+        if (e.code === 'Comma') {
+          e.preventDefault();
+          const step = Math.max(0.5, this.fieldCamera.getFocusMeters() * 0.25);
+          this.fieldCamera.adjustFocus(-step);
+          this.audio.playClick(580);
+          return;
+        }
+        if (e.code === 'Period') {
+          e.preventDefault();
+          const step = Math.max(0.5, this.fieldCamera.getFocusMeters() * 0.25);
+          this.fieldCamera.adjustFocus(step);
+          this.audio.playClick(700);
+          return;
+        }
       }
 
       if (this.mode === 'journal') {
@@ -861,6 +942,11 @@ class BayAreaHikingApp {
   }
 
   private updateBottomRightActionPrompt(): void {
+    if (this.mode === 'binoculars' || this.qaBinoOverlay || this.mode === 'camera') {
+      this.promptUI.setActions([]);
+      return;
+    }
+
     const actions: ActionPromptItem[] = [];
 
     switch (this.mode) {
@@ -921,22 +1007,6 @@ class BayAreaHikingApp {
       case 'compass':
         actions.push({ key: 'Esc', label: 'Put Away Compass' });
         actions.push({ key: 'M', label: 'Trail Map' });
-        break;
-
-      case 'binoculars':
-        if (this.spottedWildlife) {
-          actions.push({
-            key: 'E',
-            label: `Record ${this.spottedWildlife.displayName} in Journal`,
-            primary: true,
-          });
-        }
-        actions.push({ key: 'Esc', label: 'Lower Binoculars' });
-        break;
-
-      case 'camera':
-        actions.push({ key: 'Click', label: 'Take Photograph', primary: true });
-        actions.push({ key: 'Esc', label: 'Put Away Camera' });
         break;
 
       case 'bench':
@@ -1046,6 +1116,10 @@ class BayAreaHikingApp {
 
     // Update all 3D diegetic gear & paper animations
     const isNightFactor = this.activeWorld?.atmosphere.isNightFactor ?? 0;
+    const isDarkNow = pacificTime.decimalHours < 6.5 || pacificTime.decimalHours > 18.2;
+    if (this.handRig.isHeadlampOn()) {
+      this.handRig.setHeadlamp(true, isDarkNow);
+    }
     this.handRig.updateLighting(isNightFactor, this.currentWeather.condition);
     this.handRig.update(dt, elapsed, this.controller.isWalking());
     this.backpack.update(dt);

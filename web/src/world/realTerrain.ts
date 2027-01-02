@@ -173,12 +173,45 @@ export class RealHeightmapTerrain extends TrailTerrain {
     geo.rotateX(-Math.PI / 2);
 
     const pos = geo.attributes.position as THREE.BufferAttribute;
+    const normArr = new Float32Array(pos.count * 3);
+    const s1 = 2.4;
+    const s2 = 4.8;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const z = pos.getZ(i);
       pos.setY(i, this.getHeight(x, z));
+
+      // 3x3 Sobel/Gaussian smoothed normals eliminate Uint16 LiDAR grid contour striping in telephoto views.
+      const hTL = this.getHeight(x - s1, z - s1);
+      const hTC = this.getHeight(x, z - s1);
+      const hTR = this.getHeight(x + s1, z - s1);
+      const hML = this.getHeight(x - s1, z);
+      const hMR = this.getHeight(x + s1, z);
+      const hBL = this.getHeight(x - s1, z + s1);
+      const hBC = this.getHeight(x, z + s1);
+      const hBR = this.getHeight(x + s1, z + s1);
+      const dx1 = (hTR + 2 * hMR + hBR - (hTL + 2 * hML + hBL)) / (8 * s1);
+      const dz1 = (hBL + 2 * hBC + hBR - (hTL + 2 * hTC + hTR)) / (8 * s1);
+
+      const gTL = this.getHeight(x - s2, z - s2);
+      const gTC = this.getHeight(x, z - s2);
+      const gTR = this.getHeight(x + s2, z - s2);
+      const gML = this.getHeight(x - s2, z);
+      const gMR = this.getHeight(x + s2, z);
+      const gBL = this.getHeight(x - s2, z + s2);
+      const gBC = this.getHeight(x, z + s2);
+      const gBR = this.getHeight(x + s2, z + s2);
+      const dx2 = (gTR + 2 * gMR + gBR - (gTL + 2 * gML + gBL)) / (8 * s2);
+      const dz2 = (gBL + 2 * gBC + gBR - (gTL + 2 * gTC + gTR)) / (8 * s2);
+
+      const dhdx = dx1 * 0.65 + dx2 * 0.35;
+      const dhdz = dz1 * 0.65 + dz2 * 0.35;
+      const invLen = 1 / Math.hypot(-dhdx, 1, -dhdz);
+      normArr[i * 3] = -dhdx * invLen;
+      normArr[i * 3 + 1] = invLen;
+      normArr[i * 3 + 2] = -dhdz * invLen;
     }
-    geo.computeVertexNormals();
+    geo.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
 
     // Load all 5 photogrammetry albedo, normal & available roughness packs + 1024x1024 geological splat.
     const splatTex = getSharedTexture('dish/splat_1024.webp', false, 8, true);
@@ -258,6 +291,29 @@ export class RealHeightmapTerrain extends TrailTerrain {
           return fract((q.xx + q.yz) * q.zy);
         }
 
+        float valNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float a = hash22(i).x;
+          float b = hash22(i + vec2(1.0, 0.0)).x;
+          float c = hash22(i + vec2(0.0, 1.0)).x;
+          float d = hash22(i + vec2(1.0, 1.0)).x;
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
+
+        float fbm2(vec2 p) {
+          float sum = 0.0;
+          float amp = 0.5;
+          mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+          for (int i = 0; i < 3; i++) {
+            sum += amp * valNoise(p);
+            p = rot * p * 2.03 + vec2(13.7, 7.1);
+            amp *= 0.5;
+          }
+          return sum;
+        }
+
         // 3-tap triangle-grid stochastic hex-tiling (eliminates repeating squares across 2 km hills).
         vec3 sampleHex(sampler2D tex, vec2 uv) {
           const mat2 skew = mat2(1.0, -0.57735027, 0.0, 1.15470054);
@@ -298,11 +354,12 @@ export class RealHeightmapTerrain extends TrailTerrain {
         vec2 mUV = clamp((vWorldPos.xz + uHalfSize) / (uHalfSize * 2.0), 0.0, 1.0);
         vec4 sp = texture2D(uSplat, vec2(mUV.x, 1.0 - mUV.y));
         float distToPath = texture2D(uRoute, mUV).r * ${DISTANCE_RANGE_M.toFixed(1)};
-        float softEdge = clamp(0.10 + fwidth(distToPath) * 0.5, 0.10, 1.8);
-        float edgeWear = (hash22(floor(vWorldPos.xz * 2.5)).x - 0.5) * 0.10;
+        float softEdge = clamp(0.09 + fwidth(distToPath) * 0.5, 0.09, 1.5);
+        float edgeWear = (valNoise(vWorldPos.xz * 2.6) - 0.5) * 0.22;
         float paving = 1.0 - smoothstep(-softEdge, softEdge, distToPath + edgeWear - uPavedHalfWidth);
-        float shoulder = smoothstep(uPavedHalfWidth - 0.14, uPavedHalfWidth + 0.12, distToPath)
-                       * (1.0 - smoothstep(uPavedHalfWidth + 0.20, uPavedHalfWidth + 0.68, distToPath));
+        float shoulderEdge = (valNoise(vWorldPos.xz * 1.8) - 0.5) * 0.28;
+        float shoulder = smoothstep(uPavedHalfWidth - 0.14, uPavedHalfWidth + 0.10, distToPath + edgeWear)
+                       * (1.0 - smoothstep(uPavedHalfWidth + 0.26, uPavedHalfWidth + 0.88, distToPath + shoulderEdge));
 
         float wAsph = sp.r;
         float wDirt = sp.g;
@@ -315,50 +372,62 @@ export class RealHeightmapTerrain extends TrailTerrain {
         vec2 uvW = vWorldPos.xz * 0.22;
         vec2 uvA = vWorldPos.xz * 0.34;
 
-        // Weathered aggregate asphalt + subtle wheel tracks + crisp meandering tar seam cracks
+        // Crisp Dish aggregate asphalt + fine mineral grit + weathered dark tar cracks + dusty gravel edges
         vec3 asphBase = sampleHex(uAsph, uvA);
-        vec3 asphMicro = texture2D(uAsph, uvA * 4.6).rgb;
-        float seamWave = sin(vWorldPos.x * 0.29 + sin(vWorldPos.z * 0.17) * 2.4) * cos(vWorldPos.z * 0.25 + sin(vWorldPos.x * 0.13) * 1.4);
-        float crack = smoothstep(0.92, 0.985, abs(seamWave)) * 0.55;
-        float speck = (hash22(floor(vWorldPos.xz * 32.0)).x - 0.5) * 0.20;
-        float track = 1.0 - 0.14 * smoothstep(0.95, 0.35, abs(distToPath - 0.72));
-        float edgeDust = smoothstep(uPavedHalfWidth - 0.45, uPavedHalfWidth, distToPath) * paving;
-        vec3 cAsph = mix(asphBase, asphMicro, 0.52) * vec3(0.46, 0.47, 0.49) * track * (1.0 - crack + speck);
+        vec3 asphMicro = texture2D(uAsph, uvA * 5.2).rgb;
+        float warp = fbm2(vWorldPos.xz * 0.42) * 1.35;
+        float crackA = 1.0 - abs(fbm2(vWorldPos.xz * 0.28 + vec2(warp, -warp * 0.7)) * 2.0 - 1.0);
+        float crackB = 1.0 - abs(valNoise(vWorldPos.xz * 0.92 + vec2(-warp, warp)) * 2.0 - 1.0);
+        float tarCrack = max(smoothstep(0.925, 0.985, crackA), smoothstep(0.945, 0.992, crackB) * 0.75) * 0.68;
+        float aggCoarse = (valNoise(vWorldPos.xz * 14.0) - 0.5) * 0.18;
+        float aggFine = (hash22(floor(vWorldPos.xz * 44.0)).x - 0.5) * 0.26;
+        float track = 1.0 - 0.16 * smoothstep(0.92, 0.30, abs(distToPath - 0.74));
+        float edgeDust = smoothstep(uPavedHalfWidth - 0.52, uPavedHalfWidth + 0.04, distToPath + edgeWear) * paving;
+        vec3 cAsph = mix(asphBase, asphMicro, 0.58) * vec3(0.43, 0.44, 0.46) * track * clamp(1.0 - tarCrack + aggCoarse + aggFine, 0.22, 1.35);
 
         vec3 cDirt = sampleHex(uDirt, uvW);
-        vec3 cGravel = mix(cDirt, texture2D(uRock, vWorldPos.xz * 1.25).rgb * 0.95, 0.52);
-        cAsph = mix(cAsph, cGravel * 0.92, edgeDust * 0.42);
+        float pebble = 0.84 + 0.34 * valNoise(vWorldPos.xz * 9.5);
+        vec3 cGravel = mix(cDirt * vec3(1.12, 1.04, 0.88), texture2D(uRock, vWorldPos.xz * 1.45).rgb * 1.02, 0.48) * pebble;
+        cAsph = mix(cAsph, cGravel * 0.94, edgeDust * 0.56);
         vec3 cRock = wBed > 0.02
-          ? sampleTriplanar(uRock, vWorldPos, vWorldNorm, 0.14) * (0.86 + 0.16 * sin(vWorldPos.y * 2.2))
+          ? sampleTriplanar(uRock, vWorldPos, vWorldNorm, 0.14) * (0.88 + 0.14 * valNoise(vWorldPos.xz * 0.6))
           : vec3(0.0);
         vec3 cSilt = sampleHex(uSilt, uvW);
         vec3 cMeadTex = sampleHex(uMead, uvW);
 
-        // Seamless grassy hillside chromaticity matching 3D grass blades so distant hills never turn bare tan clay.
+        // Isotropic 2D FBM hillside meadow mixing olive-green grass & dry tawny California straw patches (zero stripe bands!).
         float luma = dot(cMeadTex, vec3(0.299, 0.587, 0.114));
-        float clump1 = 0.88 + 0.14 * sin(vWorldPos.x * 0.85 + vWorldPos.z * 0.37) * cos(vWorldPos.z * 0.79 - vWorldPos.x * 0.41);
-        float clump2 = 0.92 + 0.10 * sin(vWorldPos.x * 2.6 - vWorldPos.z * 2.1);
-        float patchVar = 0.88 + 0.16 * sin(vWorldPos.x * 0.055 - vWorldPos.z * 0.044);
-        float slopeVar = 0.92 + 0.14 * clamp(vWorldNorm.z, -0.5, 0.5);
+        float broadPatch = fbm2(vWorldPos.xz * 0.018);
+        float midPatch = fbm2(vWorldPos.xz * 0.062 + vec2(4.3, 9.1));
+        float clumpNoise = 0.84 + 0.32 * valNoise(vWorldPos.xz * 0.85);
         float sGreen = smoothstep(0.18, 0.72, uSeasonGreen);
-        vec3 targetMeadow = mix(vec3(0.36, 0.28, 0.10), vec3(0.12, 0.25, 0.048), sGreen);
-        vec3 cMead = targetMeadow * (0.65 + 0.75 * luma) * clump1 * clump2 * patchVar * slopeVar;
+        // Sun-baked south/west slopes & ridge crests carry more dry tawny straw so distant grass LOD blends invisibly.
+        float strawWeight = clamp(
+          (1.0 - sGreen) * 0.75 + smoothstep(0.38, 0.74, broadPatch) * 0.52 + clamp(-vWorldNorm.z * 0.32, 0.0, 0.28),
+          0.14,
+          0.88
+        );
+        vec3 oliveGrass = vec3(0.115, 0.235, 0.048);
+        vec3 tawnyStraw = vec3(0.365, 0.275, 0.105);
+        vec3 targetMeadow = mix(oliveGrass, tawnyStraw, strawWeight * (0.72 + 0.56 * midPatch));
+        vec3 cMead = targetMeadow * (0.64 + 0.72 * luma) * clumpNoise * (0.86 + 0.28 * midPatch);
 
         float farOff = smoothstep(3.5, 14.0, distToPath);
-        cDirt = mix(cDirt, cMead, 0.85 * smoothstep(0.15, 0.65, uSeasonGreen) * farOff);
+        cDirt = mix(cDirt, cMead, 0.82 * smoothstep(0.15, 0.65, uSeasonGreen) * farOff);
 
-        float macro = 0.88 + 0.12 * sin(vWorldPos.x * 0.019 + vWorldPos.z * 0.007) * cos(vWorldPos.z * 0.023);
+        float macro = 0.86 + 0.26 * fbm2(vWorldPos.xz * 0.011 + vec2(17.0, 5.0));
         vec3 col = (cAsph * wAsph + cDirt * wDirt + cRock * wBed + cSilt * wSed + cMead * wMead) * mix(macro, 1.0, wAsph);
 
-        // Authentic dry oak leaf-litter carpet & soft shade under oak canopies
+        // Authentic dark dry oak leaf-litter carpet & canopy shade rings under Coast Live Oaks
         float oakC = texture2D(uOakCanopy, mUV).r;
         if (oakC > 0.01) {
-          vec3 litter = cDirt * vec3(0.26, 0.18, 0.11);
-          col = mix(col, litter, smoothstep(0.08, 0.72, oakC) * 0.78 * (1.0 - paving));
-          col *= (1.0 - oakC * 0.52 * (1.0 - paving * 0.5));
+          float oakLit = smoothstep(0.06, 0.68, oakC) * (1.0 - paving);
+          float litterMottle = 0.82 + 0.36 * valNoise(vWorldPos.xz * 1.9);
+          col = mix(col, vec3(0.11, 0.082, 0.052) * litterMottle, oakLit * 0.72);
+          col *= (1.0 - oakC * 0.44 * (1.0 - paving * 0.5));
         }
 
-        col = mix(col, cGravel, shoulder * 0.72);
+        col = mix(col, cGravel, shoulder * 0.82);
         col = mix(col, cAsph, paving);
         float wet = clamp(uWetness + wSed * 0.22, 0.0, 1.0);
         col = mix(col, pow(max(col, vec3(0.001)), vec3(1.55)) * 0.72, wet * 0.82);
@@ -394,8 +463,8 @@ export class RealHeightmapTerrain extends TrailTerrain {
         vec4 spN = texture2D(uSplat, vec2(mUVn.x, 1.0 - mUVn.y));
         float dPathN = texture2D(uRoute, mUVn).r * ${DISTANCE_RANGE_M.toFixed(1)};
         float isA = max(1.0 - smoothstep(-0.16, 0.16, dPathN - uPavedHalfWidth), spN.r);
-        float shN = smoothstep(uPavedHalfWidth - 0.14, uPavedHalfWidth + 0.12, dPathN)
-                  * (1.0 - smoothstep(uPavedHalfWidth + 0.20, uPavedHalfWidth + 0.68, dPathN));
+        float shN = smoothstep(uPavedHalfWidth - 0.14, uPavedHalfWidth + 0.10, dPathN)
+                  * (1.0 - smoothstep(uPavedHalfWidth + 0.26, uPavedHalfWidth + 0.88, dPathN));
         float wBedN = max(spN.b, clamp((0.78 - abs(vWorldNorm.y)) * 6.0, 0.0, 1.0));
         float wSedN = smoothstep(0.76, 0.96, spN.a) * smoothstep(20.0, -5.0, vWorldPos.y);
         float wMeadN = max(0.0, 1.0 - (spN.r + spN.g + wBedN + wSedN));
@@ -404,11 +473,12 @@ export class RealHeightmapTerrain extends TrailTerrain {
         vec3 nS = texture2D(uSiltNrm, vWorldPos.xz * 0.22).xyz * 2.0 - 1.0;
         vec3 nR = sampleTriplanar(uRockNrm, vWorldPos, vWorldNorm, 0.14) * 2.0 - 1.0;
         vec3 nA = texture2D(uAsphNrm, vWorldPos.xz * 0.34).xyz * 2.0 - 1.0
-                + (texture2D(uAsphNrm, vWorldPos.xz * 1.42).xyz * 2.0 - 1.0) * 0.58;
-        vec3 nPeb = texture2D(uRockNrm, vWorldPos.xz * 1.25).xyz * 2.0 - 1.0;
+                + (texture2D(uAsphNrm, vWorldPos.xz * 1.85).xyz * 2.0 - 1.0) * 0.72
+                + (texture2D(uRockNrm, vWorldPos.xz * 3.4).xyz * 2.0 - 1.0) * 0.34;
+        vec3 nPeb = texture2D(uRockNrm, vWorldPos.xz * 1.55).xyz * 2.0 - 1.0;
         vec3 nBase = nD * spN.g + nM * wMeadN + nS * wSedN + nR * wBedN + nA * spN.r;
-        vec3 nMix = mix(mix(nBase, nPeb, shN * 0.72), nA, isA);
-        vec3 wPerturb = vec3(nMix.x * 0.45, 0.0, nMix.y * 0.45);
+        vec3 nMix = mix(mix(nBase, nPeb, shN * 0.82), nA, isA);
+        vec3 wPerturb = vec3(nMix.x * 0.48, 0.0, nMix.y * 0.48);
         normal = normalize(normal + (viewMatrix * vec4(wPerturb, 0.0)).xyz);
         `
       );

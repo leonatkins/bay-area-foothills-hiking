@@ -82,15 +82,31 @@ export function findSolarNoonDecimalHours(_latDeg: number, lonDeg: number, doy: 
   return (720 - eqTimeMin - 4 * (lonDeg - meridian)) / 60;
 }
 
-/** Binary-search afternoon for exact solar elevation (default 7.5° golden hour) before sunset. */
+/**
+ * Binary-search for exact solar elevation (default 7.5° golden hour).
+ * Searches afternoon ([solarNoon, 21.5]) by default, or morning ([4.5, solarNoon]) when `morning === true`.
+ */
 export function findGoldenHourDecimalHours(
   latDeg: number,
   lonDeg: number,
   doy: number,
-  targetElevDeg = 7.5
+  targetElevDeg = 7.5,
+  morning = false
 ): number {
   const target = targetElevDeg * DEG;
-  let lo = findSolarNoonDecimalHours(latDeg, lonDeg, doy);
+  const noon = findSolarNoonDecimalHours(latDeg, lonDeg, doy);
+  if (morning) {
+    let lo = 4.5;
+    let hi = noon;
+    for (let i = 0; i < 24; i++) {
+      const mid = 0.5 * (lo + hi);
+      const { elevationRad } = computeSolarPosition(latDeg, lonDeg, doy, mid);
+      if (elevationRad < target) lo = mid;
+      else hi = mid;
+    }
+    return 0.5 * (lo + hi);
+  }
+  let lo = noon;
   let hi = 21.5;
   for (let i = 0; i < 24; i++) {
     const mid = 0.5 * (lo + hi);
