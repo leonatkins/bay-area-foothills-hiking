@@ -232,8 +232,18 @@ export class Journal3D {
       if (BAY_AREA_TRAILS[idxA]) this.drawTrailPage(lCtx, BAY_AREA_TRAILS[idxA], data, idxA + 1);
       if (BAY_AREA_TRAILS[idxB]) this.drawTrailPage(rCtx, BAY_AREA_TRAILS[idxB], data, idxB + 1);
     } else if (this.currentSpread === 7) {
-      this.drawWildlifePage(lCtx, data, ['red-tailed-hawk', 'mule-deer'], 'Wildlife Field Notes (I)');
-      this.drawWildlifePage(rCtx, data, ['wild-turkey', 'monarch-butterfly'], 'Wildlife Field Notes (II)');
+      this.drawWildlifePage(
+        lCtx,
+        data,
+        ['red-tailed-hawk', 'turkey-vulture', 'california-scrub-jay', 'california-quail'],
+        'Wildlife Field Notes (I)'
+      );
+      this.drawWildlifePage(
+        rCtx,
+        data,
+        ['western-meadowlark', 'mule-deer', 'wild-turkey', 'monarch-butterfly'],
+        'Wildlife Field Notes (II)'
+      );
     } else {
       this.drawFieldNotesGuideLeft(lCtx);
       this.drawInsideBackCoverPrefsRight(rCtx, data);
@@ -352,7 +362,7 @@ export class Journal3D {
       ['Trails Completed', `${completedTrails} / ${BAY_AREA_TRAILS.length}`],
       ['Landmarks Recorded', `${entries.length} / 72`],
       ['Hiked on Foot', `${hikedCount} / 72`],
-      ['Wildlife Spotted', `${wildlifeCount} / 4`],
+      ['Wildlife Spotted', `${wildlifeCount} / 8`],
       ['Distance Walked', `${data.totalMilesHiked.toFixed(2)} mi`],
       ['Elevation Climbed', `${Math.round(data.totalElevationClimbedFt).toLocaleString()} ft`],
     ];
@@ -477,13 +487,33 @@ export class Journal3D {
   ): void {
     ctx.fillStyle = '#292016';
     ctx.font = `700 30px ${HAND_FONT}`;
-    ctx.fillText(title, 58, 84);
+    ctx.fillText(title, 58, 82);
 
     const meta: Record<WildlifeSpecies, { name: string; latin: string; note: string }> = {
       'red-tailed-hawk': {
         name: 'Red-Tailed Hawk',
         latin: 'Buteo jamaicensis',
         note: 'Soars on foothill thermals above open golden ridges.',
+      },
+      'turkey-vulture': {
+        name: 'Turkey Vulture',
+        latin: 'Cathartes aura',
+        note: 'Rocks slowly in a high V-dihedral along ridge updrafts.',
+      },
+      'california-scrub-jay': {
+        name: 'California Scrub-Jay',
+        latin: 'Aphelocoma californica',
+        note: 'Cobalt-blue sentinel bounding between live oaks & chaparral.',
+      },
+      'california-quail': {
+        name: 'California Quail',
+        latin: 'Callipepla californica',
+        note: 'Curved topknot plume; flushes in sudden whirring coveys.',
+      },
+      'western-meadowlark': {
+        name: 'Western Meadowlark',
+        latin: 'Sturnella neglecta',
+        note: 'Flutters above open grassland with bright flute-like song.',
       },
       'mule-deer': {
         name: 'California Mule Deer',
@@ -502,42 +532,42 @@ export class Journal3D {
       },
     };
 
-    let y = 138;
+    let y = 108;
     for (const sp of speciesList) {
       const m = meta[sp];
       const rec = data.wildlife[sp];
 
       ctx.strokeStyle = 'rgba(72, 54, 36, 0.55)';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(56, y, 408, 240);
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(56, y, 408, 128);
 
       ctx.fillStyle = rec ? '#221910' : '#786752';
-      ctx.font = `700 28px ${HAND_FONT}`;
-      ctx.fillText(m.name, 74, y + 36);
+      ctx.font = `700 23px ${HAND_FONT}`;
+      ctx.fillText(m.name, 70, y + 26);
 
       ctx.fillStyle = '#6c5a44';
-      ctx.font = `italic 15px ${PRINT_FONT}`;
-      ctx.fillText(m.latin, 74, y + 58);
+      ctx.font = `italic 13px ${PRINT_FONT}`;
+      ctx.fillText(m.latin, 70, y + 44);
 
-      // Hand-drawn ink illustration on the right of the card!
-      this.drawWildlifeInkSketch(ctx, sp, 376, y + 102, Boolean(rec));
+      // Hand-drawn ink illustration scaled cleanly at the right side of the card
+      this.drawWildlifeInkSketch(ctx, sp, 402, y + 62, Boolean(rec), 0.58);
 
       ctx.fillStyle = rec ? '#35281c' : '#8e7d67';
-      ctx.font = `500 21px ${HAND_FONT}`;
+      ctx.font = `500 17px ${HAND_FONT}`;
       const line = rec ? m.note : 'Spot through Binoculars to sketch & record.';
-      this.wrapText(ctx, line, 74, y + 98, 224, 24);
+      this.wrapText(ctx, line, 70, y + 66, 250, 19);
 
       ctx.fillStyle = rec ? '#245432' : '#85745f';
-      ctx.font = `700 20px ${HAND_FONT}`;
+      ctx.font = `700 16px ${HAND_FONT}`;
       ctx.fillText(
         rec
           ? `Spotted ${rec.sightings}×  •  ${rec.firstSpottedTrail} (${rec.firstSpottedDate})`
           : 'Not yet spotted',
-        74,
-        y + 214
+        70,
+        y + 114
       );
 
-      y += 268;
+      y += 140;
     }
   }
 
@@ -547,12 +577,14 @@ export class Journal3D {
     species: WildlifeSpecies,
     cx: number,
     cy: number,
-    discovered: boolean
+    discovered: boolean,
+    scale = 1
   ): void {
     ctx.save();
     ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
     ctx.strokeStyle = discovered ? '#2d2117' : 'rgba(110, 94, 72, 0.28)';
-    ctx.lineWidth = 2.0;
+    ctx.lineWidth = 2.0 / Math.sqrt(scale);
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
@@ -567,6 +599,114 @@ export class Journal3D {
       ctx.quadraticCurveTo(0, 42, -14, 34);
       ctx.lineTo(-8, 8);
       ctx.quadraticCurveTo(-32, 6, -62, -16);
+      ctx.stroke();
+    } else if (species === 'turkey-vulture') {
+      // Signature high V-dihedral soaring wings + splayed finger primaries + small head
+      ctx.beginPath();
+      ctx.moveTo(-64, -30);
+      ctx.quadraticCurveTo(-34, -8, -8, 4);
+      ctx.lineTo(0, -4);
+      ctx.lineTo(8, 4);
+      ctx.quadraticCurveTo(34, -8, 64, -30);
+      ctx.lineTo(54, -8);
+      ctx.quadraticCurveTo(28, 12, 8, 16);
+      ctx.lineTo(10, 34);
+      ctx.lineTo(-10, 34);
+      ctx.lineTo(-8, 16);
+      ctx.quadraticCurveTo(-28, 12, -54, -8);
+      ctx.closePath();
+      ctx.stroke();
+      // Small crimson-headed profile & splayed primary tips
+      ctx.beginPath();
+      ctx.arc(0, -10, 6, 0, Math.PI * 2);
+      ctx.moveTo(-58, -24);
+      ctx.lineTo(-68, -20);
+      ctx.moveTo(-55, -16);
+      ctx.lineTo(-65, -10);
+      ctx.moveTo(58, -24);
+      ctx.lineTo(68, -20);
+      ctx.moveTo(55, -16);
+      ctx.lineTo(65, -10);
+      ctx.stroke();
+    } else if (species === 'california-scrub-jay') {
+      // Perched long-tailed oak sentinel on a twig
+      ctx.beginPath();
+      ctx.moveTo(-48, 30);
+      ctx.lineTo(44, 18);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-46, 36);
+      ctx.lineTo(-10, 10);
+      ctx.quadraticCurveTo(-2, -12, 14, -22);
+      ctx.quadraticCurveTo(26, -32, 34, -20);
+      ctx.lineTo(48, -18);
+      ctx.lineTo(35, -11);
+      ctx.quadraticCurveTo(28, 6, 6, 16);
+      ctx.lineTo(-34, 42);
+      ctx.closePath();
+      ctx.stroke();
+      // Folded wing line & perched toes
+      ctx.beginPath();
+      ctx.moveTo(-6, 4);
+      ctx.quadraticCurveTo(10, -6, 22, -2);
+      ctx.moveTo(2, 16);
+      ctx.lineTo(4, 24);
+      ctx.moveTo(10, 14);
+      ctx.lineTo(12, 22);
+      ctx.stroke();
+    } else if (species === 'california-quail') {
+      // Plump ground-foraging state bird with iconic forward-curving topknot plume
+      ctx.beginPath();
+      ctx.ellipse(-4, 8, 28, 20, -0.18, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(20, -14, 11, 0, Math.PI * 2);
+      ctx.moveTo(31, -15);
+      ctx.lineTo(41, -12);
+      ctx.lineTo(30, -9);
+      ctx.stroke();
+      // Curved teardrop topknot plume
+      ctx.beginPath();
+      ctx.moveTo(21, -24);
+      ctx.quadraticCurveTo(26, -42, 36, -35);
+      ctx.quadraticCurveTo(38, -29, 32, -30);
+      ctx.stroke();
+      // Short tail + legs
+      ctx.beginPath();
+      ctx.moveTo(-30, 10);
+      ctx.lineTo(-46, 20);
+      ctx.lineTo(-26, 18);
+      ctx.moveTo(-6, 28);
+      ctx.lineTo(-10, 42);
+      ctx.moveTo(6, 27);
+      ctx.lineTo(8, 42);
+      ctx.stroke();
+    } else if (species === 'western-meadowlark') {
+      // Singing grassland songbird with long pointed bill & dark V breast chevron
+      ctx.beginPath();
+      ctx.moveTo(-36, 28);
+      ctx.quadraticCurveTo(-8, 18, 42, 30);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-40, 12);
+      ctx.lineTo(-18, 2);
+      ctx.quadraticCurveTo(-4, -18, 16, -24);
+      ctx.lineTo(36, -32);
+      ctx.lineTo(24, -16);
+      ctx.lineTo(35, -18);
+      ctx.lineTo(22, -10);
+      ctx.quadraticCurveTo(26, 10, 4, 20);
+      ctx.quadraticCurveTo(-18, 24, -40, 12);
+      ctx.stroke();
+      // Signature chest V-band + grass-stem grip
+      ctx.beginPath();
+      ctx.moveTo(8, -6);
+      ctx.lineTo(15, 5);
+      ctx.lineTo(21, -4);
+      ctx.moveTo(-2, 20);
+      ctx.lineTo(-4, 26);
+      ctx.moveTo(6, 19);
+      ctx.lineTo(8, 25);
       ctx.stroke();
     } else if (species === 'mule-deer') {
       // Antlered mule deer head & large ears

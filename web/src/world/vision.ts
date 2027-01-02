@@ -306,11 +306,13 @@ export function vision(
 
   function updateEnvProbe(scene: T.Scene) {
     const elevDeg = T.MathUtils.radToDeg(Math.asin(T.MathUtils.clamp(rig.direction.y, -1, 1)));
-    if (envTarget && Math.abs(elevDeg - lastEnvElevDeg) < 6) return;
+    if (envTarget && Math.abs(elevDeg - lastEnvElevDeg) < 2) return;
     lastEnvElevDeg = elevDeg;
     const night = rig.isNightFactor;
+    const goldenWarm = (1 - T.MathUtils.smoothstep(elevDeg, 2, 15)) * (1 - night);
     envZenith.copy(rig.fill.color).multiplyScalar(T.MathUtils.lerp(0.68, 0.14, night));
     envHorizon.copy(rig.haze).multiplyScalar(T.MathUtils.lerp(1.05, 0.22, night));
+    if (goldenWarm > 0.01) envHorizon.lerp(new T.Color(1.0, 0.52, 0.20), goldenWarm * 0.65);
     envGround.copy(rig.fill.groundColor).multiplyScalar(T.MathUtils.lerp(0.85, 0.15, night));
     envSunCol.copy(rig.sun.color).multiplyScalar(Math.min(1.8, rig.sun.intensity * 0.45));
     const prevTarget = renderer.getRenderTarget();
@@ -319,7 +321,7 @@ export function vision(
     envTarget?.dispose();
     envTarget = nextEnv;
     scene.environment = envTarget.texture;
-    (scene as T.Scene & { environmentIntensity?: number }).environmentIntensity = 0.42;
+    (scene as T.Scene & { environmentIntensity?: number }).environmentIntensity = 0.24;
   }
 
   const compose = pass(
@@ -414,25 +416,27 @@ export function vision(
       vec3 sourceColor=texture2D(source,st).rgb;
       if(!(sourceColor.r>=0.0 && sourceColor.g>=0.0 && sourceColor.b>=0.0)) sourceColor=diffuse;
 
-      // Optical Binoculars foreground DoF blur (softens near tree/slope when focused on distant skyline) + subtle edge CA
+      // Optical Binoculars foreground DoF bokeh blur (softens near tree/slope when focused on distant skyline) + edge CA
       if(uBinoOptical>.01){
         vec2 rad=(st-0.5);
         float edgeR=clamp(length(rad)*2.0,0.0,1.0);
-        float ca=edgeR*edgeR*0.0012*uBinoOptical;
+        float ca=edgeR*edgeR*edgeR*0.0032*uBinoOptical;
         vec2 caDir=rad*ca;
         sourceColor.r=texture2D(source,clamp(st+caDir,0.0,1.0)).r;
         sourceColor.b=texture2D(source,clamp(st-caDir,0.0,1.0)).b;
-        if(!isSky && distanceM<88.0){
-          float blurAmt=(1.0-smoothstep(18.0,88.0,distanceM))*uBinoOptical;
-          vec2 px=vec2(3.6*blurAmt)/viewport;
-          vec3 sum=sourceColor;
-          sum+=texture2D(source,clamp(st+vec2(1.0,0.0)*px,0.0,1.0)).rgb;
-          sum+=texture2D(source,clamp(st+vec2(-1.0,0.0)*px,0.0,1.0)).rgb;
-          sum+=texture2D(source,clamp(st+vec2(0.5,0.866)*px,0.0,1.0)).rgb;
-          sum+=texture2D(source,clamp(st+vec2(-0.5,0.866)*px,0.0,1.0)).rgb;
-          sum+=texture2D(source,clamp(st+vec2(0.5,-0.866)*px,0.0,1.0)).rgb;
-          sum+=texture2D(source,clamp(st+vec2(-0.5,-0.866)*px,0.0,1.0)).rgb;
-          sourceColor=mix(sourceColor,sum/7.0,blurAmt*0.92);
+        if(!isSky && distanceM<130.0){
+          float blurAmt=(1.0-smoothstep(22.0,130.0,distanceM))*uBinoOptical;
+          vec2 px=vec2(10.5*blurAmt*(viewport.y/450.0))/viewport;
+          vec3 sum=sourceColor*1.2;
+          float wSum=1.2;
+          for(int i=0;i<6;i++){
+            float a=float(i)*1.0471976;
+            vec2 dir=vec2(cos(a),sin(a));
+            sum+=texture2D(source,clamp(st+dir*0.5*px,0.0,1.0)).rgb;
+            sum+=texture2D(source,clamp(st+vec2(-dir.y,dir.x)*px,0.0,1.0)).rgb;
+            wSum+=2.0;
+          }
+          sourceColor=mix(sourceColor,sum/wSum,blurAmt*0.95);
         }
       }
 

@@ -67,6 +67,10 @@ export type WeatherCondition =
 
 export type WildlifeSpecies =
   | 'red-tailed-hawk'
+  | 'turkey-vulture'
+  | 'california-scrub-jay'
+  | 'california-quail'
+  | 'western-meadowlark'
   | 'mule-deer'
   | 'wild-turkey'
   | 'monarch-butterfly';

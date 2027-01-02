@@ -77,8 +77,9 @@ export function seedHead(species:number){
 // rounded outer margin. Pigment reflectance is shaded by the scene lights.
 export function wildflower(poppy:boolean){
   const mesh=new Plant();
-  const green=leaf(.065), pollen=new T.Color(.96,.49,.018);
-  const petal=poppy?new T.Color(.92,.33,.028):new T.Color(.32,.22,.88);
+  const green=leaf(poppy?.04:.065).multiplyScalar(poppy?.85:1);
+  const pollen=new T.Color(poppy?1.0:.96,poppy?.58:.49,.02);
+  const petal=poppy?new T.Color(.96,.24,.008):new T.Color(.32,.22,.88);
   const n=poppy?4:6;
   for(let j=0;j<3;j++){
     const angle=j*2.4;

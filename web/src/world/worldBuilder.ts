@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GraphicsQuality, LiveWeatherSnapshot, TrailDefinition } from '../types';
+import { GraphicsQuality, LiveWeatherSnapshot, TrailDefinition, WildlifeSpecies } from '../types';
 import { PacificTimeParts } from '../weather/liveWeather';
 import { TrailTerrain } from './terrain';
 import { RealHeightmapTerrain } from './realTerrain';
@@ -10,16 +10,16 @@ import {
   InteractableBench,
   InteractableBulletin,
 } from './landmarks';
-import { AtmosphereSystem } from './atmosphere';
 import { physicalSky } from './goldenHour';
 import { marine } from './marine';
 import { featherShadow, vision } from './vision';
-import { hillsideBrush } from './hillsideBrush';
+import { buildTrailProceduralBrush, hillsideBrush } from './hillsideBrush';
 import { enhancePlantMaterial } from './plantGeometry';
 import { addMeadow } from './meadow';
 import { wind } from './wind';
 import { BaySkyline } from './skyline';
 import { WildlifeSystem } from './wildlife';
+import { AircraftAcousticTarget, AirspaceSystem, Vec3Like } from './aircraft';
 import {
   buildSharedDishObjectsAndVista,
   DishSharedManifest,
@@ -46,6 +46,7 @@ export interface ActiveTrailWorld {
   onCameraTeleport?(x: number, y: number, z: number): void;
   getSceneRenderInfo?(): { calls: number; triangles: number; geometries: number; textures: number; programs: number };
   setBinocularsOptical?(v: number): void;
+  getLoudestAircraftAudio?(listenerPos: Vec3Like): AircraftAcousticTarget | null;
   render?(scene: THREE.Scene, camera: THREE.PerspectiveCamera, dt: number): void;
   update(
     dt: number,
@@ -55,7 +56,8 @@ export interface ActiveTrailWorld {
     playerZ: number,
     pacificTime: PacificTimeParts,
     weather: LiveWeatherSnapshot,
-    onHawkCry?: () => void
+    onHawkCry?: (pos?: THREE.Vector3) => void,
+    onBirdCall?: (species: WildlifeSpecies, pos: THREE.Vector3) => void
   ): void;
   dispose(): void;
 }
@@ -77,15 +79,17 @@ function anisotropyForQuality(q: GraphicsQuality): number {
 }
 
 /**
- * Builds an ActiveTrailWorld.
- * - For Stanford Dish (`dish-trail`): unified hybrid pipeline combining eroded USGS LiDAR
- *   photogrammetry terrain + SDF paving, 46 m Dish + landmarks + triplanar 128 m-culled boulders
- *   + 13,997-building 40 km Distant Vista, physical Rayleigh/Mie sky synced to live Pacific Time
- *   with GOES-West satellite/METAR/Open-Meteo volumetric clouds, topographic marine-layer fog,
- *   HDR post-processing (adaptive exposure, contact AO, cloud shadows, sun shafts, bloom, feathered
- *   soft shadows), 4-LOD procedural Coast Live/Blue Oaks & brush, 3-species California meadow +
- *   seasonal wildflowers, and wind-blown branch-released oak leaf litter & dust.
- * - For the other 11 Trails: runs the existing v2.0 procedural generator seamlessly until Milestone 6.
+ * Builds an ActiveTrailWorld using the unified flagship photorealistic stack on all 12 Bay Area Trails:
+ * - Stanford Dish (`dish-trail`): eroded USGS 1m LiDAR photogrammetry terrain + SDF paving,
+ *   46 m Dish + landmarks + triplanar 128 m-culled boulders + 13,997-building 40 km Distant Vista,
+ *   physical Rayleigh/Mie sky synced to live Pacific Time with GOES-West satellite/METAR/Open-Meteo
+ *   volumetric clouds, topographic marine-layer fog, HDR post-processing (adaptive exposure, contact AO,
+ *   cloud shadows, sun shafts, bloom, feathered soft shadows), 4-LOD procedural Coast Live/Blue Oaks
+ *   & brush, 3-species California meadow + seasonal wildflowers, wind-blown branch-released oak leaf
+ *   litter & dust, sparse live 3D GPS Airspace, and native Bay Area Wildlife + grazing cattle.
+ * - All 11 other Bay Area Trails: exact same flagship physical sky, marine-layer fog, HDR vision pass,
+ *   feathered shadows, 4-LOD procedural oaks & brush, 3-species wind-blown meadow, biome Redwoods/Ferns/
+ *   Boulders + colliders, sparse live 3D GPS Airspace, BaySkyline, and native Wildlife.
  */
 export async function buildTrailWorld(
   scene: THREE.Scene,
@@ -135,10 +139,13 @@ export async function buildTrailWorld(
         skyRig.lightDirection,
         skyRig.sun.color
       );
-      const brush = hillsideBrush(root, bundle, terrain, quality);
+      const brush = hillsideBrush(root, bundle, terrain, quality, colliders);
       terrain.setOakCanopyTexture(brush.oakCanopyTex);
       const windSys = wind(root, skyRig, (x, z) => terrain.meshHeight(x, z), brush.sources, quality);
       const meadow = addMeadow(root, terrain, windSys.grass, quality, brush.mask);
+
+      const airspace = new AirspaceSystem(trail.lat, trail.lon, bundle.manifest.midElevM);
+      root.add(airspace.group);
 
       const wildlife = new WildlifeSystem(terrain);
       root.add(wildlife.group);
@@ -198,10 +205,11 @@ export async function buildTrailWorld(
         },
         getSceneRenderInfo: hdrVision.getSceneRenderInfo,
         setBinocularsOptical: hdrVision.setBinocularsOptical,
+        getLoudestAircraftAudio: (p) => airspace.getLoudestAcousticTarget(p),
         render(renderScene, _renderCamera, dt) {
           hdrVision.render(renderScene, dt);
         },
-        update(dt, elapsedSeconds, playerX, playerY, playerZ, pacificTime, weather, onHawkCry) {
+        update(dt, elapsedSeconds, playerX, playerY, playerZ, pacificTime, weather, onHawkCry, onBirdCall) {
           tmpPos.set(playerX, playerY, playerZ);
           if (anchorPos.distanceTo(tmpPos) > 4) {
             refreshLocalBatches(tmpPos, false);
@@ -213,7 +221,8 @@ export async function buildTrailWorld(
           terrain.updateAtmosphereEffects(dt, isWet);
           sharedProps.update(elapsedSeconds, weather.windMph);
           windSys.update(dt, playerX, playerZ, camera, weather.windMph, weather.windDirectionDeg);
-          wildlife.update(dt, elapsedSeconds, playerX, playerZ, skyRig.isNightFactor, onHawkCry);
+          wildlife.update(dt, elapsedSeconds, playerX, playerZ, skyRig.isNightFactor, onHawkCry, onBirdCall);
+          airspace.update(dt, elapsedSeconds, tmpPos, skyRig.isNightFactor);
 
           const blinkOn = Math.sin(elapsedSeconds * 3.1) > 0.15;
           for (const b of sharedProps.beacons) {
@@ -235,6 +244,7 @@ export async function buildTrailWorld(
             }
           });
           wildlife.dispose();
+          airspace.dispose();
           hdrVision.dispose();
           mist.dispose();
           skyRig.dispose();
@@ -247,73 +257,172 @@ export async function buildTrailWorld(
     }
   }
 
-  // Existing v2.0 procedural path for remaining 11 Bay Area Trails (or fallback)
-  const atmosphere = new AtmosphereSystem(scene, renderer, trail, quality);
-  root.add(atmosphere.group);
+  // Unified flagship rendering stack for all 11 other Bay Area Trails (or Dish fallback)
+  scene.fog = null;
+  scene.environment = null;
+  scene.background = null;
+
+  const baseElevM = trail.baseElevationFt * 0.3048;
+
+  const terrain = new TrailTerrain(trail);
+  const terrainGroup = terrain.buildMeshes();
+  if (terrain.material) featherShadow(terrain.material);
+  root.add(terrainGroup);
+
+  const skyRig = physicalSky(baseElevM, trail.seed, trail.lat, trail.lon);
+  skyRig.setQuality(quality);
+  skyRig.connect();
+  root.add(skyRig.sun, skyRig.sun.target, skyRig.fill, skyRig.sky, skyRig.celestialGroup, skyRig.rainLines);
+
+  const mist = marine(
+    terrain.worldHalfSize * 2,
+    (x, z) => terrain.getHeight(x, z),
+    baseElevM
+  );
+  const hdrVision = vision(renderer, camera, skyRig, mist, quality);
 
   const skyline = new BaySkyline(trail);
   root.add(skyline.group);
 
-  const terrain = new TrailTerrain(trail);
-  const terrainGroup = terrain.buildMeshes();
-  root.add(terrainGroup);
-
   const colliders = new CollisionWorld();
-  const foliage: FoliageSystem = buildProceduralFoliage(terrain, quality, colliders);
-  root.add(foliage.group);
-
   const { group: landmarksGroup, bulletins, benches, beacons } = buildLandmarksAndMarkers(
     terrain,
     colliders
   );
+  landmarksGroup.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if (m instanceof THREE.MeshStandardMaterial) featherShadow(m);
+      }
+    }
+  });
   root.add(landmarksGroup);
+
+  enhancePlantMaterial(
+    getSharedTexture('common/textures/T_OakBark_Albedo.webp', true, 8),
+    getSharedTexture('common/textures/T_OakBark_Normal.webp', false, 8),
+    skyRig.lightDirection,
+    skyRig.sun.color
+  );
+  const brush = buildTrailProceduralBrush(root, terrain, colliders, quality);
+  const windSys = wind(root, skyRig, (x, z) => terrain.getHeight(x, z), brush.sources, quality);
+  const meadow = addMeadow(root, terrain, windSys.grass, quality);
+
+  const foliage: FoliageSystem = buildProceduralFoliage(terrain, quality, colliders, {
+    skipOaksAndGrass: true,
+  });
+  root.add(foliage.group);
+
+  const airspace = new AirspaceSystem(trail.lat, trail.lon, baseElevM);
+  root.add(airspace.group);
 
   const wildlife = new WildlifeSystem(terrain);
   root.add(wildlife.group);
+
+  const anchorPos = new THREE.Vector3(Infinity, 0, 0);
+  const tmpPos = new THREE.Vector3();
+
+  const refreshLocalBatches = (pos: THREE.Vector3, forceShadow = false) => {
+    anchorPos.copy(pos);
+    brush.trees(pos);
+    brush.shrubs(pos);
+    meadow.update(pos);
+    if (forceShadow) hdrVision.forceAnchor(pos);
+    else hdrVision.anchor(pos);
+  };
+
+  const startLm = terrain.landmarks[0];
+  if (startLm) {
+    tmpPos.set(startLm.teleportPos.x, startLm.teleportPos.y, startLm.teleportPos.z);
+    refreshLocalBatches(tmpPos, true);
+  }
 
   return {
     trail,
     terrain,
     colliders,
-    atmosphere,
+    atmosphere: {
+      get isNightFactor() {
+        return skyRig.isNightFactor;
+      },
+      setQuality(q: GraphicsQuality) {
+        skyRig.setQuality(q);
+        hdrVision.setQuality(q);
+      },
+    },
     skyline,
     wildlife,
     bulletins,
     benches,
     root,
     setQuality(q: GraphicsQuality) {
-      atmosphere.setQuality(q);
+      skyRig.setQuality(q);
+      hdrVision.setQuality(q);
+      brush.setQuality(q);
+      windSys.setQuality(q);
+      meadow.setQuality(q);
       foliage.setQuality(q);
+      setAllSharedTextureAnisotropy(anisotropyForQuality(q));
+      if (Number.isFinite(anchorPos.x)) {
+        refreshLocalBatches(anchorPos, true);
+      }
     },
-    update(dt, elapsedSeconds, playerX, playerY, playerZ, pacificTime, weather, onHawkCry) {
-      atmosphere.update(dt, elapsedSeconds, playerX, playerY, playerZ, pacificTime, weather);
-      skyline.update(atmosphere.isNightFactor);
+    onCameraTeleport(x: number, y: number, z: number) {
+      tmpPos.set(x, y, z);
+      refreshLocalBatches(tmpPos, true);
+    },
+    getSceneRenderInfo: hdrVision.getSceneRenderInfo,
+    setBinocularsOptical: hdrVision.setBinocularsOptical,
+    getLoudestAircraftAudio: (p) => airspace.getLoudestAcousticTarget(p),
+    render(renderScene, _renderCamera, dt) {
+      hdrVision.render(renderScene, dt);
+    },
+    update(dt, elapsedSeconds, playerX, playerY, playerZ, pacificTime, weather, onHawkCry, onBirdCall) {
+      tmpPos.set(playerX, playerY, playerZ);
+      if (anchorPos.distanceTo(tmpPos) > 4) {
+        refreshLocalBatches(tmpPos, false);
+      }
+
+      skyRig.update(camera, dt, elapsedSeconds, pacificTime, weather);
+      skyline.update(skyRig.isNightFactor);
 
       const isWet =
         weather.condition === 'rain' || weather.condition === 'drizzle' || weather.precipMm > 0.1;
       terrain.updateAtmosphereEffects(dt, isWet);
+      windSys.update(dt, playerX, playerZ, camera, weather.windMph, weather.windDirectionDeg);
       foliage.update(elapsedSeconds, weather.windMph);
-      wildlife.update(dt, elapsedSeconds, playerX, playerZ, atmosphere.isNightFactor, onHawkCry);
+      wildlife.update(dt, elapsedSeconds, playerX, playerZ, skyRig.isNightFactor, onHawkCry, onBirdCall);
+      airspace.update(dt, elapsedSeconds, tmpPos, skyRig.isNightFactor);
 
       const blinkOn = Math.sin(elapsedSeconds * 3.1) > 0.15;
       for (const b of beacons) {
-        b.visible = atmosphere.isNightFactor > 0.18 ? blinkOn : true;
+        b.visible = skyRig.isNightFactor > 0.18 ? blinkOn : true;
         const mat = b.material as THREE.MeshBasicMaterial;
         mat.color.setHex(blinkOn ? 0xff3b2f : 0x6b1e19);
       }
     },
     dispose() {
+      meadow.dispose();
+      windSys.dispose();
+      brush.dispose();
       foliage.dispose();
-      atmosphere.dispose();
       skyline.dispose();
       wildlife.dispose();
-      root.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
-          obj.geometry?.dispose();
-          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
-          else obj.material?.dispose();
-        }
-      });
+      airspace.dispose();
+      for (const grp of [terrainGroup, landmarksGroup]) {
+        grp.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.geometry?.dispose();
+            if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+            else obj.material?.dispose();
+          }
+        });
+      }
+      hdrVision.dispose();
+      mist.dispose();
+      skyRig.dispose();
+      scene.fog = null;
       scene.remove(root);
     },
   };

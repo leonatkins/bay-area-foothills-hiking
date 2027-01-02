@@ -302,12 +302,12 @@ export class RealHeightmapTerrain extends TrailTerrain {
         float edgeWear = (hash22(floor(vWorldPos.xz * 2.5)).x - 0.5) * 0.10;
         float paving = 1.0 - smoothstep(-softEdge, softEdge, distToPath + edgeWear - uPavedHalfWidth);
         float shoulder = smoothstep(uPavedHalfWidth - 0.14, uPavedHalfWidth + 0.12, distToPath)
-                       * (1.0 - smoothstep(uPavedHalfWidth + 0.28, uPavedHalfWidth + 1.35, distToPath));
+                       * (1.0 - smoothstep(uPavedHalfWidth + 0.20, uPavedHalfWidth + 0.68, distToPath));
 
         float wAsph = sp.r;
         float wDirt = sp.g;
         float wBed  = max(sp.b, clamp((0.78 - abs(vWorldNorm.y)) * 6.0, 0.0, 1.0));
-        float wSed  = smoothstep(0.62, 0.92, sp.a);
+        float wSed  = smoothstep(0.76, 0.96, sp.a) * smoothstep(20.0, -5.0, vWorldPos.y);
         float wMead = max(0.0, 1.0 - (wAsph + wDirt + wBed + wSed));
         float wSum = max(0.001, wAsph + wDirt + wBed + wSed + wMead);
         wAsph /= wSum; wDirt /= wSum; wBed /= wSum; wSed /= wSum; wMead /= wSum;
@@ -315,35 +315,37 @@ export class RealHeightmapTerrain extends TrailTerrain {
         vec2 uvW = vWorldPos.xz * 0.22;
         vec2 uvA = vWorldPos.xz * 0.34;
 
-        // Weathered aggregate asphalt + subtle wheel tracks + meandering tar seam cracks
+        // Weathered aggregate asphalt + subtle wheel tracks + crisp meandering tar seam cracks
         vec3 asphBase = sampleHex(uAsph, uvA);
         vec3 asphMicro = texture2D(uAsph, uvA * 4.6).rgb;
         float seamWave = sin(vWorldPos.x * 0.29 + sin(vWorldPos.z * 0.17) * 2.4) * cos(vWorldPos.z * 0.25 + sin(vWorldPos.x * 0.13) * 1.4);
-        float crack = smoothstep(0.92, 0.985, abs(seamWave)) * 0.42;
-        float speck = (hash22(floor(vWorldPos.xz * 24.0)).x - 0.5) * 0.16;
-        float track = 1.0 - 0.12 * smoothstep(0.95, 0.35, abs(distToPath - 0.72));
-        float edgeDust = smoothstep(uPavedHalfWidth - 0.55, uPavedHalfWidth, distToPath) * paving;
-        vec3 cAsph = mix(asphBase, asphMicro, 0.48) * vec3(0.46, 0.47, 0.49) * track * (1.0 - crack + speck);
+        float crack = smoothstep(0.92, 0.985, abs(seamWave)) * 0.55;
+        float speck = (hash22(floor(vWorldPos.xz * 32.0)).x - 0.5) * 0.20;
+        float track = 1.0 - 0.14 * smoothstep(0.95, 0.35, abs(distToPath - 0.72));
+        float edgeDust = smoothstep(uPavedHalfWidth - 0.45, uPavedHalfWidth, distToPath) * paving;
+        vec3 cAsph = mix(asphBase, asphMicro, 0.52) * vec3(0.46, 0.47, 0.49) * track * (1.0 - crack + speck);
 
         vec3 cDirt = sampleHex(uDirt, uvW);
         vec3 cGravel = mix(cDirt, texture2D(uRock, vWorldPos.xz * 1.25).rgb * 0.95, 0.52);
-        cAsph = mix(cAsph, cGravel * 0.92, edgeDust * 0.45);
+        cAsph = mix(cAsph, cGravel * 0.92, edgeDust * 0.42);
         vec3 cRock = wBed > 0.02
           ? sampleTriplanar(uRock, vWorldPos, vWorldNorm, 0.14) * (0.86 + 0.16 * sin(vWorldPos.y * 2.2))
           : vec3(0.0);
         vec3 cSilt = sampleHex(uSilt, uvW);
-        vec3 cMead = sampleHex(uMead, uvW);
+        vec3 cMeadTex = sampleHex(uMead, uvW);
 
-        // Match 3D grass meadow chromaticity so distant rolling hills never read as bare tan clay.
-        float luma = dot(cMead, vec3(0.299, 0.587, 0.114));
-        float clump = 0.86 + 0.16 * sin(vWorldPos.x * 0.43 + vWorldPos.z * 0.19) * cos(vWorldPos.z * 0.51 - vWorldPos.x * 0.21);
-        float patchVar = 0.90 + 0.14 * sin(vWorldPos.x * 0.065 - vWorldPos.z * 0.048);
-        vec3 sTint = mix(vec3(1.16, 0.98, 0.52), vec3(0.32, 0.64, 0.14), uSeasonGreen);
-        vec3 sMul  = mix(vec3(1.25, 1.02, 0.52), vec3(0.62, 0.94, 0.28), uSeasonGreen);
-        cMead = mix(cMead, luma * sTint, 0.78) * sMul * clump * patchVar;
+        // Seamless grassy hillside chromaticity matching 3D grass blades so distant hills never turn bare tan clay.
+        float luma = dot(cMeadTex, vec3(0.299, 0.587, 0.114));
+        float clump1 = 0.88 + 0.14 * sin(vWorldPos.x * 0.85 + vWorldPos.z * 0.37) * cos(vWorldPos.z * 0.79 - vWorldPos.x * 0.41);
+        float clump2 = 0.92 + 0.10 * sin(vWorldPos.x * 2.6 - vWorldPos.z * 2.1);
+        float patchVar = 0.88 + 0.16 * sin(vWorldPos.x * 0.055 - vWorldPos.z * 0.044);
+        float slopeVar = 0.92 + 0.14 * clamp(vWorldNorm.z, -0.5, 0.5);
+        float sGreen = smoothstep(0.18, 0.72, uSeasonGreen);
+        vec3 targetMeadow = mix(vec3(0.36, 0.28, 0.10), vec3(0.12, 0.25, 0.048), sGreen);
+        vec3 cMead = targetMeadow * (0.65 + 0.75 * luma) * clump1 * clump2 * patchVar * slopeVar;
 
-        float farOff = smoothstep(4.5, 18.0, distToPath);
-        cDirt = mix(cDirt, cMead, 0.68 * uSeasonGreen * farOff);
+        float farOff = smoothstep(3.5, 14.0, distToPath);
+        cDirt = mix(cDirt, cMead, 0.85 * smoothstep(0.15, 0.65, uSeasonGreen) * farOff);
 
         float macro = 0.88 + 0.12 * sin(vWorldPos.x * 0.019 + vWorldPos.z * 0.007) * cos(vWorldPos.z * 0.023);
         vec3 col = (cAsph * wAsph + cDirt * wDirt + cRock * wBed + cSilt * wSed + cMead * wMead) * mix(macro, 1.0, wAsph);
@@ -356,7 +358,7 @@ export class RealHeightmapTerrain extends TrailTerrain {
           col *= (1.0 - oakC * 0.52 * (1.0 - paving * 0.5));
         }
 
-        col = mix(col, cGravel, shoulder * 0.82);
+        col = mix(col, cGravel, shoulder * 0.72);
         col = mix(col, cAsph, paving);
         float wet = clamp(uWetness + wSed * 0.22, 0.0, 1.0);
         col = mix(col, pow(max(col, vec3(0.001)), vec3(1.55)) * 0.72, wet * 0.82);
@@ -376,7 +378,7 @@ export class RealHeightmapTerrain extends TrailTerrain {
         rAsph -= 0.08 * smoothstep(0.95, 0.35, abs(dPathR - 0.72));
         float rSilt = mix(0.58, 0.80, texture2D(uSiltRough, vWorldPos.xz * 0.22).r);
         float wBedR = max(spR.b, clamp((0.78 - abs(vWorldNorm.y)) * 6.0, 0.0, 1.0));
-        float wSedR = smoothstep(0.62, 0.92, spR.a);
+        float wSedR = smoothstep(0.76, 0.96, spR.a) * smoothstep(20.0, -5.0, vWorldPos.y);
         float wMeadR = max(0.0, 1.0 - (spR.r + spR.g + wBedR + wSedR));
         float baseR = rAsph * spR.r + 0.93 * spR.g + 0.85 * wBedR + rSilt * wSedR + 0.96 * wMeadR;
         float rOut = mix(baseR, clamp(rAsph, 0.56, 0.96), pavR);
@@ -393,12 +395,12 @@ export class RealHeightmapTerrain extends TrailTerrain {
         float dPathN = texture2D(uRoute, mUVn).r * ${DISTANCE_RANGE_M.toFixed(1)};
         float isA = max(1.0 - smoothstep(-0.16, 0.16, dPathN - uPavedHalfWidth), spN.r);
         float shN = smoothstep(uPavedHalfWidth - 0.14, uPavedHalfWidth + 0.12, dPathN)
-                  * (1.0 - smoothstep(uPavedHalfWidth + 0.28, uPavedHalfWidth + 1.35, dPathN));
+                  * (1.0 - smoothstep(uPavedHalfWidth + 0.20, uPavedHalfWidth + 0.68, dPathN));
         float wBedN = max(spN.b, clamp((0.78 - abs(vWorldNorm.y)) * 6.0, 0.0, 1.0));
-        float wSedN = smoothstep(0.62, 0.92, spN.a);
+        float wSedN = smoothstep(0.76, 0.96, spN.a) * smoothstep(20.0, -5.0, vWorldPos.y);
         float wMeadN = max(0.0, 1.0 - (spN.r + spN.g + wBedN + wSedN));
         vec3 nD = texture2D(uDirtNrm, vWorldPos.xz * 0.22).xyz * 2.0 - 1.0;
-        vec3 nM = texture2D(uMeadNrm, vWorldPos.xz * 0.26).xyz * 2.0 - 1.0;
+        vec3 nM = (texture2D(uMeadNrm, vWorldPos.xz * 0.26).xyz * 2.0 - 1.0) * 1.45;
         vec3 nS = texture2D(uSiltNrm, vWorldPos.xz * 0.22).xyz * 2.0 - 1.0;
         vec3 nR = sampleTriplanar(uRockNrm, vWorldPos, vWorldNorm, 0.14) * 2.0 - 1.0;
         vec3 nA = texture2D(uAsphNrm, vWorldPos.xz * 0.34).xyz * 2.0 - 1.0

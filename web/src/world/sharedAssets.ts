@@ -180,7 +180,10 @@ export function loadDishBundle(): Promise<SharedDishBundleData> {
  * Procedurally extrudes real OpenStreetMap Bay Area buildings from compact bay_buildings.bin
  * into a single merged BufferGeometry mesh with muted palette variation and Stanford terracotta roofs.
  */
-export async function buildProceduralRealBayBuildings(): Promise<THREE.Mesh> {
+export async function buildProceduralRealBayBuildings(): Promise<{
+  mesh: THREE.Mesh;
+  anchors: { e: number; n: number; y: number }[];
+}> {
   const res = await cachedFetch(assetUrl('common/vista/bay_buildings.bin'));
   const buf = await res.arrayBuffer();
   const dv = new DataView(buf);
@@ -224,6 +227,7 @@ export async function buildProceduralRealBayBuildings(): Promise<THREE.Mesh> {
     idx[iCur++] = c;
   };
 
+  const anchors: { e: number; n: number; y: number }[] = [];
   let off = 8;
   for (let i = 0; i < count; i++) {
     const e = dv.getInt16(off, true);
@@ -240,6 +244,9 @@ export async function buildProceduralRealBayBuildings(): Promise<THREE.Mesh> {
 
     // Skip far buildings near/beyond Bayfront to eliminate pale ghostly silhouettes against water.
     if (Math.hypot(e, n) > 7800) continue;
+    if (anchors.length < 1800 && i % 3 === 0 && e > 400 && e < 4800 && n > 400 && n < 4800) {
+      anchors.push({ e, n, y: baseY });
+    }
 
     const hw = w * 0.5;
     const hd = d * 0.5;
@@ -350,18 +357,18 @@ export async function buildProceduralRealBayBuildings(): Promise<THREE.Mesh> {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'RealOSM_BayAreaBuildings';
   mesh.frustumCulled = false;
-  return mesh;
+  return { mesh, anchors };
 }
 
 /**
- * 3D Bay Area mountain ring (19.8 km .. 46 km) providing authentic East Bay / Diablo Range
+ * 3D Bay Area mountain ring (17.2 km .. 46 km) providing authentic East Bay / Diablo Range
  * and Santa Cruz Mountain ridge silhouettes (Mission Peak, Mt. Allison, Monument Peak,
  * Sunol Ridge, Hayward/Garin Hills, Mt. Diablo, Mt. Hamilton) instead of a flat horizon line.
  */
 function buildEastBayDiabloRange(midElevM: number): THREE.Mesh {
   const segAz = 240;
   const segR = 18;
-  const rInner = 19800;
+  const rInner = 17200;
   const rOuter = 46000;
   const peaks: [number, number, number, number, number][] = [
     // [eastM, northM, peakElevM, sigmaEastM, sigmaNorthM]
@@ -405,9 +412,10 @@ function buildEastBayDiabloRange(midElevM: number): THREE.Mesh {
         const r2 = 1.0 - Math.abs(Math.sin(e * 0.00079 - n * 0.00061 + 1.4));
         const r3 = 1.0 - Math.abs(Math.sin(a * 23.0 + rad * 0.00021));
         const ridge = (r1 * r1 * 0.55 + r2 * r2 * 0.30 + r3 * 0.15);
+        const swell = 0.5 + 0.5 * Math.sin(a * 9.0 + 0.8) * Math.cos(a * 17.0 - 0.5);
         canyon = 1.0 - r2;
-        const baseRidge = e > 11000 ? 155 * THREE.MathUtils.smoothstep(e, 11000, 24000) : 0;
-        elev = Math.max(peakMax * (0.72 + 0.36 * ridge), baseRidge + 95 * ridge) * edgeFade;
+        const undulBase = e > 11000 ? (115 + 145 * swell) * THREE.MathUtils.smoothstep(e, 11000, 22500) : 0;
+        elev = Math.max(peakMax * (0.76 + 0.34 * ridge), undulBase + 135 * ridge) * edgeFade;
       }
       elev = Math.max(0.2, elev);
       const y = elev - midElevM;
@@ -419,9 +427,9 @@ function buildEastBayDiabloRange(midElevM: number): THREE.Mesh {
       const hFrac = THREE.MathUtils.clamp(elev / 950, 0, 1);
       const shade = 0.78 + 0.28 * (1.0 - canyon);
       // Deep olive-blue-slate so distant East Bay ridges preserve relief through aerial haze
-      cols[idx * 3] = THREE.MathUtils.lerp(0.11, 0.18, hFrac) * shade * (e < 0 ? 0.78 : 1.0);
-      cols[idx * 3 + 1] = THREE.MathUtils.lerp(0.14, 0.21, hFrac) * shade * (e < 0 ? 0.90 : 1.0);
-      cols[idx * 3 + 2] = THREE.MathUtils.lerp(0.12, 0.24, hFrac) * shade;
+      cols[idx * 3] = THREE.MathUtils.lerp(0.11, 0.19, hFrac) * shade * (e < 0 ? 0.78 : 1.0);
+      cols[idx * 3 + 1] = THREE.MathUtils.lerp(0.14, 0.22, hFrac) * shade * (e < 0 ? 0.90 : 1.0);
+      cols[idx * 3 + 2] = THREE.MathUtils.lerp(0.12, 0.26, hFrac) * shade;
     }
   }
   for (let ir = 0; ir < segR; ir++) {
@@ -450,9 +458,9 @@ function buildEastBayDiabloRange(midElevM: number): THREE.Mesh {
   return mesh;
 }
 
-/** Single-draw-call InstancedMesh of ~850 true-scale irregular 3-lobe oak/eucalyptus crowns nestled among Palo Alto homes. */
-function buildPaloAltoUrbanCanopy(): THREE.InstancedMesh {
-  const count = 850;
+/** Single-draw-call InstancedMesh of ~1800 true-scale oak/redwood/eucalyptus crowns anchored to Palo Alto building elevations. */
+function buildPaloAltoUrbanCanopy(anchors: { e: number; n: number; y: number }[]): THREE.InstancedMesh {
+  const count = Math.max(1, anchors.length);
   const lobes: [number, number, number, number, number, number][] = [
     [0, 0.12, 0, 0.72, 0.56, 0.68],
     [0.42, -0.05, 0.24, 0.56, 0.44, 0.52],
@@ -489,19 +497,20 @@ function buildPaloAltoUrbanCanopy(): THREE.InstancedMesh {
     return s / 4294967296;
   };
   let placed = 0;
-  for (let i = 0; i < count * 2 && placed < count; i++) {
-    const e = 650 + rnd() * 3550;
-    const n = 700 + rnd() * 3700;
-    if (Math.hypot(e - 1112, n - 2109) < 38) continue;
-    const groundY = -86 - (e - 700) * 0.0045;
-    const r = 6 + rnd() * 5.5;
-    const h = r * (0.7 + rnd() * 0.35);
-    dummy.position.set(e, groundY + h * 0.42, -n);
+  for (const a of anchors) {
+    const ang = rnd() * Math.PI * 2;
+    const dist = 10 + rnd() * 18;
+    const e = a.e + Math.cos(ang) * dist;
+    const n = a.n + Math.sin(ang) * dist;
+    if (Math.hypot(e - 1112, n - 2109) < 28) continue;
+    const r = 8 + rnd() * 8;
+    const h = 10 + rnd() * 10;
+    dummy.position.set(e, a.y + h * 0.42, -n);
     dummy.rotation.set(0, rnd() * Math.PI * 2, 0);
     dummy.scale.set(r, h, r * (0.85 + rnd() * 0.3));
     dummy.updateMatrix();
     imesh.setMatrixAt(placed, dummy.matrix);
-    col.setRGB(0.04 + rnd() * 0.04, 0.09 + rnd() * 0.06, 0.04 + rnd() * 0.03);
+    col.setRGB(0.03 + rnd() * 0.05, 0.08 + rnd() * 0.07, 0.03 + rnd() * 0.03);
     imesh.setColorAt(placed, col);
     placed++;
   }
@@ -563,9 +572,9 @@ function applyRockSurface(material: THREE.MeshStandardMaterial) {
         vec3 rock = texture2D(uRockColor, p.yz).rgb * weights.x
                   + texture2D(uRockColor, p.xz).rgb * weights.y
                   + texture2D(uRockColor, p.xy).rgb * weights.z;
-        rock *= vec3(0.76, 0.78, 0.76);
+        rock *= vec3(1.14, 1.10, 1.02);
         float lichen = smoothstep(0.55, 0.85, vRockNormal.y);
-        diffuseColor.rgb = mix(rock, vec3(0.32, 0.36, 0.25), lichen * 0.38);
+        diffuseColor.rgb = mix(rock, vec3(0.36, 0.40, 0.28), lichen * 0.34);
       `).replace('#include <normal_fragment_maps>', `
         #include <normal_fragment_maps>
         vec3 na = abs(normalize(vRockNormal));
@@ -672,39 +681,39 @@ function enhanceLandmarkMaterial(mat: THREE.MeshStandardMaterial, landmarkName: 
     mat.roughness = 0.9;
   } else if (landmarkName === 'landmark_stanford_dish' && m === 'DishAluminum') {
     const tex = makeSignTexture('dish-aluminum', 512, 512, (ctx) => {
-      ctx.fillStyle = '#cfd4d8';
+      ctx.fillStyle = '#e5e9ed';
       ctx.fillRect(0, 0, 512, 512);
       const cx = 256, cy = 256;
-      for (let r = 32; r <= 256; r += 32) {
-        ctx.strokeStyle = 'rgba(72,78,84,0.36)';
-        ctx.lineWidth = 2;
+      for (let r = 28; r <= 256; r += 28) {
+        ctx.strokeStyle = 'rgba(54,62,72,0.52)';
+        ctx.lineWidth = 2.4;
         ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
       }
-      for (let i = 0; i < 32; i++) {
-        const a = (i * Math.PI * 2) / 32;
-        ctx.strokeStyle = 'rgba(65,70,76,0.30)';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * 28, cy + Math.sin(a) * 28);
+      for (let i = 0; i < 36; i++) {
+        const a = (i * Math.PI * 2) / 36;
+        ctx.strokeStyle = 'rgba(50,58,68,0.44)';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * 24, cy + Math.sin(a) * 24);
         ctx.lineTo(cx + Math.cos(a) * 256, cy + Math.sin(a) * 256); ctx.stroke();
       }
-      for (let i = 0; i < 900; i++) {
-        ctx.fillStyle = i % 3 ? 'rgba(92,90,82,0.06)' : 'rgba(245,248,250,0.08)';
+      for (let i = 0; i < 1200; i++) {
+        ctx.fillStyle = i % 3 ? 'rgba(72,78,86,0.08)' : 'rgba(255,255,255,0.12)';
         ctx.fillRect((i * 97) % 512, (i * 151) % 512, 5, 4);
       }
     });
     if (tex) {
       mat.map = tex;
       mat.bumpMap = tex;
-      mat.bumpScale = 0.08;
+      mat.bumpScale = 0.14;
     }
-    mat.color.setHex(0xe2e6e9);
-    mat.roughness = 0.58;
-    mat.metalness = 0.30;
+    mat.color.setHex(0xeef1f4);
+    mat.roughness = 0.44;
+    mat.metalness = 0.22;
   } else if (landmarkName === 'landmark_stanford_dish' && m === 'StanfordCardinal') {
     // Real Stanford Dish feed-horn receiver cabin is weathered off-white/galvanized housing, not glossy toy red.
-    mat.color.setHex(0xd0d5da);
-    mat.roughness = 0.55;
-    mat.metalness = 0.32;
+    mat.color.setHex(0xd6dbe0);
+    mat.roughness = 0.50;
+    mat.metalness = 0.30;
   } else if (landmarkName === 'bay_hero_landmarks' && m === 'StanfordSandstone') {
     const tex = makeSignTexture('hoover-limestone', 512, 512, (ctx) => {
       ctx.fillStyle = '#ddd0b6';
@@ -787,9 +796,13 @@ function enhanceLandmarkMaterial(mat: THREE.MeshStandardMaterial, landmarkName: 
     mat.normalMap = pbr.normalMap;
     mat.roughnessMap = pbr.roughnessMap;
     if (m === 'SteelLight') {
-      mat.color.setHex(0x8e969e);
-      mat.roughness = 0.58;
-      mat.metalness = 0.45;
+      mat.color.setHex(0x7fa4be);
+      mat.roughness = 0.56;
+      mat.metalness = 0.38;
+    } else if (m === 'SteelDark') {
+      mat.color.setHex(0x3e4b56);
+      mat.roughness = 0.62;
+      mat.metalness = 0.48;
     } else {
       mat.roughness = 0.62;
       mat.metalness = 0.52;
@@ -829,7 +842,7 @@ export async function buildSharedDishObjectsAndVista(
   vistaGroup.name = 'RealBayAreaDistantVista';
   group.add(vistaGroup);
 
-  const [backdropScene, heroScene, buildingsMesh] = await Promise.all([
+  const [backdropScene, heroScene, { mesh: buildingsMesh, anchors: buildingAnchors }] = await Promise.all([
     loadSharedModel('common/vista/bay_backdrop.glb'),
     loadSharedModel('common/vista/bay_hero_landmarks.glb'),
     buildProceduralRealBayBuildings(),
@@ -850,15 +863,19 @@ export async function buildSharedDishObjectsAndVista(
           wNrm.wrapS = wNrm.wrapT = THREE.RepeatWrapping;
           m.normalMap = wNrm;
           m.normalScale = new THREE.Vector2(0.32, 0.32);
-          m.roughness = 0.24;
-          m.metalness = 0.12;
-          m.color.setHex(0x22445a);
+          m.roughness = 0.14;
+          m.metalness = 0.24;
+          m.color.setHex(0x1e4058);
           bayWaterNormal = wNrm;
         } else if (m instanceof THREE.MeshStandardMaterial && m.name === 'BayAreaBackdropMat') {
           m.onBeforeCompile = (shader) => {
             shader.vertexShader = `varying vec3 vBackWPos;\n` + shader.vertexShader.replace(
               '#include <begin_vertex>',
-              `#include <begin_vertex>\nvBackWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+              `#include <begin_vertex>
+              vec4 bwTmp = modelMatrix * vec4(transformed, 1.0);
+              float eastFade = smoothstep(17200.0, 20400.0, length(bwTmp.xz)) * step(6000.0, bwTmp.x);
+              transformed.y -= eastFade * 95.0;
+              vBackWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
             );
             shader.fragmentShader = `varying vec3 vBackWPos;\n` + shader.fragmentShader.replace(
               '#include <map_fragment>',
@@ -876,6 +893,10 @@ export async function buildSharedDishObjectsAndVista(
   heroClone.traverse((o) => {
     if (o instanceof THREE.Mesh) {
       o.frustumCulled = false;
+      if (o.name === 'Hoover_Dome' || o.name === 'Hoover_Spire') {
+        o.visible = false;
+        return;
+      }
       const mats = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of mats) {
         if (m instanceof THREE.MeshStandardMaterial) {
@@ -884,9 +905,32 @@ export async function buildSharedDishObjectsAndVista(
       }
     }
   });
+  // Architectural Hoover Tower cap replacing the oversized sphere primitive
+  const hooverCap = new THREE.Group();
+  hooverCap.name = 'HooverTowerArchitecturalCap';
+  hooverCap.position.set(1112.2, 1.7, -2109.2);
+  const parapetMat = new THREE.MeshStandardMaterial({ color: 0xdccfb4, roughness: 0.88, metalness: 0.0 });
+  const domeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.84, metalness: 0.02 });
+  domeMat.name = 'StanfordTerracotta';
+  enhanceLandmarkMaterial(domeMat, 'bay_hero_landmarks');
+  const parapet = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 7.6, 1.8, 8), parapetMat);
+  parapet.position.y = 0.0;
+  const domeProfile = [
+    new THREE.Vector2(6.8, 0.9),
+    new THREE.Vector2(6.4, 2.8),
+    new THREE.Vector2(5.2, 5.1),
+    new THREE.Vector2(3.5, 7.0),
+    new THREE.Vector2(1.7, 8.5),
+  ];
+  const dome = new THREE.Mesh(new THREE.LatheGeometry(domeProfile, 16), domeMat);
+  const cupola = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 1.9, 3.2, 8), parapetMat);
+  cupola.position.y = 10.0;
+  const spire = new THREE.Mesh(new THREE.ConeGeometry(0.45, 5.2, 8), parapetMat);
+  spire.position.y = 14.0;
+  hooverCap.add(parapet, dome, cupola, spire);
   const diabloRing = buildEastBayDiabloRange(bundle.manifest.midElevM);
-  const paloAltoCanopy = buildPaloAltoUrbanCanopy();
-  vistaGroup.add(backdropClone, diabloRing, paloAltoCanopy, heroClone, buildingsMesh);
+  const paloAltoCanopy = buildPaloAltoUrbanCanopy(buildingAnchors);
+  vistaGroup.add(backdropClone, diabloRing, paloAltoCanopy, heroClone, hooverCap, buildingsMesh);
 
   // 2. Group instances by asset type and load all required shared GLB models in parallel!
   const { assetTypes, instances } = bundle.manifest ? { assetTypes: bundle.manifest.assetTypes, instances: bundle.instances } : { assetTypes: [], instances: [] };
@@ -983,8 +1027,24 @@ export async function buildSharedDishObjectsAndVista(
 
         // Register solid physical collisions & diegetic interactables!
         if (name === 'landmark_stanford_dish') {
-          // 27.5m perimeter chain-link fence around the 46m radio telescope!
+          // Physical tripod collar & sub-reflector shroud at local feedhorn coordinates
+          const shroud = new THREE.Mesh(
+            new THREE.CylinderGeometry(1.1, 1.55, 1.4, 12),
+            new THREE.MeshStandardMaterial({ color: 0xd0d6dc, roughness: 0.52, metalness: 0.36 })
+          );
+          shroud.position.set(5.55, 31.5, 9.0);
+          shroud.rotation.x = 0.45;
+          clone.add(shroud);
+          const collar = new THREE.Mesh(
+            new THREE.TorusGeometry(1.9, 0.16, 8, 16),
+            new THREE.MeshStandardMaterial({ color: 0x6b8aa2, roughness: 0.58, metalness: 0.42 })
+          );
+          collar.position.set(5.55, 30.8, 9.0);
+          collar.rotation.x = Math.PI / 2 - 0.45;
+          clone.add(collar);
+          // 27.5m perimeter chain-link fence + SRI control hut collider around the 46m radio telescope!
           colliders.addCircle(inst.east, -inst.north, 27.5);
+          colliders.addLocalBox(inst.east, -inst.north, -inst.yawRad, -16, 14, 6.2, 5.0);
           // Add subtle blinking aviation beacon on top of tripod feed horn
           const beacon = new THREE.Mesh(
             new THREE.SphereGeometry(0.22, 10, 10),
@@ -1023,6 +1083,8 @@ export async function buildSharedDishObjectsAndVista(
         } else if (name === 'landmark_gate') {
           colliders.addLocalCircle(inst.east, -inst.north, -inst.yawRad, -2.6, 0, 0.35);
           colliders.addLocalCircle(inst.east, -inst.north, -inst.yawRad, 2.6, 0, 0.35);
+          colliders.addLocalBox(inst.east, -inst.north, -inst.yawRad, -3.6, 0, 1.2, 0.25);
+          colliders.addLocalBox(inst.east, -inst.north, -inst.yawRad, 3.6, 0, 1.2, 0.25);
           // Flanking weathered ranch wire fencing along both sides of the entry gate
           if (fenceTemplate) {
             const cosY = Math.cos(-inst.yawRad);
@@ -1114,7 +1176,7 @@ export async function buildSharedDishObjectsAndVista(
         const tmpMat = new THREE.Matrix4();
         for (let i = 0; i < batch.length; i++) {
           const inst = batch[i];
-          dummy.position.set(inst.east, inst.z, -inst.north);
+          dummy.position.set(inst.east, inst.z - (isBoulder ? 0.24 * inst.scale : 0), -inst.north);
           dummy.rotation.set(0, -inst.yawRad, 0);
           dummy.scale.setScalar(inst.scale);
           dummy.updateMatrix();

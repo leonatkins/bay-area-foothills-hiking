@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ResolvedLandmark, SurfaceKind, TrailDefinition } from '../types';
 import { Noise2D } from '../utils/prng';
 import { materialLibrary } from './materialLibrary';
+import { getLiveBayAreaSeason } from '../weather/season';
 
 export interface TrailSample {
   t: number;
@@ -285,6 +286,10 @@ export class TrailTerrain {
     }
   }
 
+  public get material(): THREE.MeshStandardMaterial | null {
+    return this.terrainMat;
+  }
+
   /**
    * Builds smooth high-res PBR terrain with true multi-surface splatting:
    * - Vertex attribute `aSplat` (r = trail surface mask, g = rock/slope mask, b = grassy hillside mask)
@@ -419,6 +424,7 @@ export class TrailTerrain {
       shader.uniforms.uTrailNormal = { value: trailPBR.normalMap };
       shader.uniforms.uGrassMap = { value: grassPBR.map };
       shader.uniforms.uRockMap = { value: rockPBR.map };
+      shader.uniforms.uSeasonGreen = { value: getLiveBayAreaSeason().greenness };
 
       shader.vertexShader =
         `attribute vec3 aSplat;\nvarying vec3 vSplat;\nvarying vec3 vWorldPos;\n` +
@@ -434,7 +440,7 @@ export class TrailTerrain {
       );
 
       shader.fragmentShader =
-        `uniform sampler2D uTrailMap;\nuniform sampler2D uTrailNormal;\nuniform sampler2D uGrassMap;\nuniform sampler2D uRockMap;\nvarying vec3 vSplat;\nvarying vec3 vWorldPos;\n` +
+        `uniform sampler2D uTrailMap;\nuniform sampler2D uTrailNormal;\nuniform sampler2D uGrassMap;\nuniform sampler2D uRockMap;\nuniform float uSeasonGreen;\nvarying vec3 vSplat;\nvarying vec3 vWorldPos;\n` +
         shader.fragmentShader;
 
       // Replace map_fragment with crisp world-space multi-surface dirt / asphalt / grass / rock splatting!
@@ -449,22 +455,23 @@ export class TrailTerrain {
         vec3 colGrass = texture2D(uGrassMap, uvGrass).rgb;
         vec3 colRock = texture2D(uRockMap, uvRock).rgb;
 
-        // Subtle macro variation to eliminate any visual tiling pattern over long hills
-        float macro = 0.92 + 0.16 * sin(vWorldPos.x * 0.065) * cos(vWorldPos.z * 0.065);
+        // Subtle macro variation + live Bay Area seasonal grass tint across all trails
+        float macro = 0.90 + 0.18 * sin(vWorldPos.x * 0.065) * cos(vWorldPos.z * 0.065);
         vec3 splatWeights = vSplat / max(0.001, vSplat.x + vSplat.y + vSplat.z);
-        vec3 blendedTex = colTrail * splatWeights.x + colRock * splatWeights.y + colGrass * splatWeights.z;
+        vec3 seasonGrass = mix(colGrass * vec3(1.12, 0.96, 0.68), colGrass * vec3(0.68, 1.08, 0.56), smoothstep(0.18, 0.72, uSeasonGreen));
+        vec3 blendedTex = colTrail * splatWeights.x + colRock * splatWeights.y + seasonGrass * splatWeights.z;
         diffuseColor.rgb *= blendedTex * macro;
         `
       );
 
-      // Use world-space tiled normal map on trail & grass for tactile ground grit up close!
+      // Use world-space tiled normal map transformed into view space for tactile ground grit up close!
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <normal_fragment_maps>',
         `
         vec2 nUv = vWorldPos.xz * 0.24;
         vec3 mapN = texture2D(uTrailNormal, nUv).xyz * 2.0 - 1.0;
         mapN.xy *= normalScale * (0.65 + 0.65 * vSplat.x);
-        normal = normalize(normal + vec3(mapN.x * 0.28, 0.0, mapN.y * 0.28));
+        normal = normalize(normal + (viewMatrix * vec4(mapN.x * 0.32, 0.0, mapN.y * 0.32, 0.0)).xyz);
         `
       );
     };

@@ -51,7 +51,7 @@ export class Plant {
       const root=center.clone().add(radial(a+2.1,r*rng.range(.04,.35),h*rng.range(-.32,.31)));
       const mid=root.clone().addScaledVector(axis,rng.range(.37,.72));
       const power=rng.range(.68,1.05)+pitch*.2;
-      const k=this.vertex(root.clone().addScaledVector(axis,-.29),color,.42*power);
+      const k=this.vertex(root.clone().addScaledVector(axis,-.29),color,.24*power);
       this.vertex(mid.clone().add(side),color,.87*power);
       this.vertex(mid.sub(side).addScaledVector(up,width*.41),color,.72*power);
       this.vertex(root.add(axis),color,1.3*power);
@@ -117,7 +117,7 @@ export class Plant {
     // Q. douglasii has shallow rounded lobes; Q. agrifolia has
     // convex, leathery, usually entire upper-canopy leaves.
     const widths=blue?[.18,.28,.21,.31,.24,.275,.17]:[.21,.31,.29,.19];
-    const root=this.vertex(base,tint,.59);
+    const root=this.vertex(base,tint,.34);
     for(let i=0;i<widths.length;i++){
       const t=(i+1)/(widths.length+1);
       const p=base.clone().addScaledVector(axis,t).addScaledVector(normal,size*t*(1-t)*.31);
@@ -183,7 +183,7 @@ function oakGeometry(level:number,variant:number,sockets?:T.Vector3[]) {
   if(close)level=0;
   const mesh=new Plant(),rng=new SeededRandom(12064+variant*893);
   const blue=variant>=4;
-  const radius=(blue?4.05:5.15)*rng.range(.9,1.12);
+  const radius=(blue?4.2:6.1)*rng.range(.9,1.12);
   const height=(blue?7.7:6.35)*rng.range(.9,1.16);
   const thick=rng.range(.35,.52)*(blue?.83:1);
   const lean=rng.range(0,tau);
@@ -197,7 +197,7 @@ function oakGeometry(level:number,variant:number,sockets?:T.Vector3[]) {
       const a = (i * tau) / 8;
       mesh.stem(elbow.clone().multiplyScalar(0.85), radial(a, thick * 2.9, -0.35), thick * 0.62, 0.05, 5);
     }
-  const limbs=blue?8:11;
+  const limbs=blue?8:13;
   // Stagger the scaffolds around a short, leaning leader. Upper branches
   // leave the trunk higher than the low spreading limbs.
   const leader=fork.clone().add(radial(lean+.8,.48,height*.235));
@@ -207,7 +207,7 @@ function oakGeometry(level:number,variant:number,sockets?:T.Vector3[]) {
   // of light. The evergreen live oak retains its darker, denser foliage.
   function foliage(dryness:number){
     const tint=leaf(dryness);
-    return blue?tint.lerp(new T.Color().setScalar(tint.g),.26):tint.multiplyScalar(.86);
+    return blue?tint.lerp(new T.Color().setScalar(tint.g),.26):tint.multiplyScalar(.62);
   }
   const palette=Array.from({length:12},(_,j)=>foliage(.03+j*.023));
   for(let i=0;i<limbs;i++){
@@ -406,7 +406,7 @@ export function enhancePlantMaterial(
       float isBarkN = 1.0 - smoothstep(1.06, 1.22, diffuseColor.g / max(0.0001, diffuseColor.r));
       if (isBarkN > 0.05) {
         vec3 bN = plantTri(uBarkNrm, vPlantWPos, vPlantWNorm) * 2.0 - 1.0;
-        vec3 bWorld = vec3(bN.x * 0.44, bN.y * 0.20, bN.x * 0.28) * isBarkN;
+        vec3 bWorld = vec3(bN.x * 0.72, bN.y * 0.28, bN.x * 0.45) * isBarkN;
         normal = normalize(normal + (viewMatrix * vec4(bWorld, 0.0)).xyz);
       }
       `
@@ -420,11 +420,10 @@ export function enhancePlantMaterial(
         vec3 vDir = normalize(vViewPosition);
         vec3 sView = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
         float back = pow(max(1e-4, clamp(dot(vDir, -sView), 0.0, 1.0)), 2.6);
-        float wrap = max(0.0, dot(normal, sView) * 0.5 + 0.5);
-        reflectedLight.directDiffuse += uSunCol * diffuseColor.rgb * (back * 1.45 + wrap * 0.42) * leafW;
-        reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.18, 0.22, 0.16) * leafW;
+        reflectedLight.directDiffuse += uSunCol * diffuseColor.rgb * (back * 0.58) * leafW;
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.055, 0.068, 0.048) * leafW;
       } else {
-        reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.11, 0.10, 0.09);
+        reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.065, 0.060, 0.054);
       }
       `
     );

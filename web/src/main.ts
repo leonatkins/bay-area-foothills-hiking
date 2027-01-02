@@ -87,6 +87,9 @@ class BayAreaHikingApp {
   private readonly clock = new THREE.Clock();
   private readonly frustum = new THREE.Frustum();
   private readonly projMatrix = new THREE.Matrix4();
+  private readonly audioCamPos = new THREE.Vector3();
+  private readonly audioCamFwd = new THREE.Vector3();
+  private readonly audioCamUp = new THREE.Vector3();
 
   constructor() {
     this.progression = new ProgressionManager();
@@ -116,11 +119,14 @@ class BayAreaHikingApp {
     this.scene.add(this.camera);
 
     this.controller = new FirstPersonController(this.camera, this.renderer.domElement, {
-      onFootstep: (surface, isJogging) => {
-        this.audio.playFootstep(surface, isJogging);
+      onFootstep: (surface, isJogging, wet) => {
+        this.audio.playFootstep(surface, isJogging, wet);
       },
       onWalkStep: (deltaMeters, deltaMiles, elevFt, dt) => {
         this.progression.onWalkStep(deltaMeters, deltaMiles, elevFt, dt);
+      },
+      onUphillExertion: (intensity) => {
+        this.audio.playUphillBreath(intensity);
       },
     });
     this.controller.setSensitivity(prefs.mouseSensitivity, prefs.invertY);
@@ -243,7 +249,7 @@ class BayAreaHikingApp {
         const doy = dayOfYear(new Date());
         const targetH =
           s.sunPitchDeg > -18
-            ? findGoldenHourDecimalHours(activeTrail.lat, activeTrail.lon, doy, 7.5)
+            ? findGoldenHourDecimalHours(activeTrail.lat, activeTrail.lon, doy, 4.8)
             : findSolarNoonDecimalHours(activeTrail.lat, activeTrail.lon, doy) + 1.25;
         const now = this.weatherClock.getPacificTime();
         this.weatherClock.advanceBenchTime((targetH - now.decimalHours) * 60);
@@ -284,6 +290,17 @@ class BayAreaHikingApp {
           this.binoVignetteEl.classList.add('hidden');
           this.binoVignetteEl.style.opacity = '0';
         }
+        return true;
+      },
+      loadTrailById: async (id: string) => {
+        const t = BAY_AREA_TRAILS.find((x) => x.id === id);
+        if (!t) return false;
+        this.setMode('hiking');
+        this.paperMaps.update(1);
+        this.journal.update(1);
+        this.backpack.update(1);
+        this.handRig.pointerHand.hide();
+        await this.loadTrail(t);
         return true;
       },
     };
@@ -329,6 +346,8 @@ class BayAreaHikingApp {
   private async loadTrail(trail: TrailDefinition): Promise<void> {
     const seq = ++this.loadSeq;
     if (this.activeWorld) {
+      this.audio.updateAircraftAudio(null);
+      this.controller.setDynamicCollider(null);
       this.activeWorld.dispose();
       this.activeWorld = null;
     }
@@ -342,6 +361,7 @@ class BayAreaHikingApp {
     }
     this.activeWorld = world;
     this.controller.setTerrain(world.terrain, world.colliders);
+    this.controller.setDynamicCollider((x, z, r) => world.wildlife.resolveDynamicCollision(x, z, r));
     this.paperMaps.setTrailTerrain(world.terrain);
 
     // Sync Trail Bulletin physical paper stacks with persisted state
@@ -992,6 +1012,11 @@ class BayAreaHikingApp {
     const snap = this.controller.getSnapshot();
 
     if (this.activeWorld) {
+      this.camera.getWorldPosition(this.audioCamPos);
+      this.camera.getWorldDirection(this.audioCamFwd);
+      this.audioCamUp.set(0, 1, 0).applyQuaternion(this.camera.quaternion).normalize();
+      this.audio.updateListener(this.audioCamPos, this.audioCamFwd, this.audioCamUp);
+
       this.activeWorld.update(
         dt,
         elapsed,
@@ -1000,7 +1025,12 @@ class BayAreaHikingApp {
         snap.z,
         pacificTime,
         this.currentWeather,
-        () => this.audio.playHawkCry()
+        (pos) => this.audio.playHawkCry(pos),
+        (sp, pos) => this.audio.playBirdSpeciesCall(sp, pos)
+      );
+
+      this.audio.updateAircraftAudio(
+        this.activeWorld.getLoudestAircraftAudio?.(this.audioCamPos) ?? null
       );
 
       this.audio.updateAmbient(

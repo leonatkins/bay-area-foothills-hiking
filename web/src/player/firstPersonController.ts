@@ -5,8 +5,9 @@ import { CollisionWorld } from '../world/colliders';
 
 export interface ControllerCallbacks {
   onPointerLockChange?: (locked: boolean) => void;
-  onFootstep?: (surface: SurfaceKind, isJogging: boolean) => void;
+  onFootstep?: (surface: SurfaceKind, isJogging: boolean, wet?: boolean) => void;
   onWalkStep?: (deltaMeters: number, deltaMilesDisplay: number, elevationFt: number, dt: number) => void;
+  onUphillExertion?: (intensity: number) => void;
 }
 
 // Tobler’s hiking function, normalized to preserve our chosen flat-ground speeds.
@@ -26,6 +27,9 @@ export class FirstPersonController {
   private readonly domElement: HTMLElement;
   private terrain: TrailTerrain | null = null;
   private colliders: CollisionWorld | null = null;
+  private dynamicCollider:
+    | ((x: number, z: number, r: number) => { x: number; z: number; collided: boolean })
+    | null = null;
   private callbacks: ControllerCallbacks;
 
   private pos = new THREE.Vector3(0, 2, 0);
@@ -58,6 +62,7 @@ export class FirstPersonController {
   private stepOverLift = 0;
   private lastStepHalfCycle = 0;
   private distanceWalkedMeters = 0;
+  private uphillExertionTimer = 0;
 
   constructor(
     camera: THREE.PerspectiveCamera,
@@ -77,6 +82,13 @@ export class FirstPersonController {
     this.terrain = terrain;
     this.colliders = colliders;
     this.distanceWalkedMeters = 0;
+    this.uphillExertionTimer = 0;
+  }
+
+  public setDynamicCollider(
+    fn: ((x: number, z: number, r: number) => { x: number; z: number; collided: boolean }) | null
+  ): void {
+    this.dynamicCollider = fn;
   }
 
   public setSensitivity(sens: number, invertY: boolean): void {
@@ -136,6 +148,7 @@ export class FirstPersonController {
 
   public sitOnBench(seatPos: THREE.Vector3, lookDirX: number, lookDirZ: number): void {
     this.isSeated = true;
+    this.uphillExertionTimer = 0;
     this.pos.set(seatPos.x, seatPos.y, seatPos.z);
     this.yaw = Math.atan2(-lookDirX, -lookDirZ);
     this.pitch = -0.02;
@@ -146,13 +159,18 @@ export class FirstPersonController {
   public standUpFromBench(): void {
     if (!this.isSeated) return;
     this.isSeated = false;
-    // Step 1.3m forward off the bench seat and resolve clear of bench collider
+    // Step 1.3m forward off the bench seat and resolve clear of bench & dynamic colliders
     const fx = -Math.sin(this.yaw);
     const fz = -Math.cos(this.yaw);
     let sx = this.pos.x + fx * 1.3;
     let sz = this.pos.z + fz * 1.3;
     if (this.colliders) {
       const res = this.colliders.resolvePosition(sx, sz, 0.45);
+      sx = res.x;
+      sz = res.z;
+    }
+    if (this.dynamicCollider) {
+      const res = this.dynamicCollider(sx, sz, 0.45);
       sx = res.x;
       sz = res.z;
     }
@@ -174,6 +192,7 @@ export class FirstPersonController {
   ): void {
     if (!this.terrain) return;
     this.isSeated = false;
+    this.uphillExertionTimer = 0;
     this.currentEyeHeight = this.standingEyeHeight;
     const groundY = this.terrain.getHeight(x, z);
     this.pos.set(x, groundY, z);
@@ -240,6 +259,7 @@ export class FirstPersonController {
     let moving = false;
     let speedFactor = 0;
     let isJogging = false;
+    let activeSlope = 0;
 
     if (this.moveEnabled && !this.isSeated) {
       const turnSpeed = 1.85;
@@ -333,9 +353,14 @@ export class FirstPersonController {
           this.terrain.worldHalfSize - 12
         );
 
-        // Smooth physical collision sliding against tree trunks, boulders, buildings, fences & bulletins!
+        // Smooth physical collision sliding against tree trunks, boulders, buildings, fences, bulletins & wildlife!
         if (this.colliders) {
           const resolved = this.colliders.resolvePosition(nextX, nextZ, 0.45);
+          nextX = resolved.x;
+          nextZ = resolved.z;
+        }
+        if (this.dynamicCollider) {
+          const resolved = this.dynamicCollider(nextX, nextZ, 0.45);
           nextX = resolved.x;
           nextZ = resolved.z;
         }
@@ -349,12 +374,29 @@ export class FirstPersonController {
           speedFactor = Math.sqrt(speed / this.walkSpeed);
 
           if (moving) {
+            activeSlope = slope;
             const milesDelta = this.terrain.metersToDisplayMiles(moved);
             const elev = this.terrain.heightToElevationFt(this.terrain.getHeight(nextX, nextZ));
             this.callbacks.onWalkStep?.(moved, milesDelta, elev, clampedDt);
           }
         }
       }
+    }
+
+    // Subtle diegetic uphill breath cue after sustained climbing (zero HUD / stamina bar)
+    if (moving && activeSlope > 0.085) {
+      this.uphillExertionTimer += clampedDt * (isJogging ? 1.5 : 1.0);
+      if (this.uphillExertionTimer >= 2.6) {
+        const intensity = THREE.MathUtils.clamp(
+          (activeSlope - 0.085) * 3.2 + (isJogging ? 0.35 : 0.15),
+          0.2,
+          1.0
+        );
+        this.callbacks.onUphillExertion?.(intensity);
+        this.uphillExertionTimer = 0;
+      }
+    } else {
+      this.uphillExertionTimer = Math.max(0, this.uphillExertionTimer - clampedDt * 1.2);
     }
 
     this.stepOverLift *= Math.exp(-8 * clampedDt);
@@ -368,7 +410,7 @@ export class FirstPersonController {
       if (halfCycle !== this.lastStepHalfCycle) {
         this.lastStepHalfCycle = halfCycle;
         const surface = this.terrain.getSurfaceAt(this.pos.x, this.pos.z);
-        this.callbacks.onFootstep?.(surface, isJogging);
+        this.callbacks.onFootstep?.(surface, isJogging, wet);
       }
     } else {
       this.bobPhase = Math.round(this.bobPhase / Math.PI) * Math.PI;

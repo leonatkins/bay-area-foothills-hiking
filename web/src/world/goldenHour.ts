@@ -147,15 +147,19 @@ export function physicalSky(
         vec3 rayleighTint=rayleighSource*vec3(0.56,0.80,1.38);
         vec3 sky=3.1*loss*(rayleighTint*molecular+0.42*mieSource*min(aerosol,14.0)*air.x);
         sky=mix(sky,scattered*(.29+.24*horizon),.74*(1.-air.x));
-        float goldenGlow=(1.-smoothstep(0.05,0.28,sunDirection.y))*(1.-nightFactor);
-        vec3 hColor=mix(haze,grazing,0.18+0.62*glow+0.35*goldenGlow)*mix(0.62,0.82,goldenGlow);
-        sky=mix(sky,hColor,horizon*mix(0.34,0.68,1.-air.x));
-        sky+=vec3(1.15,0.52,0.14)*goldenGlow*horizon*(0.32+0.55*glow);
-        // The sun subtends about 0.53 degrees. Soften its edge by a pixel.
+        float goldenGlow=(1.-smoothstep(0.03,0.30,sunDirection.y))*(1.-nightFactor);
+        vec3 hColor=mix(haze,grazing,0.18+0.62*glow+0.35*goldenGlow)*mix(0.62,0.88,goldenGlow);
+        sky=mix(sky,hColor,horizon*mix(0.32,0.68,1.-air.x));
+        float goldenArc=exp(-altitude*2.1);
+        sky+=vec3(1.25,0.54,0.14)*goldenGlow*goldenArc*(0.28+0.85*pow(max(1e-4,mu),2.5));
+        // Soft physical solar disk with realistic Mie corona/halo (no harsh white pinpoint dot).
         float angle=length(v-sunDirection);
-        float aa=max(fwidth(angle)*.5,.0001);
+        float aa=max(fwidth(angle)*.8,.0005);
         float daySunVis=smoothstep(-.05,.04,sunDirection.y);
-        sky+=sunlight*air.x*daySunVis*(1.-smoothstep(.00465-aa,.00465+aa,angle))*4.;
+        float limb=1.-0.38*clamp(angle/0.011,0.,1.);
+        float disk=1.-smoothstep(.0082-aa,.0082+aa,angle);
+        float halo=exp(-angle*26.0)*1.35+exp(-angle*7.5)*0.42;
+        sky+=sunlight*air.x*daySunVis*(disk*3.2*limb+halo*mix(1.0,1.45,goldenGlow));
         sky*=skyGain;
         vec3 cloudSky=volume(v,sky,glow*daySunVis);
         vec3 nightCol=mix(vec3(.008,.014,.032),vec3(.024,.036,.064),horizon*.75);
@@ -285,11 +289,11 @@ export function physicalSky(
     const sunElevation = solar.elevationRad;
     direction.copy(solar.dir);
 
-    const dayAmount = T.MathUtils.smoothstep(sunElevation, -0.14, 0.22);
+    const dayAmount = T.MathUtils.smoothstep(sunElevation, -0.14, 0.08);
     isNightFactor = 1 - dayAmount;
     nightUniform.value = isNightFactor;
 
-    const daylightVis = T.MathUtils.smoothstep(sunElevation, -0.1, 0.08);
+    const daylightVis = T.MathUtils.smoothstep(sunElevation, -0.1, 0.06);
     const elevDeg = Math.max(0.5, T.MathUtils.radToDeg(sunElevation));
     const airMass = 1 / (Math.max(0.0087, Math.sin(T.MathUtils.degToRad(elevDeg))) + 0.50572 * (6.07995 + elevDeg) ** -1.6364);
 
@@ -357,30 +361,40 @@ export function physicalSky(
     haze.copy(irradiance).lerp(sunlight, 0.46).lerp(broadband, 0.78 * blocked);
     grazing.copy(sunlight).lerp(haze, 0.84 * blocked);
 
-    // Calibrated sunny California exposure & ~4.5:1 sun-to-fill contrast under AgX Filmic tone mapping.
+    // Calibrated sunny California exposure & ~5.5:1 sun-to-fill contrast under AgX Filmic tone mapping.
     const sinE = Math.max(0.105, Math.sin(T.MathUtils.degToRad(elevDeg)));
     const lightExposure = 3.25 / Math.max(2.45, beamPower * sinE + skyPower);
-    skyGainUniform.value = T.MathUtils.lerp(0.84, 0.52, T.MathUtils.smoothstep(elevDeg, 5, 42));
+    skyGainUniform.value = T.MathUtils.lerp(0.88, 0.52, T.MathUtils.smoothstep(elevDeg, 5, 42));
 
     // Blend smoothly into twilight/moonlight so Night + Headlamp feel authentic.
     sun.color.copy(sunlight).lerp(nightSunCol, isNightFactor);
-    const goldenWarm = (1 - T.MathUtils.smoothstep(elevDeg, 2.5, 15.0)) * (1 - isNightFactor);
+    const goldenWarm = (1 - T.MathUtils.smoothstep(elevDeg, 2.0, 16.0)) * (1 - isNightFactor);
     if (goldenWarm > 0.001) {
-      sun.color.lerp(goldenSunTint, goldenWarm * 0.82);
-      grazing.lerp(goldenHazeTint, goldenWarm * 0.85);
+      sun.color.lerp(goldenSunTint, goldenWarm * 0.90);
+      grazing.lerp(goldenHazeTint, goldenWarm * 0.92);
+      haze.lerp(new T.Color(0.95, 0.54, 0.24), goldenWarm * 0.62 * transmission);
     }
-    sun.intensity = T.MathUtils.lerp(beamPower * lightExposure * 1.48 * transmission * daylightVis, 0.28, isNightFactor);
+    const daySun = Math.max(
+      goldenWarm > 0.1 ? 2.65 * transmission * daylightVis : 0,
+      beamPower * lightExposure * 1.85 * transmission * daylightVis
+    );
+    sun.intensity = T.MathUtils.lerp(daySun, 0.28, isNightFactor);
 
-    fill.color.copy(scattered).lerp(haze, 0.12 + 0.38 * blocked).lerp(nightFillCol, isNightFactor);
+    fill.color.copy(scattered).lerp(haze, 0.12 + 0.38 * blocked);
+    if (goldenWarm > 0.001) {
+      // Keep zenith fill cool twilight blue so shadowed hillsides contrast warmly against amber sunlight.
+      fill.color.lerp(new T.Color(0.28, 0.44, 0.76), goldenWarm * 0.45);
+    }
+    fill.color.lerp(nightFillCol, isNightFactor);
     fill.groundColor
       .copy(fill.color)
       .multiply(ground)
-      .lerp(haze, 0.78 * (1 - isNightFactor))
-      .multiplyScalar(0.84)
+      .lerp(haze, 0.72 * (1 - isNightFactor))
+      .multiplyScalar(0.68)
       .lerp(nightGroundCol, isNightFactor);
     const dayFill = Math.max(
-      0.34 * daylightVis,
-      (skyPower * lightExposure * 0.54 + 0.34 * blocked - 0.25 * opaque) * Math.max(0.18, daylightVis)
+      0.22 * daylightVis,
+      (skyPower * lightExposure * 0.36 + 0.34 * blocked - 0.22 * opaque) * Math.max(0.18, daylightVis)
     );
     fill.intensity = T.MathUtils.lerp(dayFill, 0.22, isNightFactor);
 

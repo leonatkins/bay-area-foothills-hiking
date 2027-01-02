@@ -4,6 +4,7 @@ import { TrailTerrain } from './terrain';
 import { CollisionWorld } from './colliders';
 import { Noise2D, SeededRandom } from '../utils/prng';
 import { materialLibrary } from './materialLibrary';
+import { featherShadow } from './vision';
 
 function mergeGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
   const nonIndexed = geos.map((g) => {
@@ -209,8 +210,10 @@ export interface FoliageSystem {
 export function buildProceduralFoliage(
   terrain: TrailTerrain,
   quality: GraphicsQuality,
-  colliders?: CollisionWorld
+  colliders?: CollisionWorld,
+  opts?: { skipOaksAndGrass?: boolean }
 ): FoliageSystem {
+  const skipOaksAndGrass = Boolean(opts?.skipOaksAndGrass);
   const group = new THREE.Group();
   group.name = 'FoliageGroup';
 
@@ -498,33 +501,40 @@ export function buildProceduralFoliage(
   const grassB = new THREE.Color(cfg.grassColorB);
   const rockBase = new THREE.Color(trail.biome.rockColor);
 
-  // 1. Coast Live Oaks (botanical oak leaf clusters!)
-  const liveOak = createOakBotanicalParts(false);
-  scatterTree(cfg.coastLiveOak, liveOak.trunk, liveOak.leaves, oakTrunkMat, oakLeafMat, {
-    trailClearance: 3.4,
-    landmarkPad: 2.5,
-    scaleMin: 0.9,
-    scaleMax: 1.55,
-    groveThreshold: -0.08,
-    maxSlope: 0.78,
-    sinkY: 0.25,
-    colliderRadius: 0.52,
-    tintFn: () => color.setRGB(rng.range(0.84, 1.08), rng.range(0.88, 1.08), rng.range(0.82, 1.02)),
-  });
+  // 1. Coast Live Oaks (skipped when flagship 4-LOD buildTrailProceduralBrush is active)
+  if (!skipOaksAndGrass) {
+    const liveOak = createOakBotanicalParts(false);
+    scatterTree(cfg.coastLiveOak, liveOak.trunk, liveOak.leaves, oakTrunkMat, oakLeafMat, {
+      trailClearance: 3.4,
+      landmarkPad: 2.5,
+      scaleMin: 0.9,
+      scaleMax: 1.55,
+      groveThreshold: -0.08,
+      maxSlope: 0.78,
+      sinkY: 0.25,
+      colliderRadius: 0.52,
+      tintFn: () => color.setRGB(rng.range(0.84, 1.08), rng.range(0.88, 1.08), rng.range(0.82, 1.02)),
+    });
 
-  // 2. Blue Oaks (silver-sage tinted oak leaf clusters)
-  const blueOak = createOakBotanicalParts(true);
-  scatterTree(cfg.blueOak, blueOak.trunk, blueOak.leaves, oakTrunkMat, oakLeafMat, {
-    trailClearance: 3.2,
-    landmarkPad: 2.2,
-    scaleMin: 0.85,
-    scaleMax: 1.45,
-    groveThreshold: -0.18,
-    maxSlope: 0.8,
-    sinkY: 0.22,
-    colliderRadius: 0.44,
-    tintFn: () => color.setRGB(rng.range(0.92, 1.12), rng.range(0.98, 1.14), rng.range(0.94, 1.08)),
-  });
+    // 2. Blue Oaks (silver-sage tinted oak leaf clusters)
+    const blueOak = createOakBotanicalParts(true);
+    scatterTree(cfg.blueOak, blueOak.trunk, blueOak.leaves, oakTrunkMat, oakLeafMat, {
+      trailClearance: 3.2,
+      landmarkPad: 2.2,
+      scaleMin: 0.85,
+      scaleMax: 1.45,
+      groveThreshold: -0.18,
+      maxSlope: 0.8,
+      sinkY: 0.22,
+      colliderRadius: 0.44,
+      tintFn: () => color.setRGB(rng.range(0.92, 1.12), rng.range(0.98, 1.14), rng.range(0.94, 1.08)),
+    });
+  }
+
+  featherShadow(redwoodTrunkMat);
+  featherShadow(redwoodFrondMat);
+  featherShadow(fernMat);
+  featherShadow(boulderMat);
 
   // 3. Coast Redwoods (feathery alpha-tested needle-spray boughs!)
   const redwood = createRedwoodBotanicalParts();
@@ -540,16 +550,18 @@ export function buildProceduralFoliage(
     tintFn: () => color.setRGB(rng.range(0.86, 1.06), rng.range(0.9, 1.08), rng.range(0.86, 1.04)),
   });
 
-  // 4. Chaparral / Coyote Brush leafy shrubs
-  scatterPlant(cfg.chaparral, createCrossedPlantGeometry(1.75, 1.45, 3), chaparralMat, {
-    trailClearance: 1.4,
-    landmarkPad: 1.0,
-    scaleMin: 0.7,
-    scaleMax: 1.45,
-    groveThreshold: -0.22,
-    sinkY: 0.1,
-    colorFn: () => color.setRGB(rng.range(0.86, 1.1), rng.range(0.88, 1.1), rng.range(0.84, 1.04)),
-  });
+  // 4. Chaparral / Coyote Brush leafy shrubs (legacy fallback only)
+  if (!skipOaksAndGrass) {
+    scatterPlant(cfg.chaparral, createCrossedPlantGeometry(1.75, 1.45, 3), chaparralMat, {
+      trailClearance: 1.4,
+      landmarkPad: 1.0,
+      scaleMin: 0.7,
+      scaleMax: 1.45,
+      groveThreshold: -0.22,
+      sinkY: 0.1,
+      colorFn: () => color.setRGB(rng.range(0.86, 1.1), rng.range(0.88, 1.1), rng.range(0.84, 1.04)),
+    });
+  }
 
   // 5. Western Sword Ferns (lush in redwood canyons & oak creeks!)
   const fernCount = trail.biome.id === 'redwood-canyon' ? 520 : cfg.redwood > 0 ? 160 : 70;
@@ -564,39 +576,40 @@ export function buildProceduralFoliage(
     colorFn: () => color.setRGB(rng.range(0.88, 1.1), rng.range(0.92, 1.12), rng.range(0.85, 1.02)),
   });
 
-  // 6. California Wild-Oat Grass Blades (real swaying alpha-tested blades!)
-  scatterPlant(cfg.grass, createCrossedPlantGeometry(1.25, 0.92, 3), grassMat, {
-    trailClearance: 0.45,
-    landmarkPad: 0.2,
-    scaleMin: 0.72,
-    scaleMax: 1.45,
-    scalable: true,
-    sinkY: 0.06,
-    colorFn: () =>
-      color.copy(grassA).lerp(grassB, rng.next()).offsetHSL(0, 0, rng.range(-0.05, 0.06)),
-  });
+  // 6-7. Legacy card grass & wildflowers (skipped when flagship addMeadow is active!)
+  if (!skipOaksAndGrass) {
+    scatterPlant(cfg.grass, createCrossedPlantGeometry(1.25, 0.92, 3), grassMat, {
+      trailClearance: 0.45,
+      landmarkPad: 0.2,
+      scaleMin: 0.72,
+      scaleMax: 1.45,
+      scalable: true,
+      sinkY: 0.06,
+      colorFn: () =>
+        color.copy(grassA).lerp(grassB, rng.next()).offsetHSL(0, 0, rng.range(-0.05, 0.06)),
+    });
 
-  // 7. California Poppies & Lupines (real multi-petal wildflowers!)
-  const poppyCount = Math.round(cfg.wildflowers * 0.6);
-  const lupineCount = cfg.wildflowers - poppyCount;
-  scatterPlant(poppyCount, createCrossedPlantGeometry(0.82, 0.62, 2), poppyMat, {
-    trailClearance: 0.55,
-    landmarkPad: 0.2,
-    scaleMin: 0.82,
-    scaleMax: 1.35,
-    scalable: true,
-    sinkY: 0.04,
-    colorFn: () => color.setRGB(rng.range(0.92, 1.08), rng.range(0.92, 1.06), rng.range(0.92, 1.05)),
-  });
-  scatterPlant(lupineCount, createCrossedPlantGeometry(0.76, 0.78, 2), lupineMat, {
-    trailClearance: 0.65,
-    landmarkPad: 0.2,
-    scaleMin: 0.85,
-    scaleMax: 1.4,
-    scalable: true,
-    sinkY: 0.04,
-    colorFn: () => color.setRGB(rng.range(0.9, 1.08), rng.range(0.9, 1.06), rng.range(0.92, 1.08)),
-  });
+    const poppyCount = Math.round(cfg.wildflowers * 0.6);
+    const lupineCount = cfg.wildflowers - poppyCount;
+    scatterPlant(poppyCount, createCrossedPlantGeometry(0.82, 0.62, 2), poppyMat, {
+      trailClearance: 0.55,
+      landmarkPad: 0.2,
+      scaleMin: 0.82,
+      scaleMax: 1.35,
+      scalable: true,
+      sinkY: 0.04,
+      colorFn: () => color.setRGB(rng.range(0.92, 1.08), rng.range(0.92, 1.06), rng.range(0.92, 1.05)),
+    });
+    scatterPlant(lupineCount, createCrossedPlantGeometry(0.76, 0.78, 2), lupineMat, {
+      trailClearance: 0.65,
+      landmarkPad: 0.2,
+      scaleMin: 0.85,
+      scaleMax: 1.4,
+      scalable: true,
+      sinkY: 0.04,
+      colorFn: () => color.setRGB(rng.range(0.9, 1.08), rng.range(0.9, 1.06), rng.range(0.92, 1.08)),
+    });
+  }
 
   // 8. Faceted weathered foothill boulders (solid physical collision!)
   scatterPlant(cfg.boulders, createBoulderGeometry(), boulderMat, {

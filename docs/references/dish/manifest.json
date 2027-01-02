@@ -1,0 +1,73 @@
+{
+  "trailId": "dish",
+  "references": [
+    {
+      "shotId": "02_stanford_dish_46m",
+      "file": "02_stanford_dish_46m.jpg",
+      "lat": 37.410667,
+      "lon": -122.179333,
+      "headingDeg": 195,
+      "elevationM": 135,
+      "fovDeg": 60,
+      "capturedDate": "2011-03-15",
+      "pacificTime": "13:00",
+      "season": "emerald-spring",
+      "weather": "partly-cloudy",
+      "source": "https://commons.wikimedia.org/wiki/File:Palo_Alto_Dish.JPG",
+      "author": "Victorgrigas",
+      "license": "CC0",
+      "poseNote": "GPS verified from Wikimedia EXIF (37.410667, -122.179333). Heading, elevation, FOV, and time inferred from paved trail approach angle and lighting."
+    },
+    {
+      "shotId": "02_stanford_dish_46m",
+      "file": "02b_dish_closeup_structure.jpg",
+      "lat": 37.4085,
+      "lon": -122.1795,
+      "headingDeg": 0,
+      "elevationM": 152,
+      "fovDeg": 70,
+      "capturedDate": "2006-03-11",
+      "pacificTime": "17:19",
+      "season": "emerald-spring",
+      "weather": "clear",
+      "source": "https://commons.wikimedia.org/wiki/File:Radio_telescope_The_Dish.jpg",
+      "author": "Steve Jurvetson from Menlo Park, USA",
+      "license": "CC BY 2.0",
+      "poseNote": "Supplementary close-up structural reference for Dish lattice mesh, tripod struts, receiver cabin, and pale blue-steel truss. GPS/heading/FOV inferred."
+    },
+    {
+      "shotId": "04_ridge_vista_bay",
+      "file": "04_ridge_vista_bay.jpg",
+      "lat": 37.416399,
+      "lon": -122.18014,
+      "headingDeg": 42,
+      "elevationM": 122,
+      "fovDeg": 45,
+      "capturedDate": "2013-01-20",
+      "pacificTime": "15:50",
+      "season": "emerald-winter",
+      "weather": "clear",
+      "source": "https://commons.wikimedia.org/wiki/File:Stanford_Dish_January_2013_001.jpg",
+      "author": "King of Hearts",
+      "license": "CC BY-SA 4.0",
+      "poseNote": "GPS and capture time (2013-01-20 15:50) verified from Wikimedia EXIF. Heading toward Hoover Tower / SF Bay / East Bay ridge inferred (~42\u00b0 NE). Also serves as secondary reference for 05_binoculars_hoover_paloalto framing."
+    },
+    {
+      "shotId": "06_golden_hour_dish",
+      "file": "06_golden_hour_dish.jpg",
+      "lat": 37.411,
+      "lon": -122.178,
+      "headingDeg": 240,
+      "elevationM": 135,
+      "fovDeg": 45,
+      "capturedDate": "2011-01-25",
+      "pacificTime": "07:28",
+      "season": "emerald-winter",
+      "weather": "clear",
+      "source": "https://commons.wikimedia.org/wiki/File:Dish_and_Tower_(5387502871).jpg",
+      "author": "John Loo from Sunnyvale, USA",
+      "license": "CC BY 2.0",
+      "poseNote": "Low-angle golden-light silhouette of the 46m Dish and rolling foothills. Date/time (07:28 sunrise) from Wikimedia EXIF; GPS/heading/FOV inferred. Matches 06/07 lighting mood (low warm sun against cool shadowed grass)."
+    }
+  ]
+}

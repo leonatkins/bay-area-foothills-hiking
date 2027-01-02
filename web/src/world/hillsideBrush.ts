@@ -4,6 +4,8 @@ import { GraphicsQuality } from '../types';
 import { SeededRandom } from '../utils/prng';
 import { SharedDishBundleData } from './sharedAssets';
 import { RealHeightmapTerrain } from './realTerrain';
+import { TrailTerrain } from './terrain';
+import { CollisionWorld } from './colliders';
 import { oakSpray, woodyGeometry, plantMaterial } from './plantGeometry';
 import { featherShadow } from './vision';
 
@@ -245,7 +247,8 @@ export function hillsideBrush(
   container: T.Group,
   bundle: SharedDishBundleData,
   terrain: RealHeightmapTerrain,
-  quality: GraphicsQuality
+  quality: GraphicsQuality,
+  colliders?: CollisionWorld
 ) {
   featherShadow(plantMaterial);
 
@@ -388,6 +391,14 @@ export function hillsideBrush(
     plant(rng.range(-half, half), rng.range(-half, half), rng.range(0.47, 1.14));
   }
 
+  if (colliders) {
+    for (const s of shrubs) {
+      if (s.scale >= 0.88 && terrain.distanceToPaving(s.x, s.z) > 3.2) {
+        colliders.addCircle(s.x, s.z, 0.42 * s.scale);
+      }
+    }
+  }
+
   const sources: T.Vector3[] = [];
   const treeGrove = grove(container, trees, true, quality, sources);
   const shrubGrove = grove(container, shrubs, false, quality);
@@ -406,6 +417,103 @@ export function hillsideBrush(
     },
     dispose() {
       oakCanopyTex.dispose();
+      treeGrove.dispose();
+      shrubGrove.dispose();
+    },
+  };
+}
+
+/**
+ * Generates the exact same flagship 4-LOD procedural Coast Live Oaks, Blue Oaks,
+ * and Coyote Brush thickets for every non-Dish Bay Area Trail, with solid trunk & shrub collisions.
+ */
+export function buildTrailProceduralBrush(
+  container: T.Group,
+  terrain: TrailTerrain,
+  colliders: CollisionWorld,
+  quality: GraphicsQuality
+) {
+  featherShadow(plantMaterial);
+  const trail = terrain.trail;
+  const cfg = trail.biome.foliage;
+  const rng = new SeededRandom(trail.seed ^ 0x2f6e2b);
+  const half = terrain.worldHalfSize - 10;
+  const trailHalfW = trail.biome.trailWidth * 0.5;
+  const trees: PlantSite[] = [];
+  const shrubs: PlantSite[] = [];
+
+  const nearLandmark = (x: number, z: number, pad: number) => {
+    for (const lm of terrain.landmarks) {
+      const r = (lm.def.kind === 'dish' ? 24 : lm.def.kind === 'barn' ? 14 : 9.5) + pad;
+      if (Math.hypot(x - lm.propPos.x, z - lm.propPos.z) < r) return true;
+      if (Math.hypot(x - lm.teleportPos.x, z - lm.teleportPos.z) < 5.5 + pad) return true;
+    }
+    return false;
+  };
+  const slopeAt = (x: number, z: number) => {
+    const e = 1.4;
+    const gx = (terrain.getHeight(x + e, z) - terrain.getHeight(x - e, z)) / (2 * e);
+    const gz = (terrain.getHeight(x, z + e) - terrain.getHeight(x, z - e)) / (2 * e);
+    return Math.hypot(gx, gz);
+  };
+
+  const placeOaks = (count: number, blue: boolean) => {
+    let placed = 0;
+    for (let i = 0; i < count * 12 && placed < count; i++) {
+      const x = rng.range(-half, half);
+      const z = rng.range(-half, half);
+      if (terrain.isInsideWater(x, z, 2.2) || nearLandmark(x, z, 2.5)) continue;
+      if (terrain.queryTrail(x, z).dist < trailHalfW + 3.4) continue;
+      if (slopeAt(x, z) > 0.78) continue;
+      const g = Math.sin(x * 0.021 + z * 0.015) * Math.cos(z * 0.018 - x * 0.012);
+      if (g < -0.15) continue;
+      const scale = rng.range(blue ? 0.85 : 0.9, blue ? 1.38 : 1.48);
+      const variant = blue ? 4 + rng.int(0, 2) : rng.int(0, 3);
+      trees.push({ x, y: terrain.getHeight(x, z), z, scale, yaw: rng.range(0, Math.PI * 2), tone: rng.range(0.76, 1.02), variant });
+      colliders.addCircle(x, z, 0.58 * scale);
+      placed++;
+    }
+  };
+  placeOaks(cfg.coastLiveOak, false);
+  placeOaks(cfg.blueOak, true);
+
+  let sPlaced = 0;
+  for (let i = 0; i < cfg.chaparral * 10 && sPlaced < cfg.chaparral; i++) {
+    const x = rng.range(-half, half);
+    const z = rng.range(-half, half);
+    if (terrain.isInsideWater(x, z, 1.5) || nearLandmark(x, z, 1.2)) continue;
+    const dist = terrain.queryTrail(x, z).dist;
+    if (dist < trailHalfW + 2.1) continue;
+    if (slopeAt(x, z) > 0.88) continue;
+    const scale = rng.range(0.55, 1.18);
+    shrubs.push({
+      x,
+      y: terrain.getHeight(x, z) - 0.07,
+      z,
+      scale,
+      yaw: rng.range(0, Math.PI * 2),
+      tone: rng.range(0.64, 0.98),
+      variant: rng.int(0, 3),
+    });
+    if (scale >= 0.88 && dist > trailHalfW + 3.2) {
+      colliders.addCircle(x, z, 0.42 * scale);
+    }
+    sPlaced++;
+  }
+
+  const sources: T.Vector3[] = [];
+  const treeGrove = grove(container, trees, true, quality, sources);
+  const shrubGrove = grove(container, shrubs, false, quality);
+
+  return {
+    sources,
+    trees: treeGrove.update,
+    shrubs: shrubGrove.update,
+    setQuality(q: GraphicsQuality) {
+      treeGrove.setQuality(q);
+      shrubGrove.setQuality(q);
+    },
+    dispose() {
       treeGrove.dispose();
       shrubGrove.dispose();
     },

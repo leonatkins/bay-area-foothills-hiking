@@ -78,6 +78,12 @@ def capture(url: str, out_dir: Path, args):
             "**/api/sky**",
             lambda route: route.fulfill(status=200, content_type="application/json", body="{}"),
         )
+        page.route(
+            "**/api/aircraft**",
+            lambda route: route.fulfill(
+                status=200, content_type="application/json", body='{"aircraft":[]}'
+            ),
+        )
         page.route("https://fonts.googleapis.com/**", lambda route: route.fulfill(status=200, body=""))
         page.route("https://fonts.gstatic.com/**", lambda route: route.fulfill(status=200, body=""))
 

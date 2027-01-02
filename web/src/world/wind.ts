@@ -94,8 +94,8 @@ export function wind(
       vec3 gView=toCam*inversesqrt(max(1e-6,dot(toCam,toCam)));
       float gDot=clamp(dot(gView,-uSunDir),0.0,1.0);
       float gBack=gDot*gDot*gDot;
-      reflectedLight.directDiffuse+=uSunCol*diffuseColor.rgb*(gBack*0.58+0.22*clamp(dot(gView,uSunDir)*0.5+0.5,0.0,1.0));
-      reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(0.11,0.13,0.09);
+      reflectedLight.directDiffuse+=uSunCol*diffuseColor.rgb*(gBack*0.45);
+      reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(0.052,0.064,0.042);
       `
         );
   };

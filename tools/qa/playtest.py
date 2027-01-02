@@ -31,6 +31,8 @@ def check(url):
                               "wind_speed_10m": 8, "cloud_cover": 44}}))
         page.route("**/api/sky**", lambda route: route.fulfill(
             status=200, content_type="application/json", body="{}"))
+        page.route("**/api/aircraft**", lambda route: route.fulfill(
+            status=200, content_type="application/json", body='{"aircraft":[]}'))
         page.add_init_script("""
             const pending = [];
             window.requestAnimationFrame = cb => pending.push(cb);

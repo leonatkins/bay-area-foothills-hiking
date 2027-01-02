@@ -3,10 +3,10 @@ import { WeatherCondition } from '../types';
 import { buildPointingRightArm } from './humanArm';
 
 /**
- * Anatomically sculpted right pointing hand + full 0.42 m forearm modeled after real hand
- * photography (continuous lofted wrist/palm/fingers, dorsal extensor tendons, conforming
- * curved fingernails, rolled olive-canvas hiking cuff extending off bottom-right edge).
- * Local origin (0, 0, 0) sits right at the pad of the pointing index fingertip.
+ * Anatomically sculpted right pointing hand + full continuous forearm/upper-arm extending
+ * seamlessly off the bottom-right edge (continuous C2-lofted palm/wrist/forearm/elbow/upper-arm,
+ * smoothly seated fingers, dorsal extensor tendons, curved fingernails, rolled olive-canvas cuff).
+ * Local origin (0, 0, 0) stays pinned at the pad of the pointing index fingertip at all tilt angles.
  */
 export class PointerHand3D {
   public readonly group = new THREE.Group();
@@ -30,8 +30,19 @@ export class PointerHand3D {
 
   public update(dt: number): void {
     if (!this.group.visible) return;
-    const t = Math.min(1, dt * 16);
+    const t = 1 - Math.exp(-18 * Math.min(Math.max(dt, 0), 0.05));
     this.group.position.lerp(this.targetPos, t);
+    const dx = this.group.position.x - 0.15;
+    const dy = this.group.position.y - (-0.18);
+    // Smooth right-shoulder-anchored tilt pivoting around the index fingertip at local (0, 0, 0):
+    // reaching extreme top-left angles the forearm toward the right shoulder (+X, -Y) while keeping
+    // the upper-arm sleeve ahead of the near-clip plane and exiting cleanly off bottom-right.
+    const targetRotZ = THREE.MathUtils.clamp(-dx * 0.42 - dy * 0.16, -0.34, 0.36);
+    const targetRotX = THREE.MathUtils.clamp(dy * 0.34, -0.20, 0.28);
+    const targetRotY = THREE.MathUtils.clamp(-dx * 0.22, -0.18, 0.22);
+    this.group.rotation.x += (targetRotX - this.group.rotation.x) * t;
+    this.group.rotation.y += (targetRotY - this.group.rotation.y) * t;
+    this.group.rotation.z += (targetRotZ - this.group.rotation.z) * t;
   }
 }
 

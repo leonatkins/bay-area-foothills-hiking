@@ -5,6 +5,7 @@ import { getLiveBayAreaSeason } from '../weather/season';
 import { leaf } from './goldenHour';
 import { grassGeometry, seedHead, wildflower } from './grassland';
 import { RealHeightmapTerrain } from './realTerrain';
+import { TrailTerrain } from './terrain';
 
 function meadowConfigForQuality(q: GraphicsQuality) {
   switch (q) {
@@ -32,7 +33,7 @@ export interface MeadowSystem {
 
 export function addMeadow(
   container: T.Group,
-  terrain: RealHeightmapTerrain,
+  terrain: TrailTerrain,
   grass: T.Material,
   quality: GraphicsQuality,
   mask?: Uint8Array
@@ -51,9 +52,14 @@ export function addMeadow(
     wildflower(false),
   ];
 
-  const size = terrain.worldHalfSize * 2 > 1800 ? 2016 : Math.round(terrain.worldHalfSize * 2);
+  const isReal = terrain instanceof RealHeightmapTerrain;
+  const size = Math.round(terrain.worldHalfSize * 2);
   const half = size / 2;
-  const height = (x: number, z: number) => terrain.meshHeight(x, z);
+  const height = (x: number, z: number) => (isReal ? terrain.meshHeight(x, z) : terrain.getHeight(x, z));
+  const distToPath = (x: number, z: number) =>
+    isReal
+      ? terrain.distanceToPaving(x, z)
+      : terrain.queryTrail(x, z).dist - terrain.trail.biome.trailWidth * 0.5;
   const season = getLiveBayAreaSeason();
   // Season greenness shifts dryness from emerald winter/spring (low dry) to golden summer/fall (high dry).
   const seasonDryBias = (1 - season.greenness) * 0.44 - 0.16;
@@ -62,11 +68,13 @@ export function addMeadow(
   const edge = 12;
   const keyOf = (x: number, z: number) => x * 1024 + z;
 
-  // Generate dense verge shoulder points right outside the paved Trail edge so asphalt transitions organically.
+  // Generate dense verge shoulder points right outside the trail edge so path transitions organically.
   const shoulders = new Map<number, T.Vector3[]>();
   const vergeRng = new SeededRandom(941);
   const samples = terrain.samples;
-  for (let i = 0; i < samples.length; i++) {
+  const segCount = terrain.trail.isLoop ? samples.length : Math.max(0, samples.length - 1);
+  const vergeBase = terrain.trail.biome.trailWidth * 0.5 + 0.12;
+  for (let i = 0; i < segCount; i++) {
     const a = samples[i];
     const b = samples[(i + 1) % samples.length];
     const dx = b.x - a.x;
@@ -83,11 +91,11 @@ export function addMeadow(
       for (const sign of [-1, 1]) {
         for (let k = 0; k < 24; k++) {
           const fringe = 0.108 * Math.sin((i * 2 + m) * 1.8 + sign) + 0.056 * Math.cos((i * 2 + m) * 0.63 + sign * 2);
-          const off = sign * (2.12 + fringe + ((k + vergeRng.next()) / 24) ** 1.35 * 4.9);
+          const off = sign * (vergeBase + fringe + ((k + vergeRng.next()) / 24) ** 1.35 * 4.9);
           const along = vergeRng.next() * 2;
           const qx = px + sideX * off + dirX * along;
           const qz = pz + sideZ * off + dirZ * along;
-          if (terrain.distanceToPaving(qx, qz) <= 0.25) continue;
+          if (distToPath(qx, qz) <= 0.25 || terrain.isInsideWater(qx, qz, 0.8)) continue;
           const key = keyOf(Math.floor(qx / edge), Math.floor(qz / edge));
           let list = shoulders.get(key);
           if (!list) {
@@ -148,7 +156,7 @@ export function addMeadow(
       const detail = new SeededRandom(key + 822);
       const plant = (x: number, z: number, scale: number) => {
         if (Math.abs(x) >= half || Math.abs(z) >= half) return;
-        if (terrain.distanceToPaving(x, z) <= 0.25) return;
+        if (distToPath(x, z) <= 0.25 || terrain.isInsideWater(x, z, 0.8)) return;
         const wave = Math.sin(x * 0.31 + z * 0.1) * Math.cos(z * 0.46 - x * 0.12);
         const y = height(x, z);
         // North-facing slopes (rising southward) retain more moisture.
