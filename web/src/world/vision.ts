@@ -416,7 +416,7 @@ export function vision(
       vec3 sourceColor=texture2D(source,st).rgb;
       if(!(sourceColor.r>=0.0 && sourceColor.g>=0.0 && sourceColor.b>=0.0)) sourceColor=diffuse;
 
-      // Optical Binoculars foreground DoF 2-ring 16-tap circular bokeh (softens near oaks/ridges < 260m while infinity stays crisp) + edge CA
+      // Depth-aware Optical Binoculars foreground DoF 2-ring 16-tap circular bokeh (feathers foreground twigs cleanly over razor-sharp Hoover Tower) + edge CA
       if(uBinoOptical>.01){
         vec2 rad=(st-0.5);
         float edgeR=clamp(length(rad)*2.0,0.0,1.0);
@@ -424,26 +424,48 @@ export function vision(
         vec2 caDir=rad*ca;
         sourceColor.r=texture2D(source,clamp(st+caDir,0.0,1.0)).r;
         sourceColor.b=texture2D(source,clamp(st-caDir,0.0,1.0)).b;
-        if(!isSky && distanceM<420.0){
-          float blurAmt=(1.0-smoothstep(85.0,420.0,distanceM))*uBinoOptical;
-          vec2 px=vec2(14.5*blurAmt*(viewport.y/450.0))/viewport;
-          vec3 sum=sourceColor*0.9;
-          float wSum=0.9;
-          // Inner ring (6 taps at 0.48x radius)
-          for(int i=0;i<6;i++){
-            float a=float(i)*1.0471976;
-            vec2 dir=vec2(cos(a),sin(a));
-            sum+=texture2D(source,clamp(st+dir*0.48*px,0.0,1.0)).rgb*1.05;
-            wSum+=1.05;
-          }
-          // Outer ring (10 taps at 1.0x radius)
-          for(int j=0;j<10;j++){
-            float a=float(j)*0.62831853+0.31415926;
-            vec2 dir=vec2(cos(a),sin(a));
-            sum+=texture2D(source,clamp(st+dir*px,0.0,1.0)).rgb*0.95;
-            wSum+=0.95;
-          }
-          sourceColor=mix(sourceColor,sum/wSum,clamp(blurAmt*1.02,0.0,0.97));
+        float fgCenter=isSky?0.0:(1.0-smoothstep(65.0,380.0,distanceM))*uBinoOptical;
+        vec2 px=vec2(13.5*uBinoOptical*(viewport.y/450.0))/viewport;
+        vec3 fgSum=sourceColor*fgCenter*0.9;
+        float fgW=fgCenter*0.9;
+        vec3 allSum=sourceColor*0.9;
+        float allW=0.9;
+        float totalRingW=0.9;
+        // Inner ring (6 taps at 0.48x radius)
+        for(int i=0;i<6;i++){
+          float a=float(i)*1.0471976;
+          vec2 uvTap=clamp(st+vec2(cos(a),sin(a))*0.48*px,0.0,1.0);
+          vec3 tapCol=texture2D(source,uvTap).rgb;
+          float dTap=texture2D(depthMap,uvTap).r;
+          float fgTap=dTap>=0.99999?0.0:(1.0-smoothstep(65.0,380.0,localDepth(uvTap)))*uBinoOptical;
+          float rw=1.05;
+          totalRingW+=rw;
+          allSum+=tapCol*rw;
+          allW+=rw;
+          fgSum+=tapCol*fgTap*rw;
+          fgW+=fgTap*rw;
+        }
+        // Outer ring (10 taps at 1.0x radius)
+        for(int j=0;j<10;j++){
+          float a=float(j)*0.62831853+0.31415926;
+          vec2 uvTap=clamp(st+vec2(cos(a),sin(a))*px,0.0,1.0);
+          vec3 tapCol=texture2D(source,uvTap).rgb;
+          float dTap=texture2D(depthMap,uvTap).r;
+          float fgTap=dTap>=0.99999?0.0:(1.0-smoothstep(65.0,380.0,localDepth(uvTap)))*uBinoOptical;
+          float rw=0.95;
+          totalRingW+=rw;
+          allSum+=tapCol*rw;
+          allW+=rw;
+          fgSum+=tapCol*fgTap*rw;
+          fgW+=fgTap*rw;
+        }
+        if(fgCenter>0.01){
+          // Center lies on foreground oak/hill: smoothly blend gathered circular bokeh
+          sourceColor=mix(sourceColor,allSum/allW,clamp(fgCenter*1.02,0.0,0.96));
+        } else if(fgW>0.05){
+          // Center is sharp distant background adjacent to out-of-focus foreground twig: feather translucent fgScatter
+          float fgScatter=clamp((fgW/totalRingW)*1.25,0.0,0.82);
+          sourceColor=mix(sourceColor,fgSum/max(fgW,1e-4),fgScatter);
         }
       }
 

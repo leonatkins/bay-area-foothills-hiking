@@ -207,13 +207,13 @@ function getProceduralSkinMaps(): ProceduralSkinMaps | null {
       const h = 0.5 + (microGrain - 0.5) * 0.32 - (1 - crease) * 0.68;
       height[y * size + x] = h;
 
-      // Natural sunlit California hiker skin tone (rich matte warm tan, zero waxy pale plastic!)
-      const warmShift = (mottle - 0.5) * 26;
-      const freckle = microGrain > 0.80 ? (microGrain - 0.80) * 85 : 0;
-      const shade = 0.86 + 0.14 * crease;
-      const r = THREE.MathUtils.clamp(Math.round((204 + warmShift * 0.95 - freckle * 0.72) * shade), 0, 255);
-      const g = THREE.MathUtils.clamp(Math.round((154 + warmShift * 0.58 - freckle * 0.95) * shade), 0, 255);
-      const b = THREE.MathUtils.clamp(Math.round((122 + warmShift * 0.36 - freckle * 1.15) * shade), 0, 255);
+      // Natural sunlit California hiker skin tone (rich matte warm tan w/ subsurface depth, zero waxy plastic!)
+      const warmShift = (mottle - 0.5) * 30;
+      const freckle = microGrain > 0.79 ? (microGrain - 0.79) * 92 : 0;
+      const shade = 0.84 + 0.16 * crease;
+      const r = THREE.MathUtils.clamp(Math.round((196 + warmShift * 0.98 - freckle * 0.72) * shade), 0, 255);
+      const g = THREE.MathUtils.clamp(Math.round((146 + warmShift * 0.58 - freckle * 0.95) * shade), 0, 255);
+      const b = THREE.MathUtils.clamp(Math.round((114 + warmShift * 0.36 - freckle * 1.15) * shade), 0, 255);
 
       const idx = (y * size + x) * 4;
       albImg.data[idx] = r;
@@ -221,11 +221,11 @@ function getProceduralSkinMaps(): ProceduralSkinMaps | null {
       albImg.data[idx + 2] = b;
       albImg.data[idx + 3] = 255;
 
-      // Matte epidermal roughness: ~0.79-0.91 (drier in pores/creases, soft matte skin overall)
+      // Matte epidermal roughness: ~0.80-0.92 (drier in pores/creases, soft matte living skin)
       const roughVal = THREE.MathUtils.clamp(
-        Math.round((0.80 + (1 - crease) * 0.14 + (0.5 - microGrain) * 0.08) * 255),
-        186,
-        245
+        Math.round((0.81 + (1 - crease) * 0.14 + (0.5 - microGrain) * 0.08) * 255),
+        190,
+        246
       );
       roughImg.data[idx] = roughVal;
       roughImg.data[idx + 1] = roughVal;
@@ -235,7 +235,7 @@ function getProceduralSkinMaps(): ProceduralSkinMaps | null {
   }
 
   // Convert tileable heightfield into a crisp tangent-space micro-bump normal map
-  const strength = 3.6;
+  const strength = 4.2;
   for (let y = 0; y < size; y++) {
     const ym = (y - 1 + size) & 255;
     const yp = (y + 1) & 255;
@@ -384,39 +384,40 @@ function createSkinMaterial(): THREE.MeshStandardMaterial {
       color: 0xffffff,
       map: proc.map,
       normalMap: proc.normalMap,
-      normalScale: new THREE.Vector2(0.76, 0.76),
+      normalScale: new THREE.Vector2(0.88, 0.88),
       roughnessMap: proc.roughnessMap,
-      roughness: 0.96, // multiplied by roughnessMap (~0.80..0.91) -> authentic matte living skin
+      roughness: 0.96, // multiplied by roughnessMap (~0.81..0.92) -> authentic matte living skin
       metalness: 0.0,
       vertexColors: true,
     });
   }
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') {
     return new THREE.MeshStandardMaterial({
-      color: 0xcc9a7a,
-      roughness: 0.80,
+      color: 0xc49272,
+      roughness: 0.82,
       metalness: 0.0,
       vertexColors: true,
     });
   }
   const skinPBR = materialLibrary.getSkin();
   return new THREE.MeshStandardMaterial({
-    color: 0xe6be9e,
+    color: 0xdfb696,
     map: skinPBR.map,
     normalMap: skinPBR.normalMap,
-    normalScale: new THREE.Vector2(0.58, 0.58),
+    normalScale: new THREE.Vector2(0.66, 0.66),
     roughnessMap: skinPBR.roughnessMap,
-    roughness: 0.82,
+    roughness: 0.84,
     metalness: 0.0,
     vertexColors: true,
   });
 }
 
 function createNailMaterial(): THREE.MeshStandardMaterial {
+  // Subtle translucent warm natural nailbed (#d9a994) — never bright chalk-white stickers!
   return new THREE.MeshStandardMaterial({
-    color: 0xf4dfd0,
-    roughness: 0.30,
-    metalness: 0.02,
+    color: 0xd9a994,
+    roughness: 0.44,
+    metalness: 0.0,
     vertexColors: true,
   });
 }
@@ -428,7 +429,7 @@ function createSleeveMaterial(): THREE.MeshStandardMaterial {
       color: 0xffffff,
       map: proc.map,
       normalMap: proc.normalMap,
-      normalScale: new THREE.Vector2(1.45, 1.45),
+      normalScale: new THREE.Vector2(1.48, 1.48),
       roughnessMap: proc.roughnessMap,
       roughness: 0.98,
       metalness: 0.0,
@@ -473,7 +474,7 @@ interface FingerSpec {
 /**
  * Builds a single continuous 28-ring lofted anatomical finger with a deeply seated, sleek
  * metacarpal root collar (keeps adjacent fingers cleanly separated), natural PIP/DIP knuckle
- * contour highlights, soft volar fingertip pad, and conforming saddle-curved fingernail.
+ * contour highlights, soft volar fingertip pad, and conforming natural translucent fingernail.
  */
 function buildFinger(
   spec: FingerSpec,
@@ -493,13 +494,13 @@ function buildFinger(
   const evalFingerTint = (theta: number, jointWarm: number, cleftShade: number, out: THREE.Color) => {
     const dorsal = Math.max(0, Math.sin(theta));
     const sideAO = Math.abs(Math.cos(theta)) * cleftShade;
-    const shadowSide = Math.max(0, -Math.sin(theta)) * 0.12;
+    const shadowSide = Math.max(0, -Math.sin(theta)) * 0.14;
     const warm = jointWarm * (0.45 + 0.55 * dorsal);
-    const dorsalHighlight = dorsal * jointWarm * 0.18;
+    const dorsalHighlight = dorsal * jointWarm * 0.16;
     out.setRGB(
-      1.0 + warm * 0.65 + dorsalHighlight - shadowSide - sideAO,
-      0.975 - warm * 0.14 + dorsalHighlight * 0.5 - shadowSide - sideAO * 1.05,
-      0.945 - warm * 0.24 - shadowSide * 0.9 - sideAO * 1.1
+      1.0 + warm * 0.72 + dorsalHighlight - shadowSide - sideAO,
+      0.955 - warm * 0.18 + dorsalHighlight * 0.45 - shadowSide - sideAO * 1.06,
+      0.92 - warm * 0.28 - shadowSide * 0.9 - sideAO * 1.12
     );
   };
 
@@ -524,7 +525,7 @@ function buildFinger(
       ry,
       v: -frac * 0.08,
       sculpt: (theta) => 1 + 0.03 * Math.cos(4 * theta),
-      tint: (theta, out) => evalFingerTint(theta, 0.025 * (1 - frac), 0.04 * (1 - frac), out),
+      tint: (theta, out) => evalFingerTint(theta, 0.03 * (1 - frac), 0.045 * (1 - frac), out),
     });
   }
 
@@ -532,7 +533,6 @@ function buildFinger(
     const t = i / steps;
     const center = curve.getPoint(t);
     const tangent = curve.getTangent(t).normalize();
-    // Parallel-transport frame stabilization so fingers never twist awkwardly
     const frame = makeFrame(tangent, prevUp);
     prevUp = frame.up.clone();
     lastFrame = frame;
@@ -548,14 +548,13 @@ function buildFinger(
     const linearTaper = 1 - t * 0.27;
     const scale = (linearTaper + pipSwell + dipSwell) * tipRound;
 
-    // Slightly flatter dorsal nail bed near tip, warm rosy knuckle & fingertip tonal modulation
+    // Slightly flatter dorsal nail bed near tip, warm rosy-terracotta knuckle & fingertip modulation
     const flatNail = 1 - smootherstep(t, 0.74, 0.98) * 0.12;
     const knuckleBlush =
-      Math.exp(-(((t - 0.42) / 0.11) ** 2)) * 0.075 +
-      Math.exp(-(((t - 0.72) / 0.105) ** 2)) * 0.055;
-    const tipBlush = smootherstep(t, 0.78, 1.0) * 0.12;
-    // Subtle natural interdigital cleft AO near proximal base so separated fingers read crisply
-    const cleftAO = (1 - smootherstep(t, 0.05, 0.48)) * 0.075;
+      Math.exp(-(((t - 0.42) / 0.11) ** 2)) * 0.095 +
+      Math.exp(-(((t - 0.72) / 0.105) ** 2)) * 0.068;
+    const tipBlush = smootherstep(t, 0.78, 1.0) * 0.13;
+    const cleftAO = (1 - smootherstep(t, 0.05, 0.48)) * 0.09;
 
     rings.push({
       center,
@@ -581,7 +580,7 @@ function buildFinger(
   const fingerMesh = new THREE.Mesh(fingerGeo, skinMat);
   parent.add(fingerMesh);
 
-  // Conforming saddle-curved fingernail on the dorsal (+up) side of distal phalanx
+  // Conforming saddle-curved natural translucent fingernail on the dorsal (+up) side of distal phalanx
   if (spec.hasNail !== false) {
     const nailLenSegs = 6;
     const nailWidSegs = 6;
@@ -597,10 +596,10 @@ function buildFinger(
       const frameIdx = Math.min(frames.length - 1, Math.round(t * steps));
       const frame = frames[frameIdx];
       const tipRound = t > 0.87 ? Math.sqrt(Math.max(0.18, 1 - ((t - 0.87) / 0.135) ** 2)) : 1.0;
-      const halfAngle = (0.6 - Math.abs(u - 0.48) * 0.18) * nScale;
+      const halfAngle = (0.58 - Math.abs(u - 0.48) * 0.18) * nScale;
       const scaleN = (1 - t * 0.27 + 0.035) * tipRound;
-      const rx = spec.baseRx * scaleN * 1.025;
-      const ry = spec.baseRy * scaleN * 0.96 * 1.035;
+      const rx = spec.baseRx * scaleN * 1.018;
+      const ry = spec.baseRy * scaleN * 0.96 * 1.028;
 
       for (let j = 0; j <= nailWidSegs; j++) {
         const w = j / nailWidSegs;
@@ -608,17 +607,17 @@ function buildFinger(
         const pt = center
           .clone()
           .addScaledVector(frame.right, Math.cos(theta) * rx)
-          .addScaledVector(frame.up, Math.sin(theta) * ry + 0.0005);
+          .addScaledVector(frame.up, Math.sin(theta) * ry + 0.0004);
         nailPos.push(pt.x, pt.y, pt.z);
-        // Subtle pale lunula at base, soft rosy nail bed, bright ivory free edge
-        const lunula = Math.exp(-(((u - 0.12) / 0.12) ** 2)) * 0.12;
-        const freeEdge = THREE.MathUtils.smoothstep(u, 0.76, 1.0) * 0.14;
-        const edgeShade = 1 - Math.abs(w - 0.5) * 0.12;
-        nailCol.push(
-          (0.96 + lunula * 0.5 + freeEdge) * edgeShade,
-          (0.87 + lunula + freeEdge * 1.1) * edgeShade,
-          (0.84 + lunula * 1.1 + freeEdge * 1.15) * edgeShade
-        );
+        // Subtle peach-rose translucent nailbed -> gentle pale lunula -> muted warm ivory tip (#e6d4c4)
+        const cuticleShadow = (1 - THREE.MathUtils.smoothstep(u, 0.0, 0.18)) * 0.14;
+        const lunula = Math.exp(-(((u - 0.16) / 0.10) ** 2)) * 0.06;
+        const freeEdge = THREE.MathUtils.smoothstep(u, 0.78, 1.0);
+        const edgeShade = 0.84 + 0.16 * Math.sin(w * Math.PI);
+        const r = (THREE.MathUtils.lerp(0.95, 1.03, freeEdge) + lunula * 0.4 - cuticleShadow) * edgeShade;
+        const g = (THREE.MathUtils.lerp(0.84, 0.98, freeEdge) + lunula * 0.7 - cuticleShadow) * edgeShade;
+        const b = (THREE.MathUtils.lerp(0.79, 0.94, freeEdge) + lunula * 0.8 - cuticleShadow) * edgeShade;
+        nailCol.push(r, g, b);
       }
     }
     const nStride = nailWidSegs + 1;
@@ -727,18 +726,18 @@ function buildRolledSleeve(
   const rx0 = rxFn(tStart);
   const ry0 = ryFn(tStart);
 
-  // Subtle organic cloth-fold ripple around the rolled rim so it never looks like a rigid ellipse cut
+  // Asymmetric organic cloth-fold ripple around the plump rolled cuff rim
   const rimRipple = (theta: number, weight: number) =>
     1 +
     weight *
-      (0.026 * Math.sin(theta * 4 + 0.55) +
-        0.016 * Math.cos(theta * 6 - 1.1) +
-        0.01 * Math.sin(theta * 2 - 0.4));
+      (0.036 * Math.sin(theta * 3 + 0.8) +
+        0.024 * Math.cos(theta * 5 - 1.3) +
+        0.018 * Math.sin(theta * 2 + 0.5));
 
-  // 1. Sealed dark inner cuff contact hugging the bare forearm tightly (ZERO hollow tube gap!)
+  // 1. Sealed dark woven cloth inner hem hugging the bare wrist/forearm tightly (ZERO hollow tube gap!)
   const cavityRings: [number, number, number, number, [number, number, number]][] = [
-    [0.020, rx0 * 0.94, ry0 * 0.94, 0.0, [0.18, 0.20, 0.16]],
-    [0.009, rx0 * 0.99, ry0 * 0.99, 0.15, [0.28, 0.30, 0.25]],
+    [0.022, rx0 * 0.93, ry0 * 0.93, 0.0, [0.14, 0.16, 0.13]],
+    [0.011, rx0 * 0.985, ry0 * 0.985, 0.18, [0.22, 0.24, 0.19]],
   ];
   for (const [offset, rx, ry, ripW, col] of cavityRings) {
     rings.push({
@@ -753,38 +752,38 @@ function buildRolledSleeve(
     });
   }
 
-  // 2. Smooth 7-ring semicircular double-walled rolled hem lip seated flush on the skin (phi = 0..PI):
-  //    Inner contact (+0.003m, r0+0.5mm) -> rounded front cloth nose (-0.0022m) -> outer rolled cuff (+0.003m).
-  const rWall = 0.0052;
-  const rInner = 0.0005;
+  // 2. Plump 7-ring semicircular double-walled rolled cloth lip (rWall = 0.0075 m) seated flush on skin:
+  //    Inner hem (+0.004m, r0+0.4mm) -> plump rounded cloth crest (-0.0035m) -> outer rolled cuff (+0.004m).
+  const rWall = 0.0075;
+  const rInner = 0.0004;
   const lipSteps = 6;
   for (let k = 0; k <= lipSteps; k++) {
     const uLip = k / lipSteps;
     const phi = uLip * Math.PI;
-    const dsOff = 0.003 - rWall * Math.sin(phi);
+    const dsOff = 0.004 - rWall * Math.sin(phi);
     const rAdd = rInner + rWall * (1 - Math.cos(phi));
-    const ripW = 0.25 + 0.75 * Math.sin(phi * 0.5);
-    const lipLight = 0.36 + 0.62 * smootherstep(uLip, 0.0, 0.82);
+    const ripW = 0.28 + 0.72 * Math.sin(phi * 0.5);
+    const lipLight = 0.28 + 0.70 * smootherstep(uLip, 0.0, 0.80);
     rings.push({
       center: cuffCenter.clone().addScaledVector(cuffTangent, dsOff),
       right: cuffFrame.right,
       up: cuffFrame.up,
       rx: rx0 + rAdd,
       ry: ry0 + rAdd,
-      v: uLip * 0.08,
+      v: uLip * 0.10,
       sculpt: (theta) => rimRipple(theta, ripW),
       tint: (theta, out) => {
-        const topBias = 0.90 + 0.13 * Math.sin(theta);
-        const foldMod = 0.032 * Math.sin(theta * 4 + 0.55) * uLip;
+        const topBias = 0.88 + 0.14 * Math.sin(theta);
+        const foldMod = 0.042 * Math.sin(theta * 3 + 0.8) * uLip;
         const c = lipLight * topBias + foldMod;
         out.setRGB(c, c * 1.01, c * 0.96);
       },
     });
   }
 
-  // 3. Rolled cuff band -> folded-back cuff tuck seam -> naturally draped woven upper sleeve
+  // 3. Plump rolled cuff band -> folded-back cuff tuck seam -> naturally draped woven upper sleeve
   const sleeveSpanLen = Math.max(0.05, (tEnd - tStart) * totalLen);
-  const startDs = 0.003;
+  const startDs = 0.004;
   let runUp = cuffFrame.up.clone();
   for (let i = 1; i <= segs; i++) {
     const f = i / segs;
@@ -795,17 +794,17 @@ function buildRolledSleeve(
     const frame = makeFrame(tangent, runUp);
     runUp = frame.up.clone();
 
-    // Thick double-layered rolled cuff across ds=0.003..0.048m, then smooth folded hem step-down
-    // onto the single-layer upper jacket sleeve across ds=0.046..0.074m.
-    const cuffTuck = smootherstep(ds, 0.046, 0.074);
-    const cuffPillow = 0.0014 * Math.sin(THREE.MathUtils.clamp((ds - 0.003) / 0.048, 0, 1) * Math.PI);
-    const clearance = THREE.MathUtils.lerp(rInner + 2 * rWall, 0.0076, cuffTuck) + cuffPillow;
+    // Thick plump double-layered rolled cuff across ds=0.004..0.052m, then smooth folded hem step-down
+    // onto the single-layer upper jacket sleeve across ds=0.050..0.078m.
+    const cuffTuck = smootherstep(ds, 0.050, 0.078);
+    const cuffPillow = 0.0018 * Math.sin(THREE.MathUtils.clamp((ds - 0.004) / 0.050, 0, 1) * Math.PI);
+    const clearance = THREE.MathUtils.lerp(rInner + 2 * rWall, 0.0094, cuffTuck) + cuffPillow;
     const baseRx = rxFn(t) + clearance;
     const baseRy = ryFn(t) + clearance;
 
-    const tuckCreaseAO = Math.exp(-(((ds - 0.060) / 0.011) ** 2)) * 0.16;
-    const rimBlend = 1 - smootherstep(ds, 0.003, 0.052);
-    const drapeBlend = smootherstep(ds, 0.016, 0.088);
+    const tuckCreaseAO = Math.exp(-(((ds - 0.064) / 0.012) ** 2)) * 0.20;
+    const rimBlend = 1 - smootherstep(ds, 0.004, 0.056);
+    const drapeBlend = smootherstep(ds, 0.018, 0.092);
 
     rings.push({
       center,
@@ -813,19 +812,19 @@ function buildRolledSleeve(
       up: frame.up,
       rx: baseRx,
       ry: baseRy,
-      v: 0.08 + ds * 2.4,
+      v: 0.10 + ds * 2.4,
       sculpt: (theta) => {
         const rimW = rimRipple(theta, rimBlend) - 1;
         const folds =
-          (0.040 * Math.sin(theta * 3 + ds * 13.0) + 0.020 * Math.cos(theta * 5 - ds * 16.0)) *
+          (0.044 * Math.sin(theta * 3 + ds * 13.0) + 0.024 * Math.cos(theta * 5 - ds * 16.0)) *
           drapeBlend;
         return 1 + rimW + folds;
       },
       tint: (theta, out) => {
-        const shadow = 0.89 + 0.13 * Math.sin(theta) - tuckCreaseAO;
+        const shadow = 0.88 + 0.14 * Math.sin(theta) - tuckCreaseAO;
         const crease =
-          0.032 * Math.sin(theta * 4 + 0.55) * rimBlend +
-          0.048 * Math.sin(theta * 3 + ds * 13.0) * drapeBlend;
+          0.038 * Math.sin(theta * 3 + 0.8) * rimBlend +
+          0.052 * Math.sin(theta * 3 + ds * 13.0) * drapeBlend;
         out.setRGB(shadow + crease, shadow + crease * 1.01, (shadow + crease) * 0.95);
       },
     });
@@ -906,7 +905,7 @@ function buildCanonicalForearmAndPalm(
       // Smoothly squared palm cross-section fading continuously into oval wrist & round forearm
       const rect = 1 + 0.075 * Math.cos(4 * theta) * palmMask;
       const tendons =
-        dorsal * 0.056 * (0.5 + 0.5 * Math.cos((cx * sign * 3.8 + 0.15) * Math.PI)) * tendonMask;
+        dorsal * 0.058 * (0.5 + 0.5 * Math.cos((cx * sign * 3.8 + 0.15) * Math.PI)) * tendonMask;
       const knuckles = dorsal * knuckleBump * 0.135 * (0.5 + 0.5 * Math.cos(cx * Math.PI * 3.5));
       // Smooth fleshy thenar & hypothenar palm pads (fade to 0 cleanly before wrist!)
       const thenar =
@@ -929,8 +928,8 @@ function buildCanonicalForearmAndPalm(
     const ulnarBump = Math.exp(-(((s - wristS * 1.03) / 0.024) ** 2));
     const tendonMask =
       smootherstep(s, 0.006, 0.028) * (1 - smootherstep(s, wristS * 0.72, wristS * 1.22)) * capFade;
-    // Soft ambient-occlusion shadow cast onto bare forearm skin right where the sealed cloth cuff sits!
-    const cuffShadow = smootherstep(s, sleeveStartS - 0.028, sleeveStartS + 0.004) * 0.30;
+    // Deeper ambient-occlusion cast shadow onto bare forearm skin right where the plump cloth cuff sits!
+    const cuffShadow = smootherstep(s, sleeveStartS - 0.034, sleeveStartS + 0.004) * 0.38;
     // Subtle cool-olive dorsal forearm/wrist vein tint breaking up flat skin shading
     const veinEnv = smootherstep(s, wristS * 0.45, wristS * 1.05) * (1 - smootherstep(s, sleeveStartS - 0.04, sleeveStartS));
 
@@ -938,22 +937,22 @@ function buildCanonicalForearmAndPalm(
       const cx = Math.cos(theta);
       const sy = Math.sin(theta);
       const dorsal = Math.max(0, sy);
-      const underShadow = Math.max(0, -sy) * 0.19;
-      const kBlush = knuckleBump * dorsal * 0.125 + ulnarBump * Math.max(0, cx * sign) * 0.065;
-      const tan = dorsal * 0.075;
+      const underShadow = Math.max(0, -sy) * 0.21;
+      const kBlush = knuckleBump * dorsal * 0.14 + ulnarBump * Math.max(0, cx * sign) * 0.07;
+      const tan = dorsal * 0.08;
       const tendonValley =
-        dorsal > 0.30
-          ? (0.5 - 0.5 * Math.cos((cx * sign * 3.8 + 0.15) * Math.PI)) * 0.082 * tendonMask
+        dorsal > 0.28
+          ? (0.5 - 0.5 * Math.cos((cx * sign * 3.8 + 0.15) * Math.PI)) * 0.095 * tendonMask
           : 0;
       const vein =
         dorsal > 0.42
-          ? Math.exp(-(((cx * sign + 0.18 * Math.sin(s * 24)) / 0.14) ** 2)) * 0.032 * veinEnv
+          ? Math.exp(-(((cx * sign + 0.18 * Math.sin(s * 24)) / 0.14) ** 2)) * 0.036 * veinEnv
           : 0;
       const ao = 1 - cuffShadow;
       out.setRGB(
         (1.0 + kBlush - underShadow - tendonValley - tan * 0.12 - vein * 1.35) * ao,
-        (0.965 - kBlush * 0.22 - underShadow - tendonValley - tan * 0.34 - vein * 0.3) * ao,
-        (0.93 - kBlush * 0.32 - underShadow * 0.9 - tendonValley - tan * 0.50 + vein * 0.45) * ao
+        (0.955 - kBlush * 0.24 - underShadow - tendonValley - tan * 0.35 - vein * 0.3) * ao,
+        (0.915 - kBlush * 0.34 - underShadow * 0.9 - tendonValley - tan * 0.52 + vein * 0.45) * ao
       );
     };
   };
@@ -1187,13 +1186,35 @@ export function buildPointingRightArm(): THREE.Group {
   return root;
 }
 
+/** Soft radial dark contact shadow texture placed beneath the left thumb on the front paper margin. */
+let cachedThumbShadowTex: THREE.CanvasTexture | null = null;
+function getThumbContactShadowTex(): THREE.CanvasTexture | null {
+  if (cachedThumbShadowTex) return cachedThumbShadowTex;
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+  const s = 64;
+  const c = document.createElement('canvas');
+  c.width = s;
+  c.height = s;
+  const ctx = c.getContext?.('2d');
+  if (!ctx) return null;
+  const g = ctx.createRadialGradient(s * 0.5, s * 0.5, 4, s * 0.5, s * 0.5, s * 0.48);
+  g.addColorStop(0, 'rgba(26, 20, 14, 0.52)');
+  g.addColorStop(0.55, 'rgba(26, 20, 14, 0.24)');
+  g.addColorStop(1, 'rgba(26, 20, 14, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, s, s);
+  cachedThumbShadowTex = new THREE.CanvasTexture(c);
+  return cachedThumbShadowTex;
+}
+
 /**
- * Builds the hiker's sculpted left hand + continuous forearm + sealed woven olive-canvas
- * sleeve physically holding the left border of an open paper Trail Map / Regional Map:
- *   - Local origin (0, 0, 0) sits right on the paper's left edge pinch point.
- *   - Broad flat left thumb presses naturally onto the front (+Z) left cream margin (clear of labels).
- *   - Four supporting left fingers cradle solidly behind (-Z) the paper sheet.
- *   - Bare wrist, sealed woven rolled cuff, and upper arm extend seamlessly off bottom-left.
+ * Builds the hiker's sculpted left hand + continuous forearm + plump woven olive-canvas
+ * sleeve physically gripping the left border of an open paper Trail Map / Regional Map
+ * (mounted inward at `(-0.256, -0.062, -0.004)` in PaperMaps3D space):
+ *   - Broad flat left thumb presses physically onto the front (+Z) left map margin (+4.4 cm inward)
+ *     casting a soft contact shadow onto the paper surface.
+ *   - Palm wraps around the exact left paper edge while 4 curled fingers cradle solidly behind (-Z).
+ *   - Bare wrist, plump rolled woven cuff, and upper arm extend seamlessly off bottom-left.
  */
 export function buildMapHoldingLeftHand(): THREE.Group {
   const root = new THREE.Group();
@@ -1210,15 +1231,15 @@ export function buildMapHoldingLeftHand(): THREE.Group {
   //   origin = MCP knuckle center, -Z = fingertips, +Y = dorsal, +X = thumb/radial, -X = pinky/ulnar
   const forearmCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0.0, 0.0, 0.0),         // MCP knuckle line (behind paper)
-    new THREE.Vector3(0.0, -0.002, 0.052),    // mid palm cradling left edge
+    new THREE.Vector3(0.0, -0.002, 0.052),    // mid palm cradling exact left edge
     new THREE.Vector3(0.0, -0.002, 0.100),    // bare left wrist outside left map edge
-    new THREE.Vector3(-0.010, -0.004, 0.21),  // mid forearm (sealed cuff seat)
+    new THREE.Vector3(-0.010, -0.004, 0.21),  // mid forearm (plump cuff seat)
     new THREE.Vector3(-0.036, -0.014, 0.40),  // elbow
     new THREE.Vector3(-0.085, -0.038, 0.66),  // lower upper-arm
     new THREE.Vector3(-0.145, -0.068, 0.96),  // well off bottom-left corner!
   ]);
 
-  // palmT = 0.102 puts wrist waist right at z=0.100m; sleeveStartT = 0.205 places sealed cuff on bottom-left
+  // palmT = 0.102 puts wrist waist right at z=0.100m; sleeveStartT = 0.205 places plump cuff cleanly on bottom-left
   buildCanonicalForearmAndPalm(
     false,
     forearmCurve,
@@ -1236,9 +1257,9 @@ export function buildMapHoldingLeftHand(): THREE.Group {
       // Index supporting rear top margin
       base: new THREE.Vector3(0.026, 0.0, 0.014),
       joints: [
-        new THREE.Vector3(0.027, -0.008, -0.020),
-        new THREE.Vector3(0.027, -0.020, -0.046),
-        new THREE.Vector3(0.026, -0.032, -0.068),
+        new THREE.Vector3(0.027, -0.009, -0.020),
+        new THREE.Vector3(0.027, -0.022, -0.046),
+        new THREE.Vector3(0.026, -0.034, -0.068),
       ],
       baseRx: 0.0088,
       baseRy: 0.0084,
@@ -1251,9 +1272,9 @@ export function buildMapHoldingLeftHand(): THREE.Group {
       // Middle
       base: new THREE.Vector3(0.006, 0.001, 0.014),
       joints: [
-        new THREE.Vector3(0.007, -0.008, -0.023),
-        new THREE.Vector3(0.007, -0.021, -0.052),
-        new THREE.Vector3(0.006, -0.034, -0.074),
+        new THREE.Vector3(0.007, -0.009, -0.023),
+        new THREE.Vector3(0.007, -0.022, -0.052),
+        new THREE.Vector3(0.006, -0.036, -0.074),
       ],
       baseRx: 0.009,
       baseRy: 0.0086,
@@ -1266,9 +1287,9 @@ export function buildMapHoldingLeftHand(): THREE.Group {
       // Ring
       base: new THREE.Vector3(-0.013, -0.0005, 0.016),
       joints: [
-        new THREE.Vector3(-0.014, -0.009, -0.020),
-        new THREE.Vector3(-0.015, -0.021, -0.046),
-        new THREE.Vector3(-0.016, -0.032, -0.064),
+        new THREE.Vector3(-0.014, -0.010, -0.020),
+        new THREE.Vector3(-0.015, -0.022, -0.046),
+        new THREE.Vector3(-0.016, -0.034, -0.064),
       ],
       baseRx: 0.0084,
       baseRy: 0.008,
@@ -1281,9 +1302,9 @@ export function buildMapHoldingLeftHand(): THREE.Group {
       // Pinky
       base: new THREE.Vector3(-0.030, -0.003, 0.020),
       joints: [
-        new THREE.Vector3(-0.033, -0.010, -0.013),
-        new THREE.Vector3(-0.035, -0.020, -0.034),
-        new THREE.Vector3(-0.037, -0.030, -0.050),
+        new THREE.Vector3(-0.033, -0.011, -0.013),
+        new THREE.Vector3(-0.035, -0.021, -0.034),
+        new THREE.Vector3(-0.037, -0.032, -0.050),
       ],
       baseRx: 0.0072,
       baseRy: 0.0069,
@@ -1297,33 +1318,33 @@ export function buildMapHoldingLeftHand(): THREE.Group {
     buildFinger(f, skinMat, nailMat, handGroup);
   }
 
-  // Orthonormal right-handed basis (det = +1) gripping the left border of PaperMaps3D:
+  // Orthonormal right-handed basis (det = +1) physically gripping the left border of PaperMaps3D:
   //   +Z (forearm) -> DOWN (-Y), LEFT (-X), TOWARD camera (+Z) exiting bottom-left
   //   +X (thumb)   -> UP (+Y), FRONT (+Z) pressing broad & flat onto front left map margin
-  //   +Y (dorsal)  -> LEFT (-X), gently UP (+Y), slightly BACK (-Z)
-  const colZ = new THREE.Vector3(-0.52, -0.78, 0.35).normalize();
-  const dorsalHint = new THREE.Vector3(-0.88, 0.34, -0.33).normalize();
+  //   +Y (dorsal)  -> LEFT (-X), gently UP (+Y), BACK (-Z)
+  const colZ = new THREE.Vector3(-0.62, -0.72, 0.32).normalize();
+  const dorsalHint = new THREE.Vector3(-0.82, 0.38, -0.43).normalize();
   const colX = new THREE.Vector3().crossVectors(dorsalHint, colZ).normalize();
   const colY = new THREE.Vector3().crossVectors(colZ, colX).normalize();
   const basis = new THREE.Matrix4().makeBasis(colX, colY, colZ);
   handGroup.quaternion.setFromRotationMatrix(basis);
 
-  // Align thumb's broad dorsal face & thumbnail directly toward the viewer (+Z in map space)
-  // so it rests flat and natural on the front left map border (zero skinny-claw angle!).
+  // Align thumb's broad dorsal face & natural nail directly toward viewer (+Z in map space)
+  // extending firmly inward (+4.4 cm onto the map) so the thumb clearly grips the paper front.
   const viewerInCanon = new THREE.Vector3(colX.z, colY.z, colZ.z).normalize();
   const thumbTip = buildFinger(
     {
       base: new THREE.Vector3(0.018, -0.008, 0.072),
       joints: [
-        new THREE.Vector3(0.036, -0.011, 0.040),
-        new THREE.Vector3(0.043, -0.013, 0.008),
-        new THREE.Vector3(0.044, -0.014, -0.022),
+        new THREE.Vector3(0.036, -0.012, 0.036),
+        new THREE.Vector3(0.045, -0.013, 0.004),
+        new THREE.Vector3(0.048, -0.012, -0.028),
       ],
-      baseRx: 0.0124,
+      baseRx: 0.0126,
       baseRy: 0.0094,
       upHint: viewerInCanon,
       hasNail: true,
-      nailScale: 1.04,
+      nailScale: 1.0,
       rootEmbed: 0.022,
       rootDir: new THREE.Vector3(-0.48, 0.14, 0.86),
     },
@@ -1336,19 +1357,37 @@ export function buildMapHoldingLeftHand(): THREE.Group {
   buildThumbWebBridge(
     [
       new THREE.Vector3(0.018, -0.006, 0.028),
-      new THREE.Vector3(0.027, -0.008, 0.038),
-      new THREE.Vector3(0.035, -0.010, 0.046),
+      new THREE.Vector3(0.028, -0.009, 0.038),
+      new THREE.Vector3(0.036, -0.011, 0.046),
     ],
-    0.011,
+    0.0115,
     0.0064,
     viewerInCanon,
     skinMat,
     handGroup
   );
 
-  // Position handGroup so the broad thumb pad presses naturally onto the front left margin (+3.4cm in, +0.95cm front)
+  // Position handGroup so the thumb pad presses flush onto the front left paper margin (+4.4cm inward)
   const thumbInRoot = thumbTip.clone().applyQuaternion(handGroup.quaternion);
-  handGroup.position.set(0.034, 0.024, 0.0095).sub(thumbInRoot);
+  handGroup.position.set(0.010, 0.020, 0.0055).sub(thumbInRoot);
+
+  // Subtle dark contact shadow decal right on the front paper margin under the gripping left thumb
+  const shadowTex = getThumbContactShadowTex();
+  if (shadowTex) {
+    const shadowMat = new THREE.MeshBasicMaterial({
+      map: shadowTex,
+      transparent: true,
+      opacity: 0.65,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    });
+    const shadowMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.038, 0.068), shadowMat);
+    // Paper surface at mount (-0.256, -0.062) sits at z = -0.0068m -> local z = -0.0028m (+0.8mm in front)
+    shadowMesh.position.set(-0.008, -0.002, -0.0018);
+    shadowMesh.rotation.z = -0.64;
+    root.add(shadowMesh);
+  }
 
   return root;
 }

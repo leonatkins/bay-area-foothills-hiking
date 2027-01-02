@@ -372,59 +372,60 @@ export class RealHeightmapTerrain extends TrailTerrain {
         vec2 uvW = vWorldPos.xz * 0.22;
         vec2 uvA = vWorldPos.xz * 0.34;
 
-        // Crisp Dish aggregate asphalt + fine mineral grit + weathered dark tar cracks + dusty gravel edges
+        // Crisp Dish mineral aggregate asphalt + razor-thin 2..3.5cm hairline sealed cracks + subtle pale tire-track wear
         vec3 asphBase = sampleHex(uAsph, uvA);
-        vec3 asphMicro = texture2D(uAsph, uvA * 5.2).rgb;
-        float warp = fbm2(vWorldPos.xz * 0.42) * 1.35;
-        float crackA = 1.0 - abs(fbm2(vWorldPos.xz * 0.28 + vec2(warp, -warp * 0.7)) * 2.0 - 1.0);
-        float crackB = 1.0 - abs(valNoise(vWorldPos.xz * 0.92 + vec2(-warp, warp)) * 2.0 - 1.0);
-        float tarCrack = max(smoothstep(0.925, 0.985, crackA), smoothstep(0.945, 0.992, crackB) * 0.75) * 0.68;
-        float aggCoarse = (valNoise(vWorldPos.xz * 14.0) - 0.5) * 0.18;
-        float aggFine = (hash22(floor(vWorldPos.xz * 44.0)).x - 0.5) * 0.26;
-        float track = 1.0 - 0.16 * smoothstep(0.92, 0.30, abs(distToPath - 0.74));
-        float edgeDust = smoothstep(uPavedHalfWidth - 0.52, uPavedHalfWidth + 0.04, distToPath + edgeWear) * paving;
-        vec3 cAsph = mix(asphBase, asphMicro, 0.58) * vec3(0.43, 0.44, 0.46) * track * clamp(1.0 - tarCrack + aggCoarse + aggFine, 0.22, 1.35);
+        vec3 asphMicro = texture2D(uAsph, uvA * 5.8).rgb;
+        float cWarp = (fbm2(vWorldPos.xz * 0.85) - 0.5) * 0.65;
+        float cField = fbm2(vWorldPos.xz * 0.42 + vec2(cWarp, -cWarp * 0.8));
+        float cMask = smoothstep(0.46, 0.76, valNoise(vWorldPos.xz * 0.24));
+        float aaCrack = max(fwidth(cField) * 0.9, 0.0042);
+        // Razor-thin hairline crack (~0.02..0.035m wide) with subtle 0.42 dark-charcoal contrast (zero thick tar snakes!)
+        float hairline = (1.0 - smoothstep(0.0028, 0.0028 + aaCrack, abs(cField - 0.5))) * cMask * 0.42;
+        float saltPepper = (hash22(floor(vWorldPos.xz * 56.0)).x - 0.5) * 0.24 + (valNoise(vWorldPos.xz * 22.0) - 0.5) * 0.14;
+        float tireTrack = 1.0 + 0.08 * smoothstep(0.68, 0.16, abs(distToPath - 0.74));
+        float edgeDust = smoothstep(uPavedHalfWidth - 0.48, uPavedHalfWidth + 0.04, distToPath + edgeWear) * paving;
+        vec3 cAsph = mix(asphBase, asphMicro, 0.62) * vec3(0.44, 0.45, 0.47) * tireTrack * clamp(1.0 - hairline + saltPepper, 0.42, 1.32);
 
         vec3 cDirt = sampleHex(uDirt, uvW);
         float pebble = 0.84 + 0.34 * valNoise(vWorldPos.xz * 9.5);
         vec3 cGravel = mix(cDirt * vec3(1.12, 1.04, 0.88), texture2D(uRock, vWorldPos.xz * 1.45).rgb * 1.02, 0.48) * pebble;
-        cAsph = mix(cAsph, cGravel * 0.94, edgeDust * 0.56);
+        cAsph = mix(cAsph, cGravel * 0.94, edgeDust * 0.54);
         vec3 cRock = wBed > 0.02
           ? sampleTriplanar(uRock, vWorldPos, vWorldNorm, 0.14) * (0.88 + 0.14 * valNoise(vWorldPos.xz * 0.6))
           : vec3(0.0);
         vec3 cSilt = sampleHex(uSilt, uvW);
         vec3 cMeadTex = sampleHex(uMead, uvW);
 
-        // Isotropic 2D FBM hillside meadow mixing olive-green grass & dry tawny California straw patches (zero stripe bands!).
+        // Tightly calibrated olive-green & dry tawny California grass matching 3D wild-oat meadow so LOD falloff disappears
         float luma = dot(cMeadTex, vec3(0.299, 0.587, 0.114));
         float broadPatch = fbm2(vWorldPos.xz * 0.018);
         float midPatch = fbm2(vWorldPos.xz * 0.062 + vec2(4.3, 9.1));
-        float clumpNoise = 0.84 + 0.32 * valNoise(vWorldPos.xz * 0.85);
+        float clumpNoise = 0.86 + 0.28 * valNoise(vWorldPos.xz * 0.90);
         float sGreen = smoothstep(0.18, 0.72, uSeasonGreen);
-        // Sun-baked south/west slopes & ridge crests carry more dry tawny straw so distant grass LOD blends invisibly.
         float strawWeight = clamp(
-          (1.0 - sGreen) * 0.75 + smoothstep(0.38, 0.74, broadPatch) * 0.52 + clamp(-vWorldNorm.z * 0.32, 0.0, 0.28),
-          0.14,
-          0.88
+          (1.0 - sGreen) * 0.66 + smoothstep(0.44, 0.80, broadPatch) * 0.38 + clamp(-vWorldNorm.z * 0.24, 0.0, 0.22),
+          0.12,
+          0.78
         );
-        vec3 oliveGrass = vec3(0.115, 0.235, 0.048);
-        vec3 tawnyStraw = vec3(0.365, 0.275, 0.105);
-        vec3 targetMeadow = mix(oliveGrass, tawnyStraw, strawWeight * (0.72 + 0.56 * midPatch));
-        vec3 cMead = targetMeadow * (0.64 + 0.72 * luma) * clumpNoise * (0.86 + 0.28 * midPatch);
+        vec3 oliveGrass = vec3(0.095, 0.195, 0.036);
+        vec3 tawnyStraw = vec3(0.285, 0.215, 0.082);
+        vec3 targetMeadow = mix(oliveGrass, tawnyStraw, strawWeight * (0.76 + 0.48 * midPatch));
+        vec3 cMead = targetMeadow * (0.68 + 0.66 * luma) * clumpNoise * (0.88 + 0.24 * midPatch);
 
         float farOff = smoothstep(3.5, 14.0, distToPath);
         cDirt = mix(cDirt, cMead, 0.82 * smoothstep(0.15, 0.65, uSeasonGreen) * farOff);
 
-        float macro = 0.86 + 0.26 * fbm2(vWorldPos.xz * 0.011 + vec2(17.0, 5.0));
+        float macro = 0.88 + 0.22 * fbm2(vWorldPos.xz * 0.011 + vec2(17.0, 5.0));
         vec3 col = (cAsph * wAsph + cDirt * wDirt + cRock * wBed + cSilt * wSed + cMead * wMead) * mix(macro, 1.0, wAsph);
 
-        // Authentic dark dry oak leaf-litter carpet & canopy shade rings under Coast Live Oaks
+        // Rich mottled dark-brown dry oak leaf-litter carpet & canopy shade wherever oakC > 0.04
         float oakC = texture2D(uOakCanopy, mUV).r;
-        if (oakC > 0.01) {
-          float oakLit = smoothstep(0.06, 0.68, oakC) * (1.0 - paving);
-          float litterMottle = 0.82 + 0.36 * valNoise(vWorldPos.xz * 1.9);
-          col = mix(col, vec3(0.11, 0.082, 0.052) * litterMottle, oakLit * 0.72);
-          col *= (1.0 - oakC * 0.44 * (1.0 - paving * 0.5));
+        if (oakC > 0.04) {
+          float oakLit = smoothstep(0.04, 0.50, oakC) * (1.0 - paving);
+          float leafMottle = 0.70 + 0.52 * valNoise(vWorldPos.xz * 3.6) * (0.76 + 0.48 * valNoise(vWorldPos.xz * 12.5));
+          vec3 oakDuff = vec3(0.10, 0.072, 0.044) * leafMottle;
+          col = mix(col, oakDuff, oakLit * 0.88);
+          col *= (1.0 - oakC * 0.36 * (1.0 - paving * 0.5));
         }
 
         col = mix(col, cGravel, shoulder * 0.82);

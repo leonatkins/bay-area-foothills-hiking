@@ -332,13 +332,13 @@ export function hillsideBrush(
     }
   }
 
-  // Clear grass/poppies under oak root flares (1=bare leaf litter, 2=organic drip-line thinning) and bake 256x256 litter map.
-  const canopyN = 256;
+  // Clear grass/poppies under oak root flares (1=bare leaf litter, 2=organic drip-line thinning) and bake 1024x1024 litter map.
+  const canopyN = 1024;
   const canopyBytes = new Uint8Array(canopyN * canopyN * 4);
   const cellM = size / canopyN;
   for (const t of trees) {
-    const clearR = Math.max(1.8, t.scale * 2.1);
-    const thinR = Math.max(clearR + 1.2, t.scale * 3.4);
+    const clearR = Math.max(2.6, t.scale * 2.8);
+    const thinR = Math.max(clearR + 1.5, t.scale * 4.6);
     const u0 = Math.max(0, Math.floor(t.x + half - thinR));
     const u1 = Math.min(size - 1, Math.ceil(t.x + half + thinR));
     const v0 = Math.max(0, Math.floor(t.z + half - thinR));
@@ -355,7 +355,7 @@ export function hillsideBrush(
         else if (d2 <= thinR2 && mask[idx] === 0) mask[idx] = 2;
       }
     }
-    const litR = t.scale * 4.8;
+    const litR = Math.max(4.4, t.scale * 5.2);
     const cu = (t.x + half) / cellM;
     const cv = (t.z + half) / cellM;
     const cr = litR / cellM;
@@ -369,7 +369,9 @@ export function hillsideBrush(
         const wx = (ix + 0.5) * cellM - half;
         const d = Math.hypot(wx - t.x, wy - t.z) / litR;
         if (d >= 1) continue;
-        const w = Math.round((1 - d * d) * 255);
+        // Full-strength dark leaf litter across inner 55% of canopy ring, feathering softly to drip-line
+        const falloff = d < 0.52 ? 1.0 : 1.0 - ((d - 0.52) / 0.48) ** 2;
+        const w = Math.round(Math.max(0, Math.min(1, falloff)) * 255);
         const o = (iy * canopyN + ix) * 4;
         if (w > canopyBytes[o]) {
           canopyBytes[o] = w;

@@ -243,8 +243,12 @@ export function addMeadow(
       if (isOakThin && rng.next() < 0.72) return;
       if (distToPath(x, z) <= 0.25 || terrain.isInsideWater(x, z, 0.8)) return;
       const wave = Math.sin(x * 0.31 + z * 0.1) * Math.cos(z * 0.46 - x * 0.12);
-      // In deep redwood canyons, leave natural dark needle-duff openings between emerald sedge & ferns
-      if (isRedwoodCanyon && wave < -0.22 && rng.next() < 0.55) return;
+      // On redwood canyon trails (redwood > 40), suppress ~85% of meadow grass so the dark moist
+      // redwood needle-duff forest floor & Sword Ferns dominate instead of a sunny green lawn!
+      if (isRedwoodUnderstory) {
+        const suppressChance = isRedwoodCanyon ? 0.87 : 0.76;
+        if (rng.next() < suppressChance || wave < -0.15) return;
+      }
 
       const y = height(x, z);
       // North-facing slopes (rising southward) retain more moisture.
@@ -255,7 +259,7 @@ export function addMeadow(
       const sp = moisture > 0.64 ? 2 : moisture > 0.04 ? 1 : 0;
       const angle = rng.range(0, Math.PI * 2);
       const baseH = rng.range(0.66, 1.03) + wave * 0.12;
-      const h = (isRedwoodUnderstory ? baseH * (isRedwoodCanyon ? 0.56 : 0.68) : baseH) * (isOakThin ? 0.68 : 1);
+      const h = (isRedwoodUnderstory ? baseH * (isRedwoodCanyon ? 0.42 : 0.56) : baseH) * (isOakThin ? 0.68 : 1);
 
       // Multi-scale domain-warped organic micro-patch field (pow(bloom, 2)) for clustered California poppies
       const macroPatch =

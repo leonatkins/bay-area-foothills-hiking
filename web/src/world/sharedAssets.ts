@@ -244,7 +244,7 @@ export async function buildProceduralRealBayBuildings(): Promise<{
 
     // Skip far buildings near/beyond Bayfront to eliminate pale ghostly silhouettes against water.
     if (Math.hypot(e, n) > 7800) continue;
-    if (anchors.length < 2000 && i % 2 === 0 && e > 320 && e < 5800 && n > 320 && n < 5800) {
+    if (anchors.length < 3600 && e > -1500 && e < 6500 && n > 800 && n < 6000) {
       anchors.push({ e, n, y: baseY });
     }
 
@@ -525,15 +525,16 @@ function buildEastBayDiabloRange(midElevM: number): THREE.Mesh {
           float ridgeDetail = rFbm(vRidgeWPos.xz * 0.00052);
           float gullyDetail = rFbm(vRidgeWPos.xz * 0.00135 + vec2(4.7, -3.1));
           // Rugged sunlit grass spurs vs shadowed oak/chaparral canyon creases
-          float creaseShade = 0.62 + 0.52 * ridgeDetail + 0.24 * (gullyDetail - 0.5);
-          vec3 chaparralTint = mix(vec3(0.085, 0.12, 0.115), vec3(0.24, 0.26, 0.19), smoothstep(0.32, 0.78, ridgeDetail));
-          diffuseColor.rgb = mix(diffuseColor.rgb * creaseShade, chaparralTint * creaseShade, 0.48);
-          float aerial = smoothstep(18.0, 45.0, distKm);
-          float rimSoft = smoothstep(35.0, 46.0, distKm);
-          float valleyMist = exp(-max(0.0, (vRidgeWPos.y + ${midElevM.toFixed(1)}) * 0.0022));
-          vec3 rayleighSlate = mix(vec3(0.24, 0.34, 0.47), vec3(0.36, 0.47, 0.60), rimSoft);
-          float hazeAmt = clamp(aerial * 0.60 + valleyMist * 0.22 + rimSoft * 0.16, 0.0, 0.85);
-          diffuseColor.rgb = mix(diffuseColor.rgb, rayleighSlate, hazeAmt);`
+          float creaseShade = 0.78 + 0.34 * ridgeDetail + 0.16 * (gullyDetail - 0.5);
+          vec3 chaparralTint = mix(vec3(0.24, 0.31, 0.38), vec3(0.42, 0.48, 0.52), smoothstep(0.32, 0.78, ridgeDetail));
+          vec3 ridgeCol = mix(diffuseColor.rgb * 1.45 * creaseShade, chaparralTint * creaseShade, 0.58);
+          float aerial = smoothstep(16.0, 42.0, distKm);
+          float rimSoft = smoothstep(32.0, 46.0, distKm);
+          float valleyMist = exp(-max(0.0, (vRidgeWPos.y + ${midElevM.toFixed(1)}) * 0.0019));
+          // Pale California Rayleigh sky-slate aerial perspective (warmly tinted at golden hour by directional sun!)
+          vec3 rayleighSky = mix(vec3(0.46, 0.58, 0.72), vec3(0.56, 0.67, 0.80), rimSoft);
+          float hazeAmt = clamp(0.38 + aerial * 0.42 + valleyMist * 0.18 + rimSoft * 0.12, 0.38, 0.90);
+          diffuseColor.rgb = mix(ridgeCol, rayleighSky, hazeAmt);`
         )
         .replace(
           '#include <normal_fragment_maps>',
@@ -542,7 +543,7 @@ function buildEastBayDiabloRange(midElevM: number): THREE.Mesh {
           float h0 = rFbm(vRidgeWPos.xz * 0.00068);
           float hx = rFbm((vRidgeWPos.xz + vec2(eps, 0.0)) * 0.00068);
           float hz = rFbm((vRidgeWPos.xz + vec2(0.0, eps)) * 0.00068);
-          vec3 rPerturb = vec3((h0 - hx) * 1.45, 0.0, (h0 - hz) * 1.45);
+          vec3 rPerturb = vec3((h0 - hx) * 1.15, 0.0, (h0 - hz) * 1.15);
           normal = normalize(normal + (viewMatrix * vec4(rPerturb, 0.0)).xyz);`
         );
   };
@@ -553,12 +554,13 @@ function buildEastBayDiabloRange(midElevM: number): THREE.Mesh {
 }
 
 /**
- * Single-draw-call InstancedMesh of crinkled, leaf-textured dark-olive/cypress/oak Palo Alto / Stanford
- * urban forest canopies (r=8..16 m, h=10..18 m) scattered in dense multi-ring clusters around building anchors.
+ * Single-draw-call InstancedMesh of ~14,000 tall overlapping crinkled, leaf-textured dark-olive/cypress/oak
+ * Palo Alto & Stanford urban forest canopies (r=14..24 m, h=16..28 m) concentrated across the valley
+ * so only terracotta roofs and Hoover Tower emerge above a rich continuous dark-green canopy.
  */
 function buildPaloAltoUrbanCanopy(anchors: { e: number; n: number; y: number }[]): THREE.InstancedMesh {
-  const targetCount = 8400;
-  const maxCount = Math.max(1, Math.min(targetCount, anchors.length * 5));
+  const targetCount = 14000;
+  const maxCount = Math.max(1, targetCount);
   // 5 irregular displaced foliage sub-clusters (eliminating smooth gumdrop/sphere silhouettes)
   const lobes: [number, number, number, number, number, number, number][] = [
     [0.0, 0.26, 0.0, 0.54, 0.44, 0.50, 1.3],
@@ -570,7 +572,6 @@ function buildPaloAltoUrbanCanopy(anchors: { e: number; n: number; y: number }[]
   const posArr: number[] = [];
   const nrmArr: number[] = [];
   const uvArr: number[] = [];
-  const tmpV = new THREE.Vector3();
   const tmpN = new THREE.Vector3();
   for (const [ox, oy, oz, sx, sy, sz, seedOff] of lobes) {
     const g = new THREE.IcosahedronGeometry(0.62, 1);
@@ -588,7 +589,6 @@ function buildPaloAltoUrbanCanopy(anchors: { e: number; n: number; y: number }[]
       const py = vy * sy * crinkle + oy;
       const pz = vz * sz * crinkle + oz;
       posArr.push(px, py, pz);
-      tmpV.set(px, py, pz);
       tmpN.set(vx * (1 + 0.35 * (crinkle - 1)), vy * 1.15 + 0.22, vz * (1 + 0.35 * (crinkle - 1))).normalize();
       nrmArr.push(tmpN.x, tmpN.y, tmpN.z);
       const u = (Math.atan2(pz, px) / (Math.PI * 2) + 0.5) * 2.0;
@@ -603,7 +603,7 @@ function buildPaloAltoUrbanCanopy(anchors: { e: number; n: number; y: number }[]
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2));
 
   const leafTex = makeSignTexture('palo-alto-canopy-leaf-256', 256, 256, (ctx) => {
-    ctx.fillStyle = '#5a6a4b';
+    ctx.fillStyle = '#526244';
     ctx.fillRect(0, 0, 256, 256);
     let ls = 0x2468ace;
     const lr = () => {
@@ -611,18 +611,18 @@ function buildPaloAltoUrbanCanopy(anchors: { e: number; n: number; y: number }[]
       return ls / 4294967296;
     };
     // Layered dark-shadow crevices + mid-olive + sunlit leaf dapple clusters
-    for (let i = 0; i < 1400; i++) {
+    for (let i = 0; i < 1600; i++) {
       const cx = lr() * 256;
       const cy = lr() * 256;
-      const rx = 2.5 + lr() * 6.5;
-      const ry = 2.0 + lr() * 5.0;
+      const rx = 2.4 + lr() * 6.0;
+      const ry = 2.0 + lr() * 4.8;
       const shade = lr();
       ctx.fillStyle =
-        shade < 0.38
-          ? 'rgba(26, 36, 20, 0.72)'
-          : shade < 0.78
-            ? 'rgba(78, 96, 58, 0.65)'
-            : 'rgba(132, 148, 96, 0.55)';
+        shade < 0.42
+          ? 'rgba(22, 32, 16, 0.76)'
+          : shade < 0.80
+            ? 'rgba(72, 90, 52, 0.68)'
+            : 'rgba(122, 138, 86, 0.52)';
       ctx.beginPath();
       ctx.ellipse(cx, cy, rx, ry, lr() * Math.PI, 0, Math.PI * 2);
       ctx.fill();
@@ -636,7 +636,7 @@ function buildPaloAltoUrbanCanopy(anchors: { e: number; n: number; y: number }[]
     color: 0xffffff,
     map: leafTex ?? undefined,
     bumpMap: leafTex ?? undefined,
-    bumpScale: 0.45,
+    bumpScale: 0.48,
     roughness: 0.96,
     metalness: 0.0,
   });
@@ -651,40 +651,53 @@ function buildPaloAltoUrbanCanopy(anchors: { e: number; n: number; y: number }[]
     return s / 4294967296;
   };
   let placed = 0;
+  const placeCrown = (e: number, n: number, baseY: number) => {
+    if (placed >= maxCount) return;
+    // Keep Hoover Tower plaza and Stanford Stadium turf clear so architectural silhouettes pop cleanly
+    if (Math.hypot(e - 1112, n - 2109) < 34) return;
+    if (Math.hypot(e - 1624, n - 2886) < 112) return;
+    const r = 14 + rnd() * 10; // 14..24 m overlapping urban forest crowns
+    const h = 16 + rnd() * 12; // 16..28 m tall mature oaks/redwoods/eucalyptus rising above 2-story roofs
+    const isTallCypress = rnd() > 0.72;
+    dummy.position.set(e, baseY + (isTallCypress ? h * 0.44 : h * 0.36), -n);
+    dummy.rotation.set((rnd() - 0.5) * 0.14, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.14);
+    dummy.scale.set(
+      isTallCypress ? r * 0.74 : r,
+      isTallCypress ? h * 1.24 : h,
+      (isTallCypress ? r * 0.74 : r) * (0.82 + rnd() * 0.34)
+    );
+    dummy.updateMatrix();
+    imesh.setMatrixAt(placed, dummy.matrix);
+    // Deep varied California cypress/coast-live-oak/redwood forest greens
+    const shade = 0.74 + rnd() * 0.48;
+    col.setRGB(
+      THREE.MathUtils.clamp((0.022 + rnd() * 0.032) * shade, 0.016, 0.056),
+      THREE.MathUtils.clamp((0.054 + rnd() * 0.048) * shade, 0.044, 0.104),
+      THREE.MathUtils.clamp((0.020 + rnd() * 0.022) * shade, 0.016, 0.044)
+    );
+    imesh.setColorAt(placed, col);
+    placed++;
+  };
+
+  // Multi-ring dense scatter around every captured Stanford / Palo Alto building anchor
+  const perAnchor = anchors.length > 0 ? Math.max(4, Math.min(8, Math.ceil((targetCount * 0.88) / anchors.length))) : 0;
   for (let ai = 0; ai < anchors.length && placed < maxCount; ai++) {
     const a = anchors[ai];
-    // 5 tightly packed multi-ring dark cypress/oak crowns per anchor at authentic 8..16 m scale
-    for (let ring = 0; ring < 5 && placed < maxCount; ring++) {
-      const ang = ring * 1.2566 + rnd() * 1.15;
-      const dist = ring < 2 ? 5 + rnd() * 11 : 12 + rnd() * 20;
-      const e = a.e + Math.cos(ang) * dist;
-      const n = a.n + Math.sin(ang) * dist;
-      // Keep Hoover Tower plaza and Stanford Stadium turf clear so architectural silhouettes pop cleanly
-      if (Math.hypot(e - 1112, n - 2109) < 34) continue;
-      if (Math.hypot(e - 1624, n - 2886) < 112) continue;
-      const r = 8 + rnd() * 8; // 8..16 m natural mature tree crown width
-      const h = 10 + rnd() * 8; // 10..18 m height (mix of spreading oaks & taller cypress/eucalyptus)
-      const isTallCypress = rnd() > 0.78;
-      dummy.position.set(e, a.y + (isTallCypress ? h * 0.44 : h * 0.34), -n);
-      dummy.rotation.set((rnd() - 0.5) * 0.14, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.14);
-      dummy.scale.set(
-        isTallCypress ? r * 0.72 : r,
-        isTallCypress ? h * 1.28 : h,
-        (isTallCypress ? r * 0.72 : r) * (0.82 + rnd() * 0.34)
-      );
-      dummy.updateMatrix();
-      imesh.setMatrixAt(placed, dummy.matrix);
-      // Darker varied Bay Area cypress/coast-live-oak/redwood forest greens (multiplied against leafTex)
-      const shade = 0.78 + rnd() * 0.48;
-      col.setRGB(
-        THREE.MathUtils.clamp((0.024 + rnd() * 0.036) * shade, 0.018, 0.062),
-        THREE.MathUtils.clamp((0.056 + rnd() * 0.049) * shade, 0.048, 0.108),
-        THREE.MathUtils.clamp((0.022 + rnd() * 0.023) * shade, 0.018, 0.046)
-      );
-      imesh.setColorAt(placed, col);
-      placed++;
+    for (let ring = 0; ring < perAnchor && placed < maxCount; ring++) {
+      const ang = (ring / perAnchor) * Math.PI * 2 + rnd() * 0.95;
+      const dist = ring < 2 ? 4 + rnd() * 14 : ring < 4 ? 14 + rnd() * 24 : 24 + rnd() * 38;
+      placeCrown(a.e + Math.cos(ang) * dist, a.n + Math.sin(ang) * dist, a.y);
     }
   }
+  // Fill remaining budget up to ~14,000 across the Stanford / Palo Alto foreground valley floor (in front of Hoover Tower & Campus)
+  while (placed < maxCount && anchors.length > 0) {
+    const base = anchors[Math.floor(rnd() * anchors.length)];
+    const e = base.e + (rnd() - 0.5) * 140;
+    const n = base.n + (rnd() - 0.5) * 140;
+    if (e < -1500 || e > 6500 || n < 800 || n > 6000) continue;
+    placeCrown(e, n, base.y);
+  }
+
   imesh.count = placed;
   imesh.instanceMatrix.needsUpdate = true;
   if (imesh.instanceColor) imesh.instanceColor.needsUpdate = true;
@@ -717,16 +730,18 @@ function stripInnerRadiusTriangles(geo: THREE.BufferGeometry, maxRadius: number)
   return cloned;
 }
 
-/** Merge a list of transformed BufferGeometries (position + normal) into 1 single draw-call geometry. */
+/** Merge a list of transformed BufferGeometries (position + normal + optional uv) into 1 single draw-call geometry. */
 function mergeSimpleGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   let totalVerts = 0;
   let totalIdx = 0;
+  const copyUv = parts.length > 0 && parts.every((p) => Boolean(p.attributes.uv));
   for (const p of parts) {
     totalVerts += p.attributes.position.count;
     totalIdx += p.index ? p.index.count : p.attributes.position.count;
   }
   const pos = new Float32Array(totalVerts * 3);
   const nrm = new Float32Array(totalVerts * 3);
+  const uvs = copyUv ? new Float32Array(totalVerts * 2) : null;
   const idx = new Uint32Array(totalIdx);
   let vOff = 0;
   let iOff = 0;
@@ -734,6 +749,7 @@ function mergeSimpleGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeome
     const pPos = p.attributes.position;
     if (!p.attributes.normal) p.computeVertexNormals();
     const pNrm = p.attributes.normal;
+    const pUv = copyUv ? p.attributes.uv : null;
     for (let i = 0; i < pPos.count; i++) {
       pos[(vOff + i) * 3] = pPos.getX(i);
       pos[(vOff + i) * 3 + 1] = pPos.getY(i);
@@ -741,6 +757,10 @@ function mergeSimpleGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeome
       nrm[(vOff + i) * 3] = pNrm.getX(i);
       nrm[(vOff + i) * 3 + 1] = pNrm.getY(i);
       nrm[(vOff + i) * 3 + 2] = pNrm.getZ(i);
+      if (uvs && pUv) {
+        uvs[(vOff + i) * 2] = pUv.getX(i);
+        uvs[(vOff + i) * 2 + 1] = pUv.getY(i);
+      }
     }
     if (p.index) {
       for (let i = 0; i < p.index.count; i++) idx[iOff++] = p.index.getX(i) + vOff;
@@ -753,6 +773,7 @@ function mergeSimpleGeometries(parts: THREE.BufferGeometry[]): THREE.BufferGeome
   const out = new THREE.BufferGeometry();
   out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   out.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  if (uvs) out.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   out.setIndex(new THREE.BufferAttribute(idx, 1));
   return out;
 }
@@ -1031,79 +1052,59 @@ function enhanceLandmarkMaterial(mat: THREE.MeshStandardMaterial, landmarkName: 
     mat.color.setHex(0xffffff);
     mat.roughness = 0.9;
   } else if (landmarkName === 'landmark_stanford_dish' && m === 'DishAluminum') {
-    // 1024x1024 fine bright silver-galvanized wire screen + thin crisp radial/concentric aluminum ribs (#dde4ea)
-    const tex = makeSignTexture('dish-aluminum-fine-silver-1024', 1024, 1024, (ctx) => {
-      ctx.clearRect(0, 0, 1024, 1024);
-      const cx = 512;
-      const cy = 512;
-
-      // Fine silver-galvanized wire-mesh screen inside perimeter (delicate pores, never thick dark bars)
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, cy, 505, 0, Math.PI * 2);
-      ctx.clip();
-      ctx.strokeStyle = 'rgba(226, 234, 240, 0.72)';
-      ctx.lineWidth = 1.25;
-      for (let p = 0; p <= 1024; p += 10) {
-        ctx.beginPath();
-        ctx.moveTo(p, 0);
-        ctx.lineTo(p, 1024);
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.moveTo(0, p);
-        ctx.lineTo(1024, p);
-        ctx.stroke();
-      }
-      ctx.restore();
-
-      // 18 thin crisp concentric aluminum purlin rings + clean structural outer rim ring
-      for (let k = 1; k <= 18; k++) {
-        const r = 42 + (k / 18) * 462;
-        ctx.strokeStyle = k >= 17 ? '#e8eef3' : '#d6dfe7';
-        ctx.lineWidth = k === 18 ? 6.0 : k === 17 ? 3.2 : k % 3 === 0 ? 2.6 : 1.9;
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
-      // 36 crisp thin primary radial ribs + 36 fine secondary outer ribs
-      for (let i = 0; i < 36; i++) {
-        const a = (i * Math.PI * 2) / 36;
-        ctx.strokeStyle = i % 3 === 0 ? '#e6edf2' : '#d4dde6';
-        ctx.lineWidth = i % 3 === 0 ? 2.8 : 2.1;
-        ctx.beginPath();
-        ctx.moveTo(cx + Math.cos(a) * 34, cy + Math.sin(a) * 34);
-        ctx.lineTo(cx + Math.cos(a) * 505, cy + Math.sin(a) * 505);
-        ctx.stroke();
-
-        const aMid = a + Math.PI / 36;
-        ctx.strokeStyle = '#ccd6e0';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(cx + Math.cos(aMid) * 195, cy + Math.sin(aMid) * 195);
-        ctx.lineTo(cx + Math.cos(aMid) * 505, cy + Math.sin(aMid) * 505);
-        ctx.stroke();
-      }
-
-      // Compact central structural hub plate
-      ctx.fillStyle = '#dde4ea';
-      ctx.beginPath();
-      ctx.arc(cx, cy, 34, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#a2b0bc';
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-    });
-    if (tex) {
-      mat.map = tex;
-      mat.bumpMap = null;
-    }
-    mat.color.setHex(0xdde4ea);
-    mat.alphaTest = 0.28;
-    mat.transparent = false;
+    // Analytical anti-aliased polar wire-mesh & radial/concentric aluminum rib filigree (zero mipmap waffle bloat!)
+    mat.map = null;
+    mat.bumpMap = null;
+    mat.color.setHex(0xeaf0f6);
+    mat.alphaTest = 0;
+    mat.transparent = true;
+    mat.depthWrite = false;
     mat.side = THREE.DoubleSide;
-    mat.roughness = 0.40;
+    mat.roughness = 0.36;
     mat.metalness = 0.44;
+    mat.customProgramCacheKey = () => 'dish-analytical-polar-filigree';
+    mat.onBeforeCompile = (shader) => {
+      shader.vertexShader =
+        `varying vec2 vDishUv;\n` +
+        shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+          vDishUv = uv;`
+        );
+      shader.fragmentShader =
+        `varying vec2 vDishUv;\n` +
+        shader.fragmentShader.replace(
+          '#include <map_fragment>',
+          `#include <map_fragment>
+          vec2 d = vDishUv - vec2(0.5);
+          float r = length(d) * 2.0;
+          float ang = atan(d.y, d.x);
+          vec2 unitDir = d / max(length(d), 1e-4);
+          float fwR = max(fwidth(r), 0.0012);
+          float arcFw = max(length(fwidth(unitDir)) * max(r, 0.06), fwR);
+          float hubMask = 1.0 - smoothstep(0.068 - fwR, 0.068 + fwR, r);
+          float rimMask = smoothstep(0.968 - fwR, 0.968 + fwR, r) * (1.0 - smoothstep(1.0 - fwR, 1.0 + fwR, r));
+          float ringPhase = fract(r * 16.0);
+          float ringDist = min(ringPhase, 1.0 - ringPhase) / 16.0;
+          float ringW = max(0.0024, fwR * 0.62);
+          float ringMask = (1.0 - smoothstep(ringW * 0.35, ringW * 1.15, ringDist)) * step(0.06, r) * step(r, 0.988);
+          float s36 = abs(fract(ang * (36.0 / 6.2831853)) - 0.5) * (6.2831853 / 36.0) * max(r, 0.06);
+          float radW = max(0.0024, arcFw * 0.58);
+          float radMask = (1.0 - smoothstep(radW * 0.35, radW * 1.15, s36)) * step(0.06, r) * step(r, 0.992);
+          float s72 = abs(fract(ang * (36.0 / 6.2831853) + 0.5) - 0.5) * (6.2831853 / 36.0) * max(r, 0.06);
+          float secMask = (1.0 - smoothstep(radW * 0.25, radW * 0.85, s72)) * smoothstep(0.38, 0.44, r) * step(r, 0.992);
+          vec2 meshUV = vDishUv * 128.0;
+          vec2 meshF = abs(fract(meshUV) - 0.5);
+          vec2 fwM = max(fwidth(meshUV), vec2(0.02));
+          vec2 wireXY = 1.0 - smoothstep(vec2(0.41) - fwM, vec2(0.41) + fwM, meshF);
+          float closeWire = max(wireXY.x, wireXY.y);
+          float distFade = smoothstep(0.28, 0.95, max(fwM.x, fwM.y));
+          float wireAlpha = mix(closeWire * 0.70 + 0.12, 0.36, distFade) * (1.0 - smoothstep(0.992, 1.01, r));
+          float ribAlpha = max(max(hubMask, rimMask), max(ringMask * 0.94, max(radMask * 0.95, secMask * 0.76)));
+          diffuseColor.a = clamp(max(ribAlpha, wireAlpha), 0.0, 0.98);
+          diffuseColor.rgb = mix(vec3(0.76, 0.82, 0.87), vec3(0.95, 0.97, 0.99), ribAlpha);`
+        );
+    };
   } else if (landmarkName === 'landmark_stanford_dish' && m === 'SteelDark') {
     // Inner tapered cone is stripped in favor of DishGantryPowderBlue; keep remaining 27.5m perimeter fence posts crisp galvanized steel
     mat.normalMap = null;
@@ -1316,20 +1317,24 @@ export async function buildSharedDishObjectsAndVista(
               '#include <begin_vertex>',
               `#include <begin_vertex>
               vec4 bwTmp = modelMatrix * vec4(transformed, 1.0);
-              float eastFade = smoothstep(17200.0, 20400.0, length(bwTmp.xz)) * step(6000.0, bwTmp.x);
-              transformed.y -= eastFade * 95.0;
+              // Sink far-East flat shoreline ribbon smoothly into the Bay so hazy blue East Bay hills take over cleanly
+              float eastFade = smoothstep(13800.0, 19800.0, length(bwTmp.xz)) * step(5500.0, bwTmp.x);
+              transformed.y -= eastFade * 115.0;
               vBackWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
             );
             shader.fragmentShader = `varying vec3 vBackWPos;\n` + shader.fragmentShader.replace(
               '#include <map_fragment>',
               `#include <map_fragment>
-              float isValley = step(-99.5, vBackWPos.y) * step(vBackWPos.y, -55.0)
-                * step(320.0, vBackWPos.x) * step(vBackWPos.x, 10400.0);
+              float isValley = step(-99.5, vBackWPos.y) * step(vBackWPos.y, -52.0)
+                * step(-1500.0, vBackWPos.x) * step(vBackWPos.x, 8600.0);
               float m1 = sin(vBackWPos.x * 0.017 + sin(vBackWPos.z * 0.013) * 2.2) * cos(vBackWPos.z * 0.019 - vBackWPos.x * 0.011);
               float m2 = sin(vBackWPos.x * 0.053 - vBackWPos.z * 0.047);
-              float forestMottle = 0.72 + 0.34 * (0.5 + 0.5 * m1) + 0.14 * m2;
-              vec3 darkUrbanForest = vec3(0.11, 0.21, 0.095) * forestMottle;
-              diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * vec3(0.24, 0.38, 0.20), darkUrbanForest, 0.52), isValley * 0.86);`
+              float forestMottle = 0.68 + 0.36 * (0.5 + 0.5 * m1) + 0.14 * m2;
+              vec3 darkUrbanForest = vec3(0.068, 0.145, 0.056) * forestMottle;
+              diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * vec3(0.18, 0.32, 0.15), darkUrbanForest, 0.65), isValley * 0.90);
+              // Soften any remaining far-East Bay mudflats/shoreline beyond 9.2 km into misty pale blue-slate
+              float farShore = smoothstep(9200.0, 15200.0, length(vBackWPos.xz)) * step(5000.0, vBackWPos.x);
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.52, 0.62), farShore * 0.85);`
             );
           };
         }
@@ -1513,7 +1518,8 @@ export async function buildSharedDishObjectsAndVista(
               if (o.name === 'Reflector') {
                 o.geometry = o.geometry.clone();
                 o.geometry.computeVertexNormals();
-                // Thin silver wire-mesh shouldn't suffer blocky self-shadow acne while still casting lattice shadow below
+                // Transparent analytical polar filigree renders cleanly over sky/gantry without shadow-map blockiness
+                o.castShadow = false;
                 o.receiveShadow = false;
               } else if (o.name === 'Receiver') {
                 // Hide blobby GLB receiver cap in favor of our crisp rectangular white focal receiver housing
@@ -1547,6 +1553,44 @@ export async function buildSharedDishObjectsAndVista(
 
         // Register solid physical collisions & diegetic interactables!
         if (name === 'landmark_stanford_dish') {
+          // 0. Cleared gravel/concrete circular summit terrace pad (r=26m, 0.35m top lip + deeply embedded earthen retaining skirt)
+          const padParts: THREE.BufferGeometry[] = [];
+          const padDeck = new THREE.CylinderGeometry(26.0, 26.4, 0.35, 40);
+          padDeck.translate(0, -0.05, 0);
+          padParts.push(padDeck);
+          const padApron = new THREE.CylinderGeometry(26.3, 29.2, 4.2, 40);
+          padApron.translate(0, -2.32, 0);
+          padParts.push(padApron);
+          const padTex = makeSignTexture('dish-summit-pad-gravel-256', 256, 256, (ctx) => {
+            ctx.fillStyle = '#b9b2a1';
+            ctx.fillRect(0, 0, 256, 256);
+            let ps = 0x77c1d3;
+            const pr = () => {
+              ps = (Math.imul(ps, 1664525) + 1013904223) >>> 0;
+              return ps / 4294967296;
+            };
+            for (let i = 0; i < 1800; i++) {
+              ctx.fillStyle = pr() > 0.5 ? 'rgba(92,84,70,0.22)' : 'rgba(232,226,214,0.20)';
+              ctx.fillRect(pr() * 256, pr() * 256, 2 + pr() * 3, 2 + pr() * 3);
+            }
+          });
+          if (padTex) {
+            padTex.wrapS = padTex.wrapT = THREE.RepeatWrapping;
+            padTex.repeat.set(6, 6);
+          }
+          const padMat = new THREE.MeshStandardMaterial({
+            color: 0xbcb5a4,
+            map: padTex ?? undefined,
+            roughness: 0.94,
+            metalness: 0.02,
+          });
+          featherShadow(padMat);
+          const padMesh = new THREE.Mesh(mergeSimpleGeometries(padParts), padMat);
+          padMesh.name = 'DishSummitTerracePad';
+          padMesh.castShadow = false;
+          padMesh.receiveShadow = true;
+          clone.add(padMesh);
+
           // 1. Wide twin-tower rectangular powder-blue open-truss steel gantry + horizontal cross-walkway (1 merged draw call)
           // Aligned perpendicular to camera sightlines (along dish azimuth axis u, depth axis v) matching real 02_stanford_dish_46m.jpg
           const blueParts: THREE.BufferGeometry[] = [];
@@ -1645,7 +1689,7 @@ export async function buildSharedDishObjectsAndVista(
           shedMesh.receiveShadow = true;
           clone.add(shedMesh);
 
-          // 2. Crisp white cross-walkway handrails + 3 crisp white tubular tripod legs (r=0.20) + clean rectangular focal receiver box (1 merged draw call)
+          // 2. Crisp white cross-walkway handrails + 3 prominent bright white tubular tripod legs (r=0.28, #f4f6f8) + clean rectangular receiver box
           const whiteParts: THREE.BufferGeometry[] = [];
           const focalPos = new THREE.Vector3(5.55, 31.5, 9.0);
           // 3 exact verified anchor points on the parabolic Reflector surface
@@ -1655,12 +1699,12 @@ export async function buildSharedDishObjectsAndVista(
             new THREE.Vector3(-5.64, 30.33, -9.02),
           ];
           for (const anchorPt of tripodAnchors) {
-            whiteParts.push(makeStrutGeometry(anchorPt, focalPos, 0.20, 8));
+            whiteParts.push(makeStrutGeometry(anchorPt, focalPos, 0.28, 10));
           }
-          // Clean rectangular white focal receiver housing (2.1 x 1.7 x 2.3 m) aligned to the dish optical axis
+          // Clean rectangular white focal receiver housing (2.3 x 1.9 x 2.5 m) aligned to the dish optical axis
           const dishAxis = new THREE.Vector3(0.321, 0.792, 0.52).normalize();
           const boxQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dishAxis);
-          const focalBox = new THREE.BoxGeometry(2.1, 1.7, 2.3);
+          const focalBox = new THREE.BoxGeometry(2.3, 1.9, 2.5);
           focalBox.applyMatrix4(new THREE.Matrix4().compose(focalPos, boxQuat, new THREE.Vector3(1, 1, 1)));
           whiteParts.push(focalBox);
 
@@ -1678,9 +1722,9 @@ export async function buildSharedDishObjectsAndVista(
             }
           }
           const whiteDishMat = new THREE.MeshStandardMaterial({
-            color: 0xeef3f7,
-            roughness: 0.44,
-            metalness: 0.26,
+            color: 0xf4f6f8,
+            roughness: 0.42,
+            metalness: 0.22,
           });
           featherShadow(whiteDishMat);
           const whiteDishMesh = new THREE.Mesh(mergeSimpleGeometries(whiteParts), whiteDishMat);
@@ -1894,6 +1938,7 @@ export async function buildSharedDishObjectsAndVista(
     'RealOSM_BayAreaBuildings',
     'RealBayArea_DiabloRangeRing',
     'PaloAltoUrbanTreeCanopy',
+    'DishSummitTerracePad',
     'DishGantryPowderBlue',
     'DishBaseControlShed',
     'DishWhiteTripodAndCatwalk',

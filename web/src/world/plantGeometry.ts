@@ -144,37 +144,38 @@ export class Plant {
 }
 
 // Reusable terminal shoot, instanced once at each outer twig socket.
-// Cohesive multi-layered shaded Coast Live Oak leaf clusters with crisp fine cupped leaves.
+// Lush, dense, multi-layered cupped evergreen oak clusters with dark interior self-occlusion & sunlit tips.
 export function oakSpray(blue:boolean){
   const mesh=new Plant(), rng=new SeededRandom(blue?781:291);
-  const outerShoots=blue?9:10;
+  const outerShoots=blue?11:12;
   for(let i=0;i<outerShoots;i++){
-    const az=i*2.39996, rise=rng.range(-.18,.26);
-    const branch=radial(az,rng.range(.14,.33),rise);
-    mesh.stem(new V(),branch,.0055,.0018,3);
-    for(let j=0;j<7;j++){
-      const node=branch.clone().multiplyScalar(1-j*.13);
-      const a=az+j*2.4+rng.range(-.24,.24);
-      const petiole=node.clone().add(radial(a,blue?.010:.007,.003));
-      mesh.stem(node,petiole,.0012,.0007,3);
-      // Shaded inner base -> sunlit cupped evergreen leaves along outer margin
-      const occ=1-.065*j;
-      const tone=new T.Color().setScalar(rng.range(.72,1.22)*occ);
-      mesh.oakLeaf(petiole,a,rng.range(-.90,.78),blue?rng.range(.064,.094):rng.range(.058,.088),tone,blue);
+    const az=i*2.39996, rise=rng.range(-.24,.34);
+    const branch=radial(az,rng.range(.24,.56),rise);
+    mesh.stem(new V(),branch,.0065,.0022,3);
+    for(let j=0;j<8;j++){
+      const node=branch.clone().multiplyScalar(1-j*.115);
+      const a=az+j*2.4+rng.range(-.26,.26);
+      const petiole=node.clone().add(radial(a,blue?.011:.008,.003));
+      mesh.stem(node,petiole,.0014,.0008,3);
+      // Shaded inner crown base -> bright sunlit cupped evergreen leaves along outer margin
+      const occ=1-.06*j;
+      const tone=new T.Color().setScalar(rng.range(.72,1.24)*occ);
+      mesh.oakLeaf(petiole,a,rng.range(-.92,.80),blue?rng.range(.074,.112):rng.range(.070,.106),tone,blue);
     }
   }
-  // Compact shaded interior leafy shoots create rich natural depth without oversized polygons
-  const innerShoots=blue?16:20;
+  // Dense layered interior leafy shoots create ~2.6x fuller evergreen dome volume w/ zero oversized flat quads
+  const innerShoots=blue?20:24;
   for(let i=0;i<innerShoots;i++){
-    const az=i*2.39996+.35,branch=radial(az,rng.range(.10,.30),rng.range(-.26,.26));
-    mesh.stem(new V(),branch,.0038,.0014,3);
-    for(let j=0;j<7;j++){
-      const frac=1-j*.125;
+    const az=i*2.39996+.35,branch=radial(az,rng.range(.14,.50),rng.range(-.32,.34));
+    mesh.stem(new V(),branch,.0045,.0016,3);
+    for(let j=0;j<8;j++){
+      const frac=1-j*.115;
       const base=branch.clone().multiplyScalar(frac);
       const a=az+2.4*j;
-      const length=rng.range(.052,.078)*(blue?1.08:1.02);
-      const shade=rng.range(.38,.82)*(.58+.42*frac);
-      mesh.blade(base,a,length*.88,length*rng.range(-.56,.56),length*.32,new T.Color().setScalar(shade));
+      const length=rng.range(.066,.098)*(blue?1.08:1.04);
+      // Rich interior self-occlusion near socket core (0.34..0.82)
+      const shade=rng.range(.34,.78)*(.56+.44*frac);
+      mesh.blade(base,a,length*.90,length*rng.range(-.58,.58),length*.36,new T.Color().setScalar(shade));
     }
   }
   return mesh.finish();
@@ -187,32 +188,36 @@ function oakGeometry(level:number,variant:number,sockets?:T.Vector3[]) {
   if(close)level=0;
   const mesh=new Plant(),rng=new SeededRandom(12064+variant*893);
   const blue=variant>=4;
-  const radius=(blue?4.3:6.2)*rng.range(.91,1.11);
-  const height=(blue?7.8:6.55)*rng.range(.91,1.14);
-  const thick=rng.range(.36,.52)*(blue?.84:1);
+  const radius=(blue?4.4:6.4)*rng.range(.92,1.12);
+  const height=(blue?7.8:6.65)*rng.range(.92,1.14);
+  const thick=rng.range(.37,.53)*(blue?.84:1);
   const lean=rng.range(0,tau);
   const sides=[10,7,5,4][level];
 
-  // Build a gnarled, smoothly curving main trunk rising well into the crown (no low broom-pinch stub!)
+  // Build a gnarled, smoothly curving main trunk with a broadly flared 1.65x fluted root buttress base!
   const trunkTopH=height*(blue?.74:.65);
-  const root=new V(0,-.46,0);
-  const lowerBole=radial(lean,.16+rng.range(0,.12),trunkTopH*.24);
+  const root=new V(0,-.52,0);
+  const groundFlare=radial(lean,.03,0.08);
+  const lowerBole=radial(lean,.16+rng.range(0,.12),trunkTopH*.26);
   const midTrunk=lowerBole.clone().add(radial(lean+rng.range(.45,.95),.28+rng.range(0,.14),trunkTopH*.26));
-  const upperTrunk=midTrunk.clone().add(radial(lean-rng.range(.35,.85),.30+rng.range(0,.16),trunkTopH*.26));
-  const leader=upperTrunk.clone().add(radial(lean+rng.range(.20,.75),.34+rng.range(0,.18),trunkTopH*.24));
+  const upperTrunk=midTrunk.clone().add(radial(lean-rng.range(.35,.85),.30+rng.range(0,.16),trunkTopH*.25));
+  const leader=upperTrunk.clone().add(radial(lean+rng.range(.20,.75),.34+rng.range(0,.18),trunkTopH*.23));
 
-  // Gnarled flared root buttresses gripping the earth
+  // Broadly flared above-ground fluted root buttresses visibly gripping the oak duff earth
   if (level < 2) {
     for (let i = 0; i < 8; i++) {
-      const a = (i * tau) / 8 + rng.range(-.18, .18);
-      const collar = lowerBole.clone().multiplyScalar(0.58).add(radial(a, thick * 0.42, -0.05));
-      mesh.stem(collar, radial(a, thick * rng.range(2.4, 3.1), -0.38), thick * 0.56, 0.06, 5);
+      const a = (i * tau) / 8 + rng.range(-.20, .20);
+      const collarY = 0.42 + rng.range(0, 0.24);
+      const collar = radial(a, thick * 0.56, collarY);
+      const midRoot = radial(a + rng.range(-.12, .12), thick * rng.range(1.45, 1.85), 0.10);
+      const tipRoot = radial(a + rng.range(-.18, .18), thick * rng.range(2.55, 3.35), -0.36);
+      mesh.limb([collar, midRoot, tipRoot], [thick * 0.62, thick * 0.38, 0.08], Math.min(sides, 7));
     }
   }
 
   const trunk=mesh.limb(
-    [root,lowerBole,midTrunk,upperTrunk,leader],
-    [thick*1.48,thick*1.04,thick*.86,thick*.62,thick*.32],
+    [root,groundFlare,lowerBole,midTrunk,upperTrunk,leader],
+    [thick*1.92,thick*1.65,thick*1.04,thick*.86,thick*.62,thick*.32],
     sides
   );
   const seed=5903+variant*181;
@@ -229,7 +234,7 @@ function oakGeometry(level:number,variant:number,sockets?:T.Vector3[]) {
   const shadeForPos=(pt:T.Vector3,base:T.Color,boost=1)=>{
     const hFrac=T.MathUtils.clamp((pt.y-height*.22)/(height*.88),0,1);
     const rFrac=T.MathUtils.clamp(Math.hypot(pt.x,pt.z)/(radius*1.05),0,1);
-    const occ=T.MathUtils.clamp((.44+.38*hFrac+.26*rFrac)*boost,.36,1.16);
+    const occ=T.MathUtils.clamp((.42+.38*hFrac+.28*rFrac)*boost,.34,1.18);
     return base.clone().multiplyScalar(occ);
   };
 
@@ -302,30 +307,33 @@ function oakGeometry(level:number,variant:number,sockets?:T.Vector3[]) {
         sides
       );
 
-      const size=radius*rng.range(.31,.42);
+      const size=radius*rng.range(.36,.48);
       const tint=palette[rng.int(0,11)];
       const detail=new SeededRandom(seed+81*i);
 
       if(level===3){
-        mesh.spray(end,size*1.46,size*1.20,20,shadeForPos(end,tint),detail);
+        mesh.spray(end,size*1.62,size*1.34,22,shadeForPos(end,tint),detail);
         continue;
       }
 
-      // Asymmetric crooked tertiary branches & cohesive overlapping foliage lobes (zero floating wire twigs!)
-      const shoots=blue?6:5;
+      // 7 dense leafy tertiary shoots spanning mid-limb to outer canopy dome (eliminates bald sky holes!)
+      const shoots=7;
       for(let j=0;j<shoots;j++){
-        const a=angle+j*2.39996+detail.range(-.26,.26);
-        const tip=end.clone().add(radial(a,size*detail.range(.24,.78),size*detail.range(-.42,.52)));
-        const clump=size*detail.range(.32,.48);
+        const alongT=j<2?detail.range(.34,.66):detail.range(.72,.98);
+        const forkAt=limb.getPoint(alongT);
+        const a=angle+j*2.39996+detail.range(-.28,.28);
+        const baseAnchor=j<2?forkAt:end;
+        const reachScale=j<2?.52:.90;
+        const tip=baseAnchor.clone().add(radial(a,size*detail.range(.24,reachScale),size*detail.range(-.36,.52)));
+        const clump=size*detail.range(.36,.54);
         const tone=palette[detail.int(0,11)];
         const buds=new SeededRandom(seed+i*101+j);
 
         if(level===2){
-          mesh.spray(tip,clump*1.48,clump*1.26,15,shadeForPos(tip,tone),buds);
+          mesh.spray(tip,clump*1.62,clump*1.38,17,shadeForPos(tip,tone),buds);
           continue;
         }
 
-        const forkAt=limb.getPoint(T.MathUtils.clamp(.96-.34*(j%4)/3,.45,.97));
         const kink=forkAt.clone().lerp(tip,.50).add(radial(a+1.75,.16,.08));
         mesh.stem(forkAt,kink,.052,.032,4);
         mesh.stem(kink,tip,.032,.018,4);
@@ -334,16 +342,16 @@ function oakGeometry(level:number,variant:number,sockets?:T.Vector3[]) {
         for(let k=0;k<twigs;k++){
           const b=k*2.39996+a;
           const rise=buds.range(-.62,.78);
-          const twig=radial(b,clump*buds.range(.52,.86)*Math.sqrt(1-rise*rise),clump*rise);
+          const twig=radial(b,clump*buds.range(.50,.88)*Math.sqrt(1-rise*rise),clump*rise);
           const bud=tip.clone().add(twig);
           const foliageTint=palette[buds.int(0,11)];
           const local=new SeededRandom(seed+1009*i+j*109+k);
-          const tuft=clump*buds.range(.34,.52);
+          const tuft=clump*buds.range(.38,.58);
 
-          // Retain individual exterior sprays with rich crown self-occlusion in the middle distance
+          // Retain lush dense exterior sprays with rich crown self-occlusion in the middle distance
           if(level===1){
-            const sPos=tip.clone().addScaledVector(twig,.74);
-            mesh.spray(sPos,tuft*1.68,tuft*1.42,9,shadeForPos(sPos,foliageTint),local);
+            const sPos=tip.clone().addScaledVector(twig,.72);
+            mesh.spray(sPos,tuft*1.82,tuft*1.54,10,shadeForPos(sPos,foliageTint),local);
             continue;
           }
 
@@ -356,11 +364,11 @@ function oakGeometry(level:number,variant:number,sockets?:T.Vector3[]) {
           // Close-up oaks rely exclusively on fine instanced oakSpray shoots (zero giant flat leaf quads!)
           if(close)continue;
 
-          mesh.spray(joint,.34,.30,22,shadeForPos(joint,foliageTint,.84),local);
-          mesh.spray(bud,.32,.28,24,shadeForPos(bud,foliageTint,1.04),local);
+          mesh.spray(joint,.44,.38,24,shadeForPos(joint,foliageTint,.84),local);
+          mesh.spray(bud,.42,.36,26,shadeForPos(bud,foliageTint,1.04),local);
           for(let n=0;n<4;n++){
             const petiole=bud.clone().lerp(joint,n*.14);
-            const leafSize=local.range(.046,.080)*(blue?1.14:1.06);
+            const leafSize=local.range(.050,.088)*(blue?1.14:1.06);
             mesh.oakLeaf(petiole,b+n*2.4,local.range(-.74,.82),leafSize,shadeForPos(petiole,foliageTint),blue);
           }
         }

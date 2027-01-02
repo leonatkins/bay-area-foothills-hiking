@@ -124,15 +124,15 @@ function createRedwoodBotanicalParts(): {
   trunk: THREE.BufferGeometry;
   fronds: THREE.BufferGeometry;
 } {
-  const height = 28.5;
+  const height = 30.5;
   const underground = 1.25;
   const radialSegs = 42; // 14 flutes × 3 segments per flute for crisp fluted silhouettes
   const heightSegs = 20;
 
   const trunkRadiusAt = (y: number): number => {
     const t = THREE.MathUtils.clamp(y / height, 0, 1);
-    const body = THREE.MathUtils.lerp(0.92, 0.18, Math.pow(t, 0.82));
-    const buttress = 0.43 * Math.exp(-t * 7.2);
+    const body = THREE.MathUtils.lerp(0.94, 0.18, Math.pow(t, 0.82));
+    const buttress = 0.44 * Math.exp(-t * 7.2);
     const extraRoot = y < 0 ? (-y / underground) * 0.24 : 0;
     return body + buttress + extraRoot;
   };
@@ -174,7 +174,7 @@ function createRedwoodBotanicalParts(): {
       positions[idx * 3 + 1] = y;
       positions[idx * 3 + 2] = oz + Math.sin(theta) * r;
       uvs[idx * 2] = uFrac * 2.6;
-      uvs[idx * 2 + 1] = (y / height) * 7.2;
+      uvs[idx * 2 + 1] = (y / height) * 7.6;
     }
   }
 
@@ -228,15 +228,15 @@ function createRedwoodBotanicalParts(): {
       // Inset UVs cleanly (0.04..0.96) to prevent any stray border bleeding
       uv.setXY(i, 0.04 + (uNorm * 0.5 + 0.5) * 0.92, 0.04 + f * 0.92);
 
-      // Taper collar slightly while letting lacy feathered frond spread softly outward
-      const spreadEnv = 0.68 + 0.32 * Math.sin(f * Math.PI * 0.85);
+      // Taper collar slightly while letting feathery frond spread wide across mid/outer bough
+      const spreadEnv = 0.72 + 0.28 * Math.sin(f * Math.PI * 0.85);
       let lx = uNorm * width * 0.5 * spreadEnv;
       // Local forward reach along +Z with graceful Coast Redwood droop & soft upturned tip
       let lz = anchorR + f * length;
       let ly =
         -Math.sin(f * Math.PI * 0.88) * droop +
         Math.pow(f, 2.5) * tipLift -
-        Math.abs(uNorm) * width * 0.12;
+        Math.abs(uNorm) * width * 0.14;
 
       // Apply organic roll around length axis (+Z)
       const rx = lx * cosR - ly * sinR;
@@ -263,47 +263,47 @@ function createRedwoodBotanicalParts(): {
   const fronds: THREE.BufferGeometry[] = [];
   const rng = new SeededRandom(9191);
 
-  // 1. Lower & mid lacy cathedral boughs: 68 smaller, denser staggered 3D sprays across upper 72% (y = 7.6..25.6 m)
-  const mainBoughs = 68;
+  // 1. Wide drooping cathedral boughs: 76 layered full-bodied sprays from y = 3.5 m up to 27.2 m!
+  const mainBoughs = 76;
   for (let i = 0; i < mainBoughs; i++) {
     const frac = i / (mainBoughs - 1);
-    const tierWave = Math.sin(frac * Math.PI * 13) * 0.28;
-    const y = 7.6 + frac * 18.0 + tierWave + rng.range(-0.28, 0.28);
+    const tierWave = Math.sin(frac * Math.PI * 14) * 0.30;
+    const y = 3.5 + frac * 23.7 + tierWave + rng.range(-0.30, 0.30);
     const trunkR = trunkRadiusAt(y);
-    const crownProfile = Math.pow(1 - frac * 0.74, 0.84);
-    // Smaller, more delicate feathery boughs layered organically (no huge flat cardboard triangles!)
-    const len = (1.75 + 3.45 * crownProfile) * rng.range(0.80, 1.18);
-    const wid = len * rng.range(0.58, 0.82);
-    const droop = (0.28 + 1.05 * (1 - frac)) * rng.range(0.76, 1.24);
-    const tipLift = (0.24 + 0.36 * (1 - frac * 0.5)) * rng.range(0.8, 1.24);
-    const pitch = THREE.MathUtils.lerp(-0.16, 0.38, frac) + rng.range(-0.16, 0.16);
-    const roll = (i % 3 === 0 ? rng.range(0.36, 0.66) : rng.range(0.08, 0.32)) * (i % 2 === 0 ? 1 : -1);
-    const yaw = i * 2.399963 + rng.range(-0.26, 0.26);
+    // Broad sweeping lower/mid canyon boughs tapering into interlocking upper cathedral crown
+    const crownProfile = Math.pow(1 - frac * 0.68, 0.78);
+    const len = (2.6 + 4.95 * crownProfile) * rng.range(0.84, 1.18);
+    const wid = len * rng.range(0.88, 1.18);
+    const droop = (0.38 + 1.38 * (1 - frac)) * rng.range(0.76, 1.24);
+    const tipLift = (0.30 + 0.45 * (1 - frac * 0.5)) * rng.range(0.8, 1.24);
+    const pitch = THREE.MathUtils.lerp(-0.20, 0.34, frac) + rng.range(-0.14, 0.14);
+    const roll = (i % 3 === 0 ? rng.range(0.38, 0.66) : rng.range(0.10, 0.32)) * (i % 2 === 0 ? 1 : -1);
+    const yaw = i * 2.399963 + rng.range(-0.24, 0.24);
 
-    fronds.push(buildArchedBoughCard(wid, len, droop, tipLift, pitch, roll, yaw, y, trunkR * 0.48));
+    fronds.push(buildArchedBoughCard(wid, len, droop, tipLift, pitch, roll, yaw, y, trunkR * 0.46));
   }
 
-  // 2. Feathery pointed spire crown (16 ascending slender sprays + 4 apex plumes, y = 24.4..29.6 m)
+  // 2. Interlocking feathery spire crown (16 ascending sprays + 4 apex plumes, y = 26.2..31.8 m)
   const spireCount = 16;
   for (let i = 0; i < spireCount; i++) {
     const frac = i / (spireCount - 1);
-    const y = 24.3 + frac * 4.5 + rng.range(-0.15, 0.15);
+    const y = 26.2 + frac * 4.6 + rng.range(-0.15, 0.15);
     const trunkR = trunkRadiusAt(y);
-    const len = THREE.MathUtils.lerp(2.25, 0.82, frac) * rng.range(0.84, 1.16);
-    const wid = len * rng.range(0.60, 0.82);
-    const droop = (1 - frac) * 0.22;
-    const tipLift = 0.20;
-    const pitch = THREE.MathUtils.lerp(0.32, 0.96, frac) + rng.range(-0.1, 0.1);
+    const len = THREE.MathUtils.lerp(3.15, 1.15, frac) * rng.range(0.86, 1.16);
+    const wid = len * rng.range(0.86, 1.12);
+    const droop = (1 - frac) * 0.24;
+    const tipLift = 0.22;
+    const pitch = THREE.MathUtils.lerp(0.28, 0.94, frac) + rng.range(-0.1, 0.1);
     const roll = rng.range(-0.38, 0.38);
     const yaw = (mainBoughs + i) * 2.399963 + rng.range(-0.22, 0.22);
 
-    fronds.push(buildArchedBoughCard(wid, len, droop, tipLift, pitch, roll, yaw, y, trunkR * 0.35));
+    fronds.push(buildArchedBoughCard(wid, len, droop, tipLift, pitch, roll, yaw, y, trunkR * 0.34));
   }
 
-  // 4 crossed upright apex spire plumes crowning the very top of the redwood
+  // 4 crossed upright apex spire plumes crowning the very top of the redwood (~31.8 m)
   for (let k = 0; k < 4; k++) {
     const yaw = (k / 4) * Math.PI * 2 + 0.35;
-    fronds.push(buildArchedBoughCard(0.84, 1.28, 0.05, 0.08, 1.26, k % 2 === 0 ? 0.24 : -0.24, yaw, 28.25, 0.05));
+    fronds.push(buildArchedBoughCard(1.18, 1.65, 0.06, 0.10, 1.24, k % 2 === 0 ? 0.24 : -0.24, yaw, 30.2, 0.05));
   }
 
   return { trunk, fronds: mergeGeometries(fronds) };
@@ -482,13 +482,18 @@ function createBoulderGeometry(): THREE.BufferGeometry {
   }
 
   // Blend face normal toward smooth normal only across gentle facets (preserve crisp fracture ridges!)
+  // AND bake dark grounded dirt/scree ambient-occlusion shading into the rock base skirt!
   const normals = new Float32Array(count * 3);
+  const vColors = new Float32Array(count * 3);
   const tmpN = new THREE.Vector3();
   for (let i = 0; i < count; i += 3) {
     const fn = faceNormals[i / 3];
     for (let k = 0; k < 3; k++) {
       const vi = i + k;
-      const key = keyOf(pos.getX(vi), pos.getY(vi), pos.getZ(vi));
+      const vx = pos.getX(vi);
+      const vy = pos.getY(vi);
+      const vz = pos.getZ(vi);
+      const key = keyOf(vx, vy, vz);
       const sn = tmpN.copy(smoothAccum.get(key)!).normalize();
       // Keep crisp ridge edges where dihedral angle is sharp; bevel smoothly on gentle faces
       const dot = fn.dot(sn);
@@ -500,11 +505,21 @@ function createBoulderGeometry(): THREE.BufferGeometry {
       normals[vi * 3] = tmpN.x;
       normals[vi * 3 + 1] = tmpN.y;
       normals[vi * 3 + 2] = tmpN.z;
+
+      // Grounded dirt/scree base AO (dark earthy shadow near ground skirt -> crisp weathered rock ridges)
+      const hFrac = THREE.MathUtils.clamp((vy + 0.18) / 0.92, 0, 1);
+      const baseAo = 0.42 + 0.58 * Math.pow(hFrac, 0.72);
+      const ridgeCrease = dot < 0.84 ? 0.90 : 1.02;
+      const earthTint = 1 - Math.min(1, hFrac * 1.8);
+      vColors[vi * 3] = baseAo * ridgeCrease * (1.0 + 0.08 * earthTint);
+      vColors[vi * 3 + 1] = baseAo * ridgeCrease * (1.0 - 0.04 * earthTint);
+      vColors[vi * 3 + 2] = baseAo * ridgeCrease * (1.0 - 0.14 * earthTint);
     }
   }
 
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(vColors, 3));
   geo.computeBoundingSphere();
   return geo;
 }
@@ -596,9 +611,10 @@ export function buildProceduralFoliage(
   const boulderMat = new THREE.MeshStandardMaterial({
     map: stonePBR.map,
     normalMap: stonePBR.normalMap,
-    normalScale: new THREE.Vector2(1.45, 1.45),
+    normalScale: new THREE.Vector2(1.65, 1.65),
     roughnessMap: stonePBR.roughnessMap,
-    roughness: 0.91,
+    roughness: 0.92,
+    vertexColors: true,
   });
 
   // Alpha-tested botanical leaf, needle, fern, grass, and flower materials!
@@ -612,7 +628,7 @@ export function buildProceduralFoliage(
 
   const redwoodFrondMat = new THREE.MeshStandardMaterial({
     map: materialLibrary.getRedwoodFrond(),
-    alphaTest: 0.44,
+    alphaTest: 0.36,
     side: THREE.DoubleSide,
     roughness: 0.80,
   });
@@ -627,7 +643,7 @@ export function buildProceduralFoliage(
 
   const fernMat = new THREE.MeshStandardMaterial({
     map: materialLibrary.getSwordFern(),
-    alphaTest: 0.44,
+    alphaTest: 0.36,
     side: THREE.DoubleSide,
     roughness: 0.74,
   });
@@ -875,28 +891,114 @@ export function buildProceduralFoliage(
   featherShadow(fernMat);
   featherShadow(boulderMat);
 
-  // 3. Coast Redwoods (soaring fluted cathedral groves with fairy-ring clustering & feathered 3D boughs!)
+  // 3. Coast Redwoods (dense soaring fluted cathedral groves with interlocking boughs & fairy-ring clusters!)
   const redwood = createRedwoodBotanicalParts();
   const redwoodCount = isRedwoodCanyon
-    ? Math.round(cfg.redwood * 2.15)
+    ? Math.round(cfg.redwood * 3.5)
     : cfg.redwood > 0
-    ? Math.round(cfg.redwood * 1.25)
+    ? Math.round(cfg.redwood * 1.4)
     : 0;
-  scatterTree(redwoodCount, redwood.trunk, redwood.fronds, redwoodTrunkMat, redwoodFrondMat, {
-    trailClearance: isRedwoodCanyon ? 2.35 : 3.0,
-    landmarkPad: 3.2,
-    scaleMin: 0.91,
-    scaleMax: 1.16,
-    groveThreshold: isRedwoodCanyon ? -0.58 : 0.04,
-    maxSlope: isRedwoodCanyon ? 0.56 : 0.68,
-    sinkY: 0.55,
-    colliderRadius: 0.92,
-    clumpChance: isRedwoodCanyon ? 0.58 : 0.32,
-    clumpRadiusMin: 3.4,
-    clumpRadiusMax: 6.8,
-    trunkTintFn: () => color.setRGB(rng.range(0.84, 1.08), rng.range(0.82, 1.05), rng.range(0.8, 1.04)),
-    tintFn: () => color.setRGB(rng.range(0.78, 1.04), rng.range(0.84, 1.08), rng.range(0.78, 1.02)),
-  });
+  const redwoodSites: [number, number][] = [];
+  if (redwoodCount > 0) {
+    geometries.push(redwood.trunk, redwood.fronds);
+    const rwTrunkMesh = new THREE.InstancedMesh(redwood.trunk, redwoodTrunkMat, redwoodCount);
+    const rwFrondMesh = new THREE.InstancedMesh(redwood.fronds, redwoodFrondMat, redwoodCount);
+    rwTrunkMesh.castShadow = true;
+    rwTrunkMesh.receiveShadow = true;
+    rwFrondMesh.castShadow = true;
+    rwFrondMesh.receiveShadow = true;
+
+    const rwTrailClear = isRedwoodCanyon ? 1.95 : 2.9;
+    const rwMaxSlope = isRedwoodCanyon ? 0.52 : 0.66;
+    let rwPlaced = 0;
+    const placeRedwood = (x: number, z: number, scaleMult = 1): boolean => {
+      if (rwPlaced >= redwoodCount) return false;
+      if (Math.abs(x) > halfWorld || Math.abs(z) > halfWorld) return false;
+      if (terrain.isInsideWater(x, z, rwTrailClear * 0.5)) return false;
+      if (isNearLandmark(x, z, 2.8)) return false;
+      if (terrain.queryTrail(x, z).dist < trailHalfW + rwTrailClear) return false;
+      if (terrain.getNormal(x, z).y < rwMaxSlope) return false;
+
+      const s = rng.range(0.90, 1.18) * scaleMult;
+      const sy = s * rng.range(0.92, 1.14);
+      const y = terrain.getHeight(x, z) - 0.55;
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(rng.range(-0.04, 0.04), rng.range(0, Math.PI * 2), rng.range(-0.04, 0.04));
+      dummy.scale.set(s, sy, s);
+      dummy.updateMatrix();
+      rwTrunkMesh.setMatrixAt(rwPlaced, dummy.matrix);
+      rwFrondMesh.setMatrixAt(rwPlaced, dummy.matrix);
+      rwTrunkMesh.setColorAt(
+        rwPlaced,
+        color.setRGB(rng.range(0.84, 1.08), rng.range(0.82, 1.05), rng.range(0.8, 1.04))
+      );
+      rwFrondMesh.setColorAt(
+        rwPlaced,
+        color.setRGB(rng.range(0.74, 1.04), rng.range(0.80, 1.08), rng.range(0.74, 1.02))
+      );
+      if (colliders) colliders.addCircle(x, z, 0.92 * s);
+      redwoodSites.push([x, z]);
+      rwPlaced++;
+      return true;
+    };
+
+    // First, frame Purisima's canyon trail corridor with soaring interlocking cathedral redwoods
+    if (isRedwoodCanyon && terrain.samples.length > 4) {
+      const step = Math.max(1, Math.floor(terrain.samples.length / 95));
+      const corridorCap = Math.min(redwoodCount, Math.round(redwoodCount * 0.28));
+      for (let i = 1; i < terrain.samples.length && rwPlaced < corridorCap; i += step) {
+        const smp = terrain.samples[i];
+        const sideX = smp.tz;
+        const sideZ = -smp.tx;
+        for (const side of [-1, 1]) {
+          if (rwPlaced >= corridorCap) break;
+          const off = rng.range(4.2, 22.0) * side;
+          const rx = smp.x + sideX * off + rng.range(-2.5, 2.5);
+          const rz = smp.z + sideZ * off + rng.range(-2.5, 2.5);
+          if (!placeRedwood(rx, rz, 1.0)) continue;
+          // Fairy-ring cathedral cluster siblings around corridor giants
+          const sibs = rng.int(1, 2);
+          for (let k = 0; k < sibs && rwPlaced < corridorCap; k++) {
+            const a = rng.range(0, Math.PI * 2);
+            const d = rng.range(3.2, 6.2);
+            placeRedwood(rx + Math.cos(a) * d, rz + Math.sin(a) * d, rng.range(0.84, 1.06));
+          }
+        }
+      }
+    }
+
+    // Fill the surrounding canyon slopes with dense fairy-ring redwood groves
+    let rwAttempts = 0;
+    const groveThresh = isRedwoodCanyon ? -0.68 : 0.04;
+    const clumpProb = isRedwoodCanyon ? 0.72 : 0.35;
+    while (rwPlaced < redwoodCount && rwAttempts < redwoodCount * 14) {
+      rwAttempts++;
+      const x = rng.range(-halfWorld, halfWorld);
+      const z = rng.range(-halfWorld, halfWorld);
+      if (groveNoise.fbm(x * 0.016, z * 0.016, 2) < groveThresh) continue;
+      if (!placeRedwood(x, z, 1.0)) continue;
+      if (rng.next() < clumpProb) {
+        const sibs = rng.int(1, isRedwoodCanyon ? 3 : 2);
+        for (let k = 0; k < sibs && rwPlaced < redwoodCount; k++) {
+          const a = rng.range(0, Math.PI * 2);
+          const d = rng.range(3.2, 6.5);
+          placeRedwood(x + Math.cos(a) * d, z + Math.sin(a) * d, rng.range(0.82, 1.08));
+        }
+      }
+    }
+
+    rwTrunkMesh.count = rwPlaced;
+    rwFrondMesh.count = rwPlaced;
+    rwTrunkMesh.instanceMatrix.needsUpdate = true;
+    rwFrondMesh.instanceMatrix.needsUpdate = true;
+    if (rwTrunkMesh.instanceColor) rwTrunkMesh.instanceColor.needsUpdate = true;
+    if (rwFrondMesh.instanceColor) rwFrondMesh.instanceColor.needsUpdate = true;
+    meshes.push(rwTrunkMesh, rwFrondMesh);
+    group.add(rwTrunkMesh, rwFrondMesh);
+  } else {
+    redwood.trunk.dispose();
+    redwood.fronds.dispose();
+  }
 
   // 4. Chaparral / Coyote Brush leafy shrubs (legacy fallback only)
   if (!skipOaksAndGrass) {
@@ -911,26 +1013,98 @@ export function buildProceduralFoliage(
     });
   }
 
-  // 5. Western Sword Ferns (delicate feathery carpets in redwood canyons & oak creeks!)
+  // 5. Western Sword Ferns (lush waist-high clusters lining Purisima trail shoulders & redwood trunk bases!)
   const cfgSwordFern = (cfg as { swordFern?: number }).swordFern;
   const fernCount =
     cfgSwordFern !== undefined
       ? cfgSwordFern
       : isRedwoodCanyon
-      ? 2100
+      ? 2600
       : cfg.redwood > 0
-      ? 480
+      ? 520
       : 90;
-  scatterPlant(fernCount, createSwordFernRosette(), fernMat, {
-    trailClearance: isRedwoodCanyon ? 0.55 : 0.95,
-    landmarkPad: 0.8,
-    scaleMin: isRedwoodCanyon ? 0.68 : cfg.redwood > 0 ? 0.72 : 0.65,
-    scaleMax: isRedwoodCanyon ? 1.32 : cfg.redwood > 0 ? 1.28 : 1.18,
-    groveThreshold: isRedwoodCanyon ? -0.62 : 0.02,
-    scalable: true,
-    sinkY: 0.06,
-    colorFn: () => color.setRGB(rng.range(0.76, 1.04), rng.range(0.84, 1.08), rng.range(0.74, 0.98)),
-  });
+  if (fernCount > 0) {
+    const fernGeo = createSwordFernRosette();
+    geometries.push(fernGeo);
+    const fernMesh = new THREE.InstancedMesh(fernGeo, fernMat, fernCount);
+    fernMesh.castShadow = false;
+    fernMesh.receiveShadow = true;
+
+    const fScaleMin = isRedwoodCanyon ? 1.0 : cfg.redwood > 0 ? 0.85 : 0.7;
+    const fScaleMax = isRedwoodCanyon ? 1.7 : cfg.redwood > 0 ? 1.42 : 1.25;
+    const fClear = isRedwoodCanyon ? 0.35 : 0.9;
+    let fPlaced = 0;
+
+    const placeFern = (x: number, z: number, sMult = 1): boolean => {
+      if (fPlaced >= fernCount) return false;
+      if (Math.abs(x) > halfWorld || Math.abs(z) > halfWorld) return false;
+      if (terrain.isInsideWater(x, z, 0.5)) return false;
+      if (isNearLandmark(x, z, 0.6)) return false;
+      if (terrain.queryTrail(x, z).dist < trailHalfW + fClear) return false;
+
+      const s = rng.range(fScaleMin, fScaleMax) * sMult;
+      const sy = s * rng.range(0.86, 1.16);
+      const y = terrain.getHeight(x, z) - 0.06;
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(rng.range(-0.08, 0.08), rng.range(0, Math.PI * 2), rng.range(-0.08, 0.08));
+      dummy.scale.set(s, sy, s);
+      dummy.updateMatrix();
+      fernMesh.setMatrixAt(fPlaced, dummy.matrix);
+      fernMesh.setColorAt(
+        fPlaced,
+        color.setRGB(rng.range(0.70, 1.02), rng.range(0.80, 1.08), rng.range(0.68, 0.96))
+      );
+      fPlaced++;
+      return true;
+    };
+
+    // Dense waist-high Sword Fern borders hugging Purisima's trail shoulders
+    if (isRedwoodCanyon && terrain.samples.length > 4) {
+      const shoulderCap = Math.round(fernCount * 0.36);
+      for (let i = 0; i < terrain.samples.length && fPlaced < shoulderCap; i++) {
+        const smp = terrain.samples[i];
+        const sideX = smp.tz;
+        const sideZ = -smp.tx;
+        for (const side of [-1, 1]) {
+          for (let k = 0; k < 2 && fPlaced < shoulderCap; k++) {
+            const off = (trailHalfW + rng.range(0.45, 5.8)) * side;
+            const fx = smp.x + sideX * off + rng.range(-1.4, 1.4);
+            const fz = smp.z + sideZ * off + rng.range(-1.4, 1.4);
+            placeFern(fx, fz, rng.range(0.92, 1.12));
+          }
+        }
+      }
+      // Cluster Sword Ferns around redwood trunk bases!
+      const baseCap = Math.round(fernCount * 0.68);
+      for (let i = 0; i < redwoodSites.length && fPlaced < baseCap; i++) {
+        const [rx, rz] = redwoodSites[i];
+        const ringN = rng.int(2, 4);
+        for (let k = 0; k < ringN && fPlaced < baseCap; k++) {
+          const a = rng.range(0, Math.PI * 2);
+          const d = rng.range(1.45, 3.6);
+          placeFern(rx + Math.cos(a) * d, rz + Math.sin(a) * d, rng.range(0.85, 1.15));
+        }
+      }
+    }
+
+    // Fill remainder across moist shaded forest floor & creeks
+    let fAttempts = 0;
+    const fThresh = isRedwoodCanyon ? -0.68 : 0.02;
+    while (fPlaced < fernCount && fAttempts < fernCount * 12) {
+      fAttempts++;
+      const x = rng.range(-halfWorld, halfWorld);
+      const z = rng.range(-halfWorld, halfWorld);
+      if (groveNoise.fbm(x * 0.016, z * 0.016, 2) < fThresh) continue;
+      placeFern(x, z, 1.0);
+    }
+
+    fernMesh.count = fPlaced;
+    fernMesh.instanceMatrix.needsUpdate = true;
+    if (fernMesh.instanceColor) fernMesh.instanceColor.needsUpdate = true;
+    meshes.push(fernMesh);
+    scalableMeshes.push({ mesh: fernMesh, fullCount: fPlaced });
+    group.add(fernMesh);
+  }
 
   // 6-7. Legacy card grass & wildflowers (skipped when flagship addMeadow is active!)
   if (!skipOaksAndGrass) {
@@ -967,7 +1141,7 @@ export function buildProceduralFoliage(
     });
   }
 
-  // 8. Angular fractured Franciscan sandstone / chert rock outcrops (clustered corridor outcrops on rocky peaks!)
+  // 8. Stratified angular Franciscan sandstone / chert rock outcrops (deeply embedded w/ grounded scree AO!)
   const isRockyPeak = trail.id === 'mission-peak' || trail.biome.id === 'steep-peak' || cfg.boulders >= 140;
   const corridorRockBudget = isRockyPeak ? 120 : 0;
   const totalBoulders = cfg.boulders + corridorRockBudget;
@@ -987,21 +1161,28 @@ export function buildProceduralFoliage(
       if (terrain.queryTrail(x, z).dist < trailHalfW + minTrailDist) return false;
 
       const s = rng.range(sMin, sMax);
-      const sx = s * rng.range(0.84, 1.28);
-      const sy = s * rng.range(0.70, 1.15);
-      const sz = s * rng.range(0.84, 1.26);
-      const y = terrain.getHeight(x, z) - 0.40 * Math.max(0.85, s * 0.65);
+      const sx = s * rng.range(0.84, 1.32);
+      const sy = s * rng.range(0.68, 1.14);
+      const sz = s * rng.range(0.84, 1.28);
+      // Embed outcrops deeply so lower dirt/scree AO collar anchors solidly into steep hillside slopes
+      const y = terrain.getHeight(x, z) - 0.46 * Math.max(0.9, s * 0.68);
 
       dummy.position.set(x, y, z);
       dummy.rotation.set(rng.range(-0.18, 0.18), rng.range(0, Math.PI * 2), rng.range(-0.18, 0.18));
       dummy.scale.set(sx, sy, sz);
       dummy.updateMatrix();
       boulderMesh.setMatrixAt(placed, dummy.matrix);
+      // Varied warm iron-stained Franciscan chert vs weathered dark slate-sandstone (never flat pale grey!)
+      const warmChert = rng.next() < 0.45;
       boulderMesh.setColorAt(
         placed,
         color
-          .setRGB(rng.range(0.88, 1.08), rng.range(0.87, 1.06), rng.range(0.84, 1.02))
-          .lerp(rockBase, 0.22)
+          .setRGB(
+            rng.range(warmChert ? 0.82 : 0.72, warmChert ? 0.98 : 0.90),
+            rng.range(warmChert ? 0.74 : 0.72, warmChert ? 0.90 : 0.88),
+            rng.range(warmChert ? 0.64 : 0.68, warmChert ? 0.80 : 0.86)
+          )
+          .lerp(rockBase, 0.18)
       );
       if (colliders) {
         colliders.addCircle(x, z, 1.05 * Math.max(sx, sz));

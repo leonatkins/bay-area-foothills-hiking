@@ -48,6 +48,7 @@ export function wind(
   const grassWind = new T.Vector2();
   const grassPlayerPos = new T.Vector2(9999, 9999);
   const grassSunCol = new T.Color(1, 0.95, 0.85);
+  const grassGolden = { value: 0 };
   const grass = new T.MeshLambertMaterial({ side: T.DoubleSide, vertexColors: true });
   grass.onBeforeCompile = (shader) => {
     shader.uniforms.windTime = sway;
@@ -55,8 +56,9 @@ export function wind(
     shader.uniforms.uPlayerPos = { value: grassPlayerPos };
     shader.uniforms.uSunDir = { value: rig.lightDirection };
     shader.uniforms.uSunCol = { value: grassSunCol };
+    shader.uniforms.uGolden = grassGolden;
     shader.vertexShader =
-      'uniform vec2 grassWind, uPlayerPos; uniform float windTime;\nvarying vec3 vGrassWPos;\n' +
+      'uniform vec2 grassWind, uPlayerPos; uniform float windTime;\nvarying vec3 vGrassWPos;\nvarying float vBladeTip;\n' +
       shader.vertexShader.replace(
         '#include <project_vertex>',
         `
@@ -65,6 +67,7 @@ export function wind(
       float wind=1.+.38*sin(windTime*1.7)+.22*sin(windTime*.68);
       float ripple=sin(dot(root,grassWind)/max(.01,length(grassWind))-windTime*2.1);
       float flex=max(0.,blade.y-instanceMatrix[3].y);
+      vBladeTip=clamp(flex*2.4,0.0,1.0);
       blade.xz+=grassWind*flex*flex*(wind+.65*ripple);
       vec2 away=blade.xz-uPlayerPos;
       float pDist=length(away);
@@ -76,7 +79,7 @@ export function wind(
     `
       );
     shader.fragmentShader =
-      'uniform vec3 uSunDir, uSunCol;\nvarying vec3 vGrassWPos;\n' +
+      'uniform vec3 uSunDir, uSunCol;\nuniform float uGolden;\nvarying vec3 vGrassWPos;\nvarying float vBladeTip;\n' +
       shader.fragmentShader
         .replace(
           '#include <normal_fragment_begin>',
@@ -94,8 +97,15 @@ export function wind(
       vec3 gView=toCam*inversesqrt(max(1e-6,dot(toCam,toCam)));
       float gDot=clamp(dot(gView,-uSunDir),0.0,1.0);
       float gBack=gDot*gDot*gDot;
-      reflectedLight.directDiffuse+=uSunCol*diffuseColor.rgb*(gBack*0.45);
-      reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(0.052,0.064,0.042);
+      float gBroad=pow(max(1e-4,gDot),1.65);
+      float tipMask=smoothstep(0.16,0.94,vBladeTip);
+      float graze=pow(max(1e-4,1.0-abs(gView.y)),1.6);
+      float sunLit=smoothstep(0.008,0.14,dot(reflectedLight.directDiffuse,vec3(0.333)));
+      vec3 rimTint=mix(uSunCol,uSunCol*vec3(1.36,0.88,0.34),uGolden);
+      float rimStrength=gBack*0.48+uGolden*(gBack*0.58+gBroad*(0.42+0.62*graze))*mix(0.18,1.35,tipMask)*sunLit;
+      reflectedLight.directDiffuse+=rimTint*diffuseColor.rgb*rimStrength;
+      float troughAO=mix(1.0,mix(0.52,1.14,vBladeTip),uGolden);
+      reflectedLight.indirectDiffuse=reflectedLight.indirectDiffuse*troughAO+diffuseColor.rgb*vec3(0.048,0.060,0.038)*mix(0.65,1.0,vBladeTip);
       `
         );
   };
@@ -271,7 +281,11 @@ export function wind(
 
     origin.set(playerX, 0, playerZ);
     grassPlayerPos.set(playerX, playerZ);
-    grassSunCol.copy(rig.sun.color).multiplyScalar(Math.min(1.8, rig.sun.intensity * 0.28));
+    grassSunCol.copy(rig.sun.color).multiplyScalar(Math.min(2.2, rig.sun.intensity * 0.32));
+    const lowSun =
+      (1 - T.MathUtils.smoothstep(rig.lightDirection.y, 0.04, 0.28)) *
+      T.MathUtils.smoothstep(rig.lightDirection.y, 0.0, 0.045);
+    grassGolden.value = lowSun * (1 - rig.isNightFactor);
     camera.getWorldDirection(forward);
     forward.y = 0;
     if (forward.lengthSq() < 1e-4) forward.set(0, 0, -1);
